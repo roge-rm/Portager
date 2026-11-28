@@ -13,13 +13,13 @@ func _initialize() -> void:
 func _run() -> void:
 	Settings.path = TEST_SETTINGS
 	var menu := await _open_menu()
-	menu.show_how_to()
-	var drills_button := menu.how_to.drills_button
+	menu.show_training()
+	var drills_button := menu.training.drills_button
 	drills_button.pressed.emit()
 	checks.check(menu.drills.is_visible_in_tree() and root.gui_get_focus_owner() == menu.drills.buttons[0],
-		"How to play opens the drills with controller and keyboard focus")
+		"Training opens the drills with controller and keyboard focus")
 	menu.drills.close()
-	checks.check(menu.how_to.visible and root.gui_get_focus_owner() == drills_button,
+	checks.check(menu.training.visible and root.gui_get_focus_owner() == drills_button,
 		"leaving the drill list returns focus to its button")
 	drills_button.pressed.emit()
 	var drill := await _start(menu, TrainingDrill.Kind.AIR)

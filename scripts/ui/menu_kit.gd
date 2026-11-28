@@ -357,6 +357,7 @@ class Band:
 ## A focused filled button gets a pink ring 2 px outside it. Pressed moves it
 ## 2 px down, disabled is at 40%. lit fills it orange (a toggle that's on),
 ## meter draws a bar along its bottom, arrow draws a < or > instead of words.
+## paper fills an outlined button with cream, for buttons over a picture.
 class CoverButton:
 	extends Button
 
@@ -369,6 +370,7 @@ class CoverButton:
 	var arrow := 0
 	var font_size := 40
 	var centre_words := false
+	var paper := false
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -395,6 +397,8 @@ class CoverButton:
 		if inverted:
 			draw_rect(rect, Color(InkUi.INK, alpha))
 		else:
+			if paper:
+				draw_rect(rect, InkUi.CREAM)
 			if lit:
 				draw_rect(rect, Color(InkUi.ORANGE, alpha))
 			draw_rect(rect.grow(-line * 0.5), Color(InkUi.INK, alpha), false, line)

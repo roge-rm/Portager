@@ -4,7 +4,7 @@ extends Node
 ## a screen:
 ##   DISPLAY=:0 ANDROID_ADB_SERVER_PORT=5052 tools/godot/Godot_v4.7.2-stable_linux.x86_64 --resolution 2400x1080 --path . res://tools/shots/ui_shot.tscn
 ## Saves in /srv/downloads/temp/debug/portager/ui as <size>-menu.png,
-## -setup, -settings, -howto, -match (keyboard), -touch (touch controls, the
+## -setup, -settings, -howto, -training, -match (keyboard), -touch (touch controls, the
 ## feed and a held SKI), -orders (the order menu open on touch), -pause and
 ## -end (the match over card), -station (one of your inventory stations from
 ## beside it), -loadout (the loadout screen it opens) and -dead (the respawn
@@ -56,6 +56,8 @@ func _ready() -> void:
 	await _save("settings")
 	menu.show_how_to()
 	await _save("howto")
+	menu.show_training()
+	await _save("training")
 	menu.queue_free()
 	await get_tree().process_frame
 

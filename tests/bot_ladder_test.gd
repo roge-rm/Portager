@@ -28,13 +28,15 @@ func _run() -> void:
 	var menu := current_scene as MainMenu
 	var entry: MenuKit.CoverButton
 	for button in menu.home.buttons:
-		if button.words == "BOT LADDER":
+		if button.words == "TRAINING":
 			entry = button
-	checks.check(entry != null, "the home cover opens Bot ladder")
+	checks.check(entry != null, "the home cover has Training")
 	if entry == null:
 		_finish()
 		return
 	entry.pressed.emit()
+	checks.check(menu.training.visible, "Training opens from the cover")
+	menu.training.ladder_button.pressed.emit()
 	checks.check(menu.ladder.visible and not menu.ladder.buttons[0].disabled and menu.ladder.buttons[1].disabled and menu.ladder.buttons[2].disabled,
 		"only Ski Practice is available at the start, even with a saved best time")
 	await process_frame

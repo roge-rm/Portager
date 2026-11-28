@@ -1,9 +1,11 @@
 class_name MainMenu
 extends Node
 
-## The first screen, a paperback cover: the title band, Play (to match
-## setup), Settings, How to play and Quit (not on Android), and a framed
-## cover picture. The sounds are made a couple of frames after it shows.
+## The first screen, a paperback cover with a trail map: the menu items are
+## stops along a portage route between two flag stands. Play goes to match
+## setup, Training to drills, ski practice and the bot ladder, then Online,
+## Settings, How to play and Quit (not on Android or the web). The sounds are
+## made a couple of frames after it shows.
 
 const MATCH_SCENE := "res://scenes/main.tscn"
 const PRACTICE_SCENE := "res://scenes/ski_practice.tscn"
@@ -15,6 +17,7 @@ var setup_screen: SetupScreen
 var settings_screen: SettingsScreen
 var how_to: HowToPlay
 var online: OnlineScreen
+var training: TrainingScreen
 var ladder: LadderScreen
 var drills: DrillsScreen
 ## Last input used, as a LocalInput.Device.
@@ -47,13 +50,8 @@ func _ready() -> void:
 	home = CoverPage.new()
 	home.name = "Home"
 	ui.add_child(home)
-	home.add_button("Play", show_setup)
-	home.add_button("Bot ladder", show_ladder)
-	home.add_button("Online", show_online)
-	home.add_button("Settings", show_settings)
-	home.add_button("How to play", show_how_to)
-	if not OS.has_feature("android") and not OS.has_feature("web"):
-		home.add_button("Quit", func() -> void: get_tree().quit(), false, true)
+	for stop in stops():
+		home.add_stop(stop.words, stop.pressed, stop.get("back", false))
 	setup_screen = SetupScreen.new()
 	setup_screen.visible = false
 	setup_screen.closed.connect(show_home)
@@ -63,22 +61,26 @@ func _ready() -> void:
 	settings_screen.visible = false
 	settings_screen.closed.connect(show_home)
 	ui.add_child(settings_screen)
-	how_to = HowToPlay.new(true)
+	how_to = HowToPlay.new()
 	how_to.visible = false
 	how_to.closed.connect(show_home)
-	how_to.practice_pressed.connect(start_practice)
-	how_to.drills_pressed.connect(show_drills)
 	ui.add_child(how_to)
 	online = OnlineScreen.new()
 	online.hide()
 	online.closed.connect(show_home)
 	ui.add_child(online)
+	training = TrainingScreen.new()
+	training.closed.connect(show_home)
+	training.drills_pressed.connect(show_drills)
+	training.practice_pressed.connect(start_practice)
+	training.ladder_pressed.connect(show_ladder)
+	ui.add_child(training)
 	ladder = LadderScreen.new()
-	ladder.closed.connect(show_home)
+	ladder.closed.connect(func() -> void: show_training(training.ladder_button))
 	ladder.round_pressed.connect(start_ladder_round)
 	ui.add_child(ladder)
 	drills = DrillsScreen.new()
-	drills.closed.connect(_return_to_how_to)
+	drills.closed.connect(func() -> void: show_training(training.drills_button))
 	drills.drill_pressed.connect(start_drill)
 	ui.add_child(drills)
 	_loading = MenuKit.heading("Loading", 48)
@@ -97,6 +99,21 @@ func _ready() -> void:
 		show_online()
 	else:
 		show_home()
+
+
+## The stops along the cover's trail, in order. Daily and Expedition go in
+## here when they're ready; the cover spaces out however many there are.
+func stops() -> Array[Dictionary]:
+	var list: Array[Dictionary] = [
+		{"words": "Play", "pressed": show_setup},
+		{"words": "Training", "pressed": show_training},
+		{"words": "Online", "pressed": show_online},
+		{"words": "Settings", "pressed": show_settings},
+		{"words": "How to play", "pressed": show_how_to},
+	]
+	if not OS.has_feature("android") and not OS.has_feature("web"):
+		list.append({"words": "Quit", "pressed": func() -> void: get_tree().quit(), "back": true})
+	return list
 
 
 func _process(_delta: float) -> void:
@@ -119,7 +136,7 @@ func _hide_all() -> void:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused in home.buttons:
 			_home_focus = focused
-	for screen: Control in [home, setup_screen, settings_screen, how_to, online, ladder, drills]:
+	for screen: Control in [home, setup_screen, settings_screen, how_to, online, training, ladder, drills]:
 		screen.visible = false
 
 
@@ -137,6 +154,11 @@ func show_home() -> void:
 func show_setup() -> void:
 	_hide_all()
 	setup_screen.open()
+
+
+func show_training(focus: MenuKit.CoverButton = null) -> void:
+	_hide_all()
+	training.open(focus)
 
 
 func show_ladder() -> void:
@@ -157,11 +179,6 @@ func show_settings() -> void:
 func show_how_to() -> void:
 	_hide_all()
 	how_to.open(device)
-
-
-func _return_to_how_to() -> void:
-	show_how_to()
-	how_to.drills_button.grab_focus()
 
 
 func show_drills() -> void:
@@ -214,7 +231,7 @@ func _load_match(map_name: String) -> void:
 
 func _notification(what: int) -> void:
 	# Android's back button quits from the home screen; the other screens
-	# go back home by themselves.
+	# go back by themselves.
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and home != null and home.visible and not _starting:
 		get_tree().quit()
 
@@ -234,28 +251,36 @@ func _input(event: InputEvent) -> void:
 			button.queue_redraw()
 
 
-## The home screen: the ink title band with the tagline, the stripes, a
-## column of numbered buttons, the framed cover picture, the footnote and the
-## round version badge. Laid out in design pixels (a 390 pixel high screen at
-## least 693 wide); on taller screens everything under the stripes is centred
-## in the space left.
+## The home screen: the ink title band with the tagline, the stripes, the
+## trail map filling the rest with a button at each stop, the footnote and
+## the round version badge. Laid out in design pixels (a 390 pixel high
+## screen at least 693 wide); taller screens give the map more height.
 class CoverPage:
 	extends Control
 
-	const TAGLINE: Array[String] = ["Capture the flag", "Up to 32 players"]
+	const TAGLINE: Array[String] = ["Ski the flag, pass it, tow it home", "Play with bots, offline or online"]
+	## Height of the ink band and the stripes under it.
+	const BAND := 92.0
+	const TOP := BAND + 18.0
+	const BUTTON_HEIGHT := 40.0
+	const BUTTON_FONT := 28.0
 
 	var footnote := ""
 	var buttons: Array[MenuKit.CoverButton] = []
-	var picture: CoverPicture
-	## Over the picture, for the version badge.
+	var map: TrailMap
+	var cargo: Cargo
+	## Over everything, for the version badge.
 	var _badge: Control
 	var _title_font: FontVariation
 
 	func _init() -> void:
 		set_anchors_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		picture = CoverPicture.new()
-		add_child(picture)
+		map = TrailMap.new()
+		add_child(map)
+		cargo = Cargo.new()
+		cargo.map = map
+		add_child(cargo)
 		_badge = Control.new()
 		_badge.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -264,48 +289,65 @@ class CoverPage:
 		_title_font = FontVariation.new()
 		_title_font.base_font = InkUi.face(InkUi.Face.BLACK)
 
-	func add_button(words: String, pressed: Callable, filled := false, back := false) -> void:
-		var made := MenuKit.button(words, pressed, 36, back, filled, buttons.size() + 1)
-		made.centre_words = false
+	## Adds a stop at the end of the trail, its button numbered in order.
+	func add_stop(words: String, pressed: Callable, back := false) -> void:
+		var made := MenuKit.button(words, pressed, BUTTON_FONT, back)
+		made.centre_words = true
+		made.paper = true
+		made.focus_entered.connect(map.queue_redraw)
+		made.focus_exited.connect(map.queue_redraw)
+		made.mouse_entered.connect(map.queue_redraw)
+		made.mouse_exited.connect(map.queue_redraw)
 		add_child(made)
+		move_child(_badge, -1)
 		buttons.append(made)
-		# Up and down go round the column.
+		map.buttons = buttons
+		# Up and left go back along the trail, down and right go on, round
+		# from the last stop to the first.
 		for k in buttons.size():
-			var above := buttons[k - 1]
-			var below := buttons[(k + 1) % buttons.size()]
-			buttons[k].focus_neighbor_top = buttons[k].get_path_to(above)
-			buttons[k].focus_neighbor_bottom = buttons[k].get_path_to(below)
+			var before := buttons[k].get_path_to(buttons[k - 1])
+			var after := buttons[k].get_path_to(buttons[(k + 1) % buttons.size()])
+			buttons[k].focus_neighbor_top = before
+			buttons[k].focus_neighbor_left = before
+			buttons[k].focus_previous = before
+			buttons[k].focus_neighbor_bottom = after
+			buttons[k].focus_neighbor_right = after
+			buttons[k].focus_next = after
 		_layout()
 
 	func _unit() -> float:
 		return InkUi.unit(size, 693.0)
 
-	## Space added above the content under the stripes, in design pixels.
-	func _drop() -> float:
-		return maxf(size.y / _unit() - InkUi.DESIGN_HEIGHT, 0.0) * 0.5
-
+	## Places the stops along the middle of the map, labels taking turns above
+	## and below the trail, and hands the map its shape.
 	func _layout() -> void:
 		if size.y <= 0.0:
 			return
 		var u := _unit()
 		var wide := size.x / u
-		var drop := _drop()
-		var tall := 54.0 if buttons.size() <= 3 else (39.0 if buttons.size() >= 5 else 46.0)
-		var gap := 6.0 if buttons.size() >= 5 else 8.0
-		var font_size := 32.0 if buttons.size() >= 5 else 36.0
-		if buttons.size() == 6:
-			tall = 34.0
-			gap = 5.0
-			font_size = 30.0
-		for k in buttons.size():
-			buttons[k].custom_minimum_size = Vector2(270.0, tall) * u
-			buttons[k].position = Vector2(28.0, 132.0 + drop + k * (tall + gap)) * u
-			buttons[k].size = buttons[k].custom_minimum_size
-			buttons[k].font_size = roundi(font_size * u)
-		var frame_width := minf(486.0, wide - 28.0 - 330.0)
-		var frame := Rect2(wide - 28.0 - frame_width, 130.0 + drop, frame_width, frame_width * 236.0 / 486.0)
-		picture.position = frame.position * u
-		picture.size = frame.size * u
+		var high := size.y / u
+		var bottom := high - 26.0
+		var mid := (TOP + bottom) * 0.5 + 4.0
+		var reach := clampf((bottom - TOP) * 0.26, 62.0, 100.0)
+		var count := buttons.size()
+		var first := 104.0
+		var last := wide - 104.0
+		var markers := PackedVector2Array()
+		for k in count:
+			var x := (first + last) * 0.5 if count == 1 else lerpf(first, last, float(k) / (count - 1))
+			var above := k % 2 == 0
+			markers.append(Vector2(x, mid + reach * (-0.24 if above else 0.24)))
+			var button := buttons[k]
+			button.font_size = roundi(BUTTON_FONT * u)
+			var width := maxf(InkUi.width(button.words, InkUi.Face.BLACK, button.font_size) / u + 40.0, 116.0)
+			var centre := Vector2(clampf(x, 20.0 + width * 0.5, wide - 20.0 - width * 0.5), mid + (-reach if above else reach))
+			button.custom_minimum_size = Vector2(width, BUTTON_HEIGHT) * u
+			button.size = button.custom_minimum_size
+			button.position = (centre - Vector2(width, BUTTON_HEIGHT) * 0.5) * u
+		map.position = Vector2(0.0, 0.0)
+		map.size = size
+		map.shape(u, wide, high, TOP, mid, reach, markers)
+		cargo.size = size
 		_title_font.spacing_glyph = roundi(2.0 * u)
 		queue_redraw()
 		_badge.queue_redraw()
@@ -313,11 +355,13 @@ class CoverPage:
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_RESIZED:
 			_layout()
+		elif what == NOTIFICATION_VISIBILITY_CHANGED:
+			cargo.set_process(is_visible_in_tree())
 
 	func _draw() -> void:
 		var u := _unit()
 		var wide := size.x
-		var band := 92.0 * u
+		var band := BAND * u
 		draw_rect(Rect2(0.0, 0.0, wide, band), InkUi.INK)
 		InkUi.stripes(self, Rect2(0.0, band, wide, 18.0 * u))
 		var title_size := roundi(84.0 * u)
@@ -326,15 +370,9 @@ class CoverPage:
 		for k in TAGLINE.size():
 			var baseline := band - (14.0 + (TAGLINE.size() - 1 - k) * 17.0) * u
 			InkUi.words(self, Vector2(wide - 28.0 * u, baseline), TAGLINE[k], InkUi.Face.ITALIC, tag_size, InkUi.AMBER, HORIZONTAL_ALIGNMENT_RIGHT)
-		# The footnote sits under the buttons, at 330 with three of them.
-		var last := buttons[-1] if not buttons.is_empty() else null
-		var foot_y := 342.0 * u + _drop() * u
-		if last != null:
-			foot_y = maxf(foot_y, last.position.y + last.size.y + 22.0 * u)
-		InkUi.words(self, Vector2(28.0 * u, foot_y), footnote, InkUi.Face.ITALIC, roundi(12.0 * u), InkUi.BROWN_GREY)
 
-	## The version badge, over the stripes and the picture's corner, turned
-	## 10 degrees.
+	## The version badge, over the stripes and the map's corner, turned 10
+	## degrees, and the footnote along the bottom.
 	func _draw_badge() -> void:
 		var u := _unit()
 		var centre := Vector2(size.x - (18.0 + 31.0) * u, (104.0 + 31.0) * u)
@@ -344,97 +382,216 @@ class CoverPage:
 		var version := "v%s" % ProjectSettings.get_setting("application/config/version", "")
 		InkUi.centred(_badge, Vector2.ZERO, version, InkUi.Face.BLACK, roundi(18.0 * u), InkUi.CREAM)
 		_badge.draw_set_transform(Vector2.ZERO)
+		InkUi.words(_badge, Vector2(28.0 * u, size.y - 12.0 * u), footnote, InkUi.Face.ITALIC, roundi(12.0 * u), InkUi.BROWN_GREY)
 
 
-## The cover picture: a sunset over three rows of hills with halftone dots
-## over it, a tower and a soldier falling with his jetpack lit, in a 3 px ink
-## frame. Drawn from the design's 480 x 230 numbers, scaled to fit.
-class CoverPicture:
+## The trail map: a faint grid, ridges in contour lines, a lake at each end
+## with a flag stand on its shore, and the dotted portage route between them
+## through a numbered marker at each stop, with a short line up or down to
+## its button. Works in design pixels, scaled by u.
+class TrailMap:
 	extends Control
 
-	const SKY: Array[Color] = [Color("3a1a5c"), Color("c8487a"), Color("ff9a52")]
-	const FAR := [0, 150, 60, 96, 110, 128, 170, 70, 240, 132, 300, 110, 380, 140, 480, 92, 480, 230, 0, 230]
-	const MID := [0, 180, 90, 150, 200, 170, 300, 148, 420, 172, 480, 160, 480, 230, 0, 230]
-	const NEAR := [0, 200, 140, 186, 260, 204, 480, 190, 480, 230, 0, 230]
-	const TOWER := [96, 160, 104, 120, 116, 120, 124, 160]
-	const TORSO := [0, 0, 14, -6, 22, 8, 18, 30, 6, 34, -4, 22]
-	const LEFT_LEG := [6, 34, -2, 56, 6, 56, 12, 36]
-	const RIGHT_LEG := [16, 32, 22, 54, 30, 52, 22, 30]
-	const PACK := [-4, 22, -16, 46, -6, 50, 2, 30]
-	const FLAME := [-10, 48, -20, 74, -2, 52]
+	const RINGS := 5
+	const DOT_GAP := 7.0
 
-	var _sky: GradientTexture2D
-	var _dots: ImageTexture
-	var _dot_scale := 0.0
+	var buttons: Array[MenuKit.CoverButton] = []
+	## The route from stand to stand in design pixels, and how far along it
+	## each point is.
+	var route := PackedVector2Array()
+	var lengths := PackedFloat32Array()
+	## Pixels per design pixel.
+	var u := 1.0
+	var _wide := 693.0
+	var _high := 390.0
+	var _top := 110.0
+	var _mid := 240.0
+	var _reach := 60.0
+	var _markers := PackedVector2Array()
+	var _ridges: Array[PackedVector2Array] = []
 
 	func _init() -> void:
-		clip_contents = true
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		var gradient := Gradient.new()
-		gradient.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
-		gradient.colors = PackedColorArray(SKY)
-		_sky = GradientTexture2D.new()
-		_sky.gradient = gradient
-		_sky.fill_from = Vector2(0.0, 0.0)
-		_sky.fill_to = Vector2(0.0, 1.0)
-		_sky.width = 4
-		_sky.height = 128
+
+	func shape(unit: float, wide: float, high: float, top: float, mid: float, reach: float, markers: PackedVector2Array) -> void:
+		u = unit
+		_wide = wide
+		_high = high
+		_top = top
+		_mid = mid
+		_reach = reach
+		_markers = markers
+		_make_route()
+		_make_ridges()
+		queue_redraw()
+
+	func left_stand() -> Vector2:
+		return Vector2(46.0, _mid + 8.0)
+
+	func right_stand() -> Vector2:
+		return Vector2(_wide - 46.0, _mid + 8.0)
+
+	## A smooth curve from stand to stand through every marker.
+	func _make_route() -> void:
+		var through: Array[Vector2] = [left_stand()]
+		for p in _markers:
+			through.append(p)
+		through.append(right_stand())
+		route = PackedVector2Array()
+		for k in through.size() - 1:
+			var p0 := through[maxi(k - 1, 0)]
+			var p1 := through[k]
+			var p2 := through[k + 1]
+			var p3 := through[mini(k + 2, through.size() - 1)]
+			for s in 16:
+				var t := s / 16.0
+				route.append(0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t * t * t))
+		route.append(through[-1])
+		lengths = PackedFloat32Array([0.0])
+		for k in range(1, route.size()):
+			lengths.append(lengths[k - 1] + route[k].distance_to(route[k - 1]))
+
+	## The point length along the route.
+	func along(length: float) -> Vector2:
+		var k := lengths.bsearch(length)
+		if k <= 0:
+			return route[0]
+		if k >= route.size():
+			return route[-1]
+		var t := (length - lengths[k - 1]) / maxf(lengths[k] - lengths[k - 1], 0.001)
+		return route[k - 1].lerp(route[k], t)
+
+	## A ridge on the far side of the trail from each label, so the route
+	## climbs over their lower slopes, and one more between each pair.
+	func _make_ridges() -> void:
+		_ridges.clear()
+		var count := _markers.size()
+		var gap := (_markers[-1].x - _markers[0].x) / maxf(count - 1, 1.0) if count > 1 else 160.0
+		for k in count:
+			var above := k % 2 == 0
+			var centre := Vector2(_markers[k].x, _mid + (_reach if above else -_reach))
+			_add_ridge(centre, Vector2(gap * 0.52, _reach * 0.82), 0.35 if above else -0.35, k * 1.7)
+
+	func _add_ridge(centre: Vector2, radii: Vector2, turn: float, seed: float) -> void:
+		for ring in RINGS:
+			var scale := 1.0 - ring * 0.19
+			var points := PackedVector2Array()
+			for s in 49:
+				var a := TAU * s / 48.0
+				var wobble := 1.0 + 0.11 * sin(3.0 * a + seed) + 0.06 * sin(5.0 * a + seed * 2.0 + ring * 0.4)
+				points.append(centre + (Vector2(cos(a) * radii.x, sin(a) * radii.y) * scale * wobble).rotated(turn))
+			_ridges.append(points)
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_RESIZED:
 			queue_redraw()
 
-	## A 6 x 6 design pixel tile with one dot in the middle, at this scale.
-	func _dot_tile(s: float) -> ImageTexture:
-		if _dots != null and is_equal_approx(s, _dot_scale):
-			return _dots
-		var n := maxi(3, roundi(6.0 * s))
-		var image := Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
-		var r := 1.2 * n / 6.0
-		var c := n * 0.5
-		for y in n:
-			for x in n:
-				# Four samples a pixel for a soft edge.
-				var hits := 0
-				for sy in 2:
-					for sx in 2:
-						var p := Vector2(x + 0.25 + sx * 0.5, y + 0.25 + sy * 0.5)
-						if p.distance_to(Vector2(c, c)) <= r:
-							hits += 1
-				image.set_pixel(x, y, Color(InkUi.INK, 0.35 * hits / 4.0))
-		_dots = ImageTexture.create_from_image(image)
-		_dot_scale = s
-		return _dots
+	func _draw() -> void:
+		if route.is_empty():
+			return
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * u)
+		var line := Color(InkUi.BROWN_GREY, 0.16)
+		var x := 48.0
+		while x < _wide:
+			draw_line(Vector2(x, _top), Vector2(x, _high), line, 1.0 / u)
+			x += 48.0
+		var y := _top + 48.0
+		while y < _high:
+			draw_line(Vector2(0.0, y), Vector2(_wide, y), line, 1.0 / u)
+			y += 48.0
+		_draw_lake(Vector2(-14.0, _mid + 26.0), 1.0)
+		_draw_lake(Vector2(_wide + 14.0, _mid + 26.0), -1.0)
+		for k in _ridges.size():
+			var index := k % RINGS == 1 or k % RINGS == 3
+			draw_polyline(_ridges[k], Color(InkUi.RUST if index else InkUi.BROWN_GREY, 0.5 if index else 0.35), 1.6 if index else 1.0, true)
+			if k % RINGS == RINGS - 1:
+				var peak := _centre_of(_ridges[k])
+				draw_colored_polygon(PackedVector2Array([peak + Vector2(0.0, -4.0), peak + Vector2(4.0, 3.0), peak + Vector2(-4.0, 3.0)]), Color(InkUi.RUST, 0.8))
+		# Leaders from each marker to its button.
+		for k in mini(buttons.size(), _markers.size()):
+			var rect := Rect2(buttons[k].position / u, buttons[k].size / u)
+			var edge := Vector2(_markers[k].x, rect.end.y if k % 2 == 0 else rect.position.y)
+			edge.x = clampf(edge.x, rect.position.x + 8.0, rect.end.x - 8.0)
+			draw_line(_markers[k], edge, InkUi.INK, 1.5, true)
+		# The dotted route.
+		var dot := 0.0
+		while dot <= lengths[-1]:
+			draw_circle(along(dot), 2.0, InkUi.INK, true, -1.0, true)
+			dot += DOT_GAP
+		_draw_stand(left_stand(), InkUi.ORANGE, 1.0)
+		_draw_stand(right_stand(), InkUi.PURPLE, -1.0)
+		for k in _markers.size():
+			var lit := k < buttons.size() and (buttons[k].has_focus() or buttons[k].is_hovered())
+			draw_circle(_markers[k], 10.5, InkUi.INK, true, -1.0, true)
+			draw_circle(_markers[k], 8.5, InkUi.ORANGE if lit else InkUi.CREAM, true, -1.0, true)
+		draw_set_transform(Vector2.ZERO)
+		for k in _markers.size():
+			InkUi.centred(self, _markers[k] * u, str(k + 1), InkUi.Face.BLACK, roundi(13.0 * u), InkUi.INK)
 
-	func _points(numbers: Array, s: float, at := Vector2.ZERO, turn := 0.0) -> PackedVector2Array:
-		var points := PackedVector2Array()
-		for k in range(0, numbers.size(), 2):
-			points.append((at + Vector2(numbers[k], numbers[k + 1]).rotated(turn)) * s)
-		return points
+	func _centre_of(points: PackedVector2Array) -> Vector2:
+		var sum := Vector2.ZERO
+		for p in points:
+			sum += p
+		return sum / points.size()
+
+	## A lake running off the side of the map, its shore drawn again a few
+	## times further out on the water, the way old maps draw water.
+	func _draw_lake(centre: Vector2, side: float) -> void:
+		var radii := Vector2(52.0, _reach * 1.1)
+		for ring in 4:
+			var points := PackedVector2Array()
+			for s in 41:
+				var a := TAU * s / 40.0
+				var wobble := 1.0 + 0.08 * sin(4.0 * a + side)
+				points.append(centre + Vector2(cos(a) * (radii.x - ring * 7.0), sin(a) * (radii.y - ring * 7.0)) * wobble)
+			if ring == 0:
+				draw_colored_polygon(points, Color(InkUi.PURPLE, 0.14))
+			draw_polyline(points, Color(InkUi.PURPLE, 0.6 - ring * 0.13), 1.5 if ring == 0 else 1.0, true)
+
+	## A flag stand on the shore: an ink post and base, its flag blowing
+	## toward the middle.
+	func _draw_stand(base: Vector2, colour: Color, side: float) -> void:
+		draw_rect(Rect2(base + Vector2(-9.0, -3.0), Vector2(18.0, 5.0)), InkUi.INK)
+		draw_line(base + Vector2(0.0, -2.0), base + Vector2(0.0, -34.0), InkUi.INK, 2.2)
+		var flag := PackedVector2Array([base + Vector2(1.0, -34.0), base + Vector2(side * 18.0, -29.0), base + Vector2(1.0, -23.0)])
+		if side < 0.0:
+			flag = PackedVector2Array([base + Vector2(-1.0, -34.0), base + Vector2(side * 18.0, -29.0), base + Vector2(-1.0, -23.0)])
+		draw_colored_polygon(flag, colour)
+		var closed := flag.duplicate()
+		closed.append(flag[0])
+		draw_polyline(closed, InkUi.INK, 1.2, true)
+
+
+## A small crate hauled along the trail from stand to stand, then a pause,
+## round again. Its own layer so only it redraws each frame.
+class Cargo:
+	extends Control
+
+	## Design pixels a second, and the pause at the far stand in seconds.
+	const SPEED := 34.0
+	const REST := 2.0
+
+	var map: TrailMap
+	var _time := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		_time += delta
+		queue_redraw()
 
 	func _draw() -> void:
-		var frame := 3.0 * size.y / 236.0
-		var inside := Rect2(Vector2.ONE * frame, size - Vector2.ONE * frame * 2.0)
-		draw_set_transform(inside.position)
-		var s := inside.size.x / 480.0
-		draw_texture_rect(_sky, Rect2(Vector2.ZERO, inside.size), false)
-		draw_circle(Vector2(350.0, 96.0) * s, 56.0 * s, Color("ffd27a"))
-		for bar: Vector2 in [Vector2(70.0, 5.0), Vector2(84.0, 6.0), Vector2(100.0, 8.0)]:
-			draw_rect(Rect2(Vector2(290.0, bar.x) * s, Vector2(120.0, bar.y) * s), Color("c8487a"))
-		draw_colored_polygon(_points(FAR, s), Color("4b2170"))
-		draw_colored_polygon(_points(MID, s), Color("e2703a"))
-		draw_colored_polygon(_points(NEAR, s), Color("f39a5a"))
-		draw_texture_rect(_dot_tile(s), Rect2(Vector2.ZERO, inside.size), true)
-		draw_colored_polygon(_points(TOWER, s), InkUi.INK)
-		draw_rect(Rect2(Vector2(86.0, 112.0) * s, Vector2(48.0, 10.0) * s), InkUi.INK)
-		var at := Vector2(220.0, 40.0)
-		var turn := deg_to_rad(-14.0)
-		draw_colored_polygon(_points(TORSO, s, at, turn), InkUi.INK)
-		draw_circle((at + Vector2(12.0, -12.0).rotated(turn)) * s, 8.0 * s, InkUi.INK)
-		draw_colored_polygon(_points(LEFT_LEG, s, at, turn), InkUi.INK)
-		draw_colored_polygon(_points(RIGHT_LEG, s, at, turn), InkUi.INK)
-		draw_colored_polygon(_points(PACK, s, at, turn), InkUi.ORANGE)
-		draw_colored_polygon(_points(FLAME, s, at, turn), Color("ffd27a"))
+		if map == null or map.route.size() < 2:
+			return
+		var total := map.lengths[-1]
+		var length := fmod(_time * SPEED, total + REST * SPEED)
+		length = minf(length, total)
+		var at := map.along(length)
+		var ahead := map.along(minf(length + 4.0, total)) - map.along(maxf(length - 4.0, 0.0))
+		var u := map.u
+		draw_set_transform(at * u + Vector2(0.0, -7.0 * u), clampf(ahead.angle(), -0.5, 0.5), Vector2.ONE * u)
+		draw_rect(Rect2(-7.0, -5.0, 14.0, 10.0), InkUi.INK)
+		draw_rect(Rect2(-5.5, -3.5, 11.0, 7.0), InkUi.PINK)
+		draw_line(Vector2(0.0, -3.5), Vector2(0.0, 3.5), InkUi.INK, 1.2)
 		draw_set_transform(Vector2.ZERO)
-		draw_rect(Rect2(Vector2.ONE * frame * 0.5, size - Vector2.ONE * frame), InkUi.INK, false, frame)

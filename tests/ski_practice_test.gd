@@ -110,9 +110,9 @@ func _open_course() -> SkiPractice:
 func _start_from_menu(menu: MainMenu) -> SkiPractice:
 	if menu == null:
 		return null
-	menu.show_how_to()
-	var launch := _button(menu.how_to, "SKI PRACTICE")
-	checks.check(launch != null and launch.is_visible_in_tree(), "How to Play offers a playable ski course")
+	menu.show_training()
+	var launch := _button(menu.training, "SKI PRACTICE")
+	checks.check(launch != null and launch.is_visible_in_tree(), "Training offers a playable ski course")
 	if launch == null:
 		return null
 	launch.pressed.emit()

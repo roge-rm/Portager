@@ -5,8 +5,6 @@ extends Control
 ## starting on the one in use, then the flag rules and skiing.
 
 signal closed
-signal practice_pressed
-signal drills_pressed
 
 enum Scheme { TOUCH, KEYBOARD, GAMEPAD }
 
@@ -24,10 +22,9 @@ const LICENCE_FILE := "res://art/fonts/IBMPlexSerif-OFL.txt"
 var scheme := Scheme.KEYBOARD
 var _tabs: Array[MenuKit.CoverButton] = []
 var _controls: Label
-var drills_button: MenuKit.CoverButton
 
 
-func _init(allow_practice := false) -> void:
+func _init() -> void:
 	name = "HowToPlay"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = MenuKit.theme()
@@ -56,10 +53,6 @@ func _init(allow_practice := false) -> void:
 	licence.add_theme_font_size_override("font_size", MenuKit.pxi(10))
 	var buttons := MenuKit.button_row(box)
 	buttons.add_child(MenuKit.button("Back", close, MenuKit.BUTTON_SIZE, true))
-	if allow_practice:
-		buttons.add_child(MenuKit.button("Ski practice", practice_pressed.emit))
-		drills_button = MenuKit.button("Drills", drills_pressed.emit, MenuKit.BUTTON_SIZE, false, true)
-		buttons.add_child(drills_button)
 	show_scheme(scheme)
 
 

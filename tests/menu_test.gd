@@ -225,14 +225,14 @@ func _menu() -> void:
 	checks.check(menu.home.footnote == "Test map · 8 against 7 · bots", "the cover's footnote shows the chosen map and teams (%s)" % menu.home.footnote)
 	checks.check(menu.get_viewport().gui_get_focus_owner() == menu.home.buttons[0], "Play has the focus on the home screen")
 	var play := menu.home.buttons[0]
-	var ladder := menu.home.buttons[1]
+	var training := menu.home.buttons[1]
 	var down := InputEventJoypadButton.new()
 	down.button_index = JOY_BUTTON_DPAD_DOWN
 	down.pressed = true
 	root.push_input(down)
 	down.pressed = false
 	root.push_input(down)
-	checks.check(ladder.has_focus() and not play.has_focus() and not play.filled and not play.highlight_hover,
+	checks.check(training.has_focus() and training.words == "TRAINING" and not play.has_focus() and not play.filled and not play.highlight_hover,
 		"moving down with the controller moves the highlight off Play")
 	var accept := InputEventJoypadButton.new()
 	accept.button_index = JOY_BUTTON_A
@@ -240,14 +240,14 @@ func _menu() -> void:
 	root.push_input(accept)
 	accept.pressed = false
 	root.push_input(accept)
-	checks.check(menu.ladder.visible and not menu.home.visible, "controller confirm opens Bot ladder")
+	checks.check(menu.training.visible and not menu.home.visible and menu.training.drills_button.has_focus(), "controller confirm opens Training")
 	var back := InputEventJoypadButton.new()
 	back.button_index = JOY_BUTTON_B
 	back.pressed = true
 	root.push_input(back)
 	back.pressed = false
 	root.push_input(back)
-	checks.check(menu.home.visible and ladder.has_focus(), "controller Back restores focus to Bot ladder")
+	checks.check(menu.home.visible and training.has_focus(), "controller Back restores focus to Training")
 	menu.free()
 
 
