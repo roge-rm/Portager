@@ -13,6 +13,9 @@ extends Node
 ##   --plain       every bot the default personality
 ##   --no-base     no generators, turrets, sensors or force fields, for
 ##                 comparing
+##   --no-vehicles no vehicle pads, for comparing
+##   --haul        play Haul with the neutral pod instead of flags
+##   --crew-share N  share of living bots that can crew vehicles (0.5)
 ##   --no-waves    use the four-second respawn for comparison
 ##   --no-raids    the commanders send no raids on the enemy base
 ##   --serial-bots bots work one after another on the main thread instead of
@@ -23,6 +26,7 @@ extends Node
 ##                 error if the bots stopped moving: 60 s or more stuck
 ##   --track       report every bot's position and goal every 5 s
 ##   --vehicle-report   report reservations, trips and crew exits
+## The map's world features (tide, wind, storm) run as in a real match.
 ## The capture limit is off, so the match runs the whole time. The report has
 ## each team's roles every 10 s and its commander's decisions.
 
@@ -41,6 +45,7 @@ var plain := false
 var no_base := false
 var profile := false
 var track := false
+var haul := false
 ## Map build parts timed with --profile, name to microseconds, and counts.
 var build_parts := {}
 var build_counts := {}
@@ -60,6 +65,9 @@ var vehicle_ticks := {}
 var _vehicle_report: VehicleReport
 var tracked_positions: Array[Dictionary] = []
 var _ridden_hulls := {}
+## Every death: when, where from each stand, the victim's role and goal and
+## what killed it.
+var deaths: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -70,6 +78,7 @@ func _ready() -> void:
 	TeamCommander.raids = not args.has("--no-raids")
 	profile = args.has("--profile")
 	track = args.has("--track")
+	haul = args.has("--haul")
 	Prof.on = profile
 	BotDirector.threads = not args.has("--serial-bots")
 	for k in args.size() - 1:
@@ -82,6 +91,8 @@ func _ready() -> void:
 				minutes = float(args[k + 1])
 			"--skill0":
 				skills[0] = clampi(int(args[k + 1]), 0, BotDirector.SKILLS.size() - 1)
+			"--crew-share":
+				BotVehicles.crew_share = float(args[k + 1])
 			"--skill1":
 				skills[1] = clampi(int(args[k + 1]), 0, BotDirector.SKILLS.size() - 1)
 	map = GameMap.make(GameMap.chosen_name())
@@ -94,17 +105,27 @@ func _ready() -> void:
 	print("Map %s built in %.2f s, its route graph in %.2f s (%d points, %d links)" % [map.title, map.build_seconds, map.graph_seconds, map.route_graph.points.size(), map.route_graph.links.size()])
 	game = Match.new(seed_value)
 	game.terrain = map.terrain
+	game.arena = map
+	game.world_state.setup(map.features, seed_value)
+	if map.terrain != null:
+		game.world_state.setup_grid(map.terrain.origin, map.terrain.size())
 	for team in 2:
 		game.spawns[team] = map.ctf_respawn_points(team, bots)
 	for team in 2:
-		game.add_flag(team, map.stand_point(team), map.flag_rest(team))
+		if haul:
+			game.stands[team] = map.stand_point(team)
+		else:
+			game.add_flag(team, map.stand_point(team), map.flag_rest(team))
+	if haul:
+		game.add_pod(map.pod_rest(), [map.drop_point(0), map.drop_point(1)])
 	for team in 2:
 		for at in map.station_points(team):
 			game.add_station(team, at)
 		if not no_base:
 			map.add_base_power(game, team)
-			map.add_vehicle_pads(game, team)
-	if not no_base:
+			if not args.has("--no-vehicles"):
+				map.add_vehicle_pads(game, team)
+	if not no_base and not args.has("--no-vehicles"):
 		map.add_neutral_pads(game)
 	if not args.has("--no-waves"):
 		game.settings.respawn_wave_ticks = MatchSettings.CTF_RESPAWN_WAVE_TICKS
@@ -137,6 +158,7 @@ func _ready() -> void:
 
 
 func _on_killed(victim_id: int, killer_id: int, weapon: int) -> void:
+	_note_death(victim_id, killer_id, weapon)
 	if flag_events.is_empty():
 		return
 	var drop := flag_events[-1]
@@ -151,18 +173,46 @@ func _on_killed(victim_id: int, killer_id: int, weapon: int) -> void:
 	drop["killed_by"] = [killer_id, role, Weapon.all[weapon].short_name, snappedf(distance, 0.1)]
 
 
+func _note_death(victim_id: int, killer_id: int, weapon: int) -> void:
+	var victim := game.soldier(victim_id)
+	if victim == null:
+		return
+	var at := victim.global_position
+	var brain := director.brain_of(victim_id)
+	var killer := game.soldier(killer_id)
+	var killer_brain := director.brain_of(killer_id)
+	deaths.append({
+		"seconds": snappedf(game.tick / 60.0, 0.1),
+		"team": victim.team,
+		"role": BotBrain.ROLE_NAMES[brain.role] + " " + BotBrain.GOAL_NAMES[brain.goal] if brain != null else "",
+		"carrier": not flag_events.is_empty() and flag_events[-1].event == "dropped" and flag_events[-1].soldier == victim_id and flag_events[-1].tick == game.tick,
+		"from_home": snappedf(at.distance_to(game.stands[victim.team]), 1.0),
+		"from_enemy": snappedf(at.distance_to(game.stands[1 - victim.team]), 1.0),
+		"in_vehicle": victim.vehicle_id != 0,
+		"killer": BotBrain.ROLE_NAMES[killer_brain.role] + " " + BotBrain.GOAL_NAMES[killer_brain.goal] if killer_brain != null else ("self" if killer_id == victim_id else str(killer_id)),
+		"killer_team": killer.team if killer != null else -1,
+		"weapon": Weapon.all[weapon].short_name if weapon >= 0 and weapon < Weapon.all.size() else str(weapon),
+		"range": snappedf(killer.global_position.distance_to(at), 1.0) if killer != null else -1.0,
+	})
+
+
 func _on_flag_event(team: int, soldier_id: int, event: String) -> void:
 	var at := Vector3.ZERO
 	var s := game.soldier(soldier_id)
 	if s != null:
 		at = s.global_position
+	# How far from the stand the flag left, or for the pod, from where the
+	# carrier's team scores.
+	var from: Vector3 = game.stands.get(1 - team if event == "captured" else team, Vector3.ZERO)
+	if team == Flag.NEUTRAL or (event == "captured" and haul):
+		from = game.score_point(game.team_of(soldier_id)) if game.team_of(soldier_id) >= 0 else at
 	flag_events.append({
 		"tick": game.tick,
 		"seconds": snappedf(game.tick / 60.0, 0.1),
 		"event": event,
 		"flag_team": team,
 		"carried_flag_team": 1 - team if event == "captured" else team,
-		"distance_from_stand": snappedf(at.distance_to(game.stands[1 - team if event == "captured" else team]), 0.1),
+		"distance_from_stand": snappedf(at.distance_to(from), 0.1),
 		"soldier": soldier_id,
 		"health": snappedf(s.health, 1.0) if s != null else 0.0,
 		"position": [snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(at.z, 0.1)],
@@ -427,6 +477,7 @@ func _report(ticks: int, wall: float) -> Dictionary:
 		"first_grab_seconds": first_grab,
 		"flag_events": flag_events,
 		"carrier_deaths": carrier_deaths,
+		"deaths": deaths,
 		"generator_raids": generator_raids,
 		"generator_hits": generator_hits,
 		"runner_near_stand_seconds": runner_near_stand_seconds,

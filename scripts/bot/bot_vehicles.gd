@@ -31,6 +31,8 @@ const DRAY_SEARCH := 36.0
 ## Enemies this close to an open Dray send DRAY_GUARDS bots on foot to it.
 const DRAY_GUARD_RANGE := 60.0
 const DRAY_GUARDS := 2
+## Share of the living bots that can crew vehicles at once.
+static var crew_share := 0.5
 
 enum Departure { WAIT, LAUNCH, ABORT }
 
@@ -164,7 +166,7 @@ func _assign_team(boss: TeamCommander) -> void:
 			reserved += 1
 	# Leave at least half the living bots on foot and don't crew at all while
 	# the team is down to its runner and a defender.
-	var budget := floori(living * 0.5) - reserved if living >= 3 else 0
+	var budget := floori(living * crew_share) - reserved if living >= 3 else 0
 	var runner := _attacking_runner(boss)
 	var target := _gunship_target(boss, runner)
 	var carrier := boss.vehicle_carrier()
