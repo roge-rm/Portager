@@ -124,7 +124,8 @@ func step(delta: float) -> void:
 			probe += to.normalized() * Vehicle.SIZE[hull.kind].z * 0.49
 		var floor_y := maxf(ground_at(hull.position), ground_at(probe)) if probe != hull.position else ground_at(probe)
 		var start := hull.global_position
-		var incoming := hull.drive(pilot, floor_y, delta)
+		var load := Flag.CARGO_MASS if not game.settings.classic_flag and game.towed_by(id) != null else 0.0
+		var incoming := hull.drive(pilot, floor_y, delta, load)
 		if not game.over:
 			if pilot != null and incoming.length_squared() > IMPACT_SPEED * IMPACT_SPEED:
 				_ram_soldiers(hull, start, incoming)
@@ -139,6 +140,12 @@ func step(delta: float) -> void:
 			_sync_rider(hull, rider, seat)
 			if input == null:
 				continue
+			if seat == 0:
+				# The driver lets a towed flag go with Pass.
+				var pressed := input.has(PlayerCommand.PASS) and not rider.pass_held
+				rider.pass_held = input.has(PlayerCommand.PASS)
+				if pressed:
+					game.release_tow(hull.entity_id)
 			rider.simulate_rider(input, delta, hull.uses_personal_weapon(seat))
 			if seat == hull.weapon_seat() and Vehicle.WEAPONS[hull.kind] >= 0:
 				hull.aim(input, delta)
@@ -312,6 +319,7 @@ func damage(hull: Vehicle, amount: float, attacker: int, attacker_team: int, slo
 	var loss := minf(hull.health, amount)
 	hull.health -= loss
 	if slot == Weapon.VEHICLE_IMPACT and loss > 0.0:
+		game.release_tow(hull.entity_id)
 		game.vehicle_crashed.emit(hull.crew[0], hull.global_position, loss)
 	if hull.health > 0.0:
 		return
@@ -363,6 +371,7 @@ func _exit_point(hull: Vehicle, who: Soldier) -> Vector3:
 
 
 func _remove_hull(hull: Vehicle) -> void:
+	game.release_tow(hull.entity_id)
 	var pad := pads[hull.pad_id]
 	pad.hull_id = 0
 	pad.remaining = VehiclePad.RESPAWN

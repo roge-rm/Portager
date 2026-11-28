@@ -858,8 +858,11 @@ func _step_flags(delta: float) -> void:
 					_drop_flag(flag, carrier)
 				else:
 					flag.hold_on(carrier)
+			Flag.Mode.TOWED:
+				_step_tow(flag, delta)
 			Flag.Mode.DROPPED:
 				flag.return_in -= delta
+				flag.hook_lock = maxf(flag.hook_lock - delta, 0.0)
 				if flag.passer_id != 0:
 					flag.flight_age += delta
 					if flag.flight_age >= Flag.CATCH_WINDOW:
@@ -872,7 +875,8 @@ func _step_flags(delta: float) -> void:
 		if flag.mode == Flag.Mode.CARRIED:
 			continue
 		# Touching it: enemies take it, its own team sends it home if it's lying
-		# about. A pass in flight reaches further and its thrower waits a moment.
+		# about or towed. A pass in flight reaches further and its thrower waits
+		# a moment. An enemy taking a towed flag lifts it off the hook.
 		var flying := flag.in_flight()
 		var reach := settings.flag_home_touch_range if flag.mode == Flag.Mode.HOME else settings.flag_touch_range
 		if flying:
@@ -889,9 +893,11 @@ func _step_flags(delta: float) -> void:
 				else:
 					_take_flag(flag, who)
 				break
-			elif flag.mode == Flag.Mode.DROPPED:
+			elif flag.mode == Flag.Mode.DROPPED or flag.mode == Flag.Mode.TOWED:
 				_return_flag(flag, who.entity_id)
 				break
+		if flag.mode == Flag.Mode.DROPPED:
+			_try_hook(flag)
 	# A carrier touching its own stand scores if its own flag is home.
 	for team: int in teams:
 		var flag := flags[team]
@@ -915,6 +921,8 @@ func _step_clock(delta: float) -> void:
 
 
 func _take_flag(flag: Flag, who: Soldier) -> void:
+	flag.tow_id = 0
+	flag.tow_velocity = Vector3.ZERO
 	flag.mode = Flag.Mode.CARRIED
 	flag.carrier_id = who.entity_id
 	flag.return_in = 0.0
@@ -991,6 +999,143 @@ func _drop_flag(flag: Flag, carrier: Soldier) -> void:
 	var spin := Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
 	flag.drop(carrier.velocity if carrier != null else Vector3.ZERO, spin, settings.flag_return_time)
 	flag_dropped.emit(flag.team, by)
+
+
+func _towing() -> bool:
+	for team: int in flags:
+		if flags[team].mode == Flag.Mode.TOWED:
+			return true
+	return false
+
+
+## The flag a hull is towing, or null.
+func towed_by(hull_id: int) -> Flag:
+	for team: int in flags:
+		var flag := flags[team]
+		if flag.mode == Flag.Mode.TOWED and flag.tow_id == hull_id:
+			return flag
+	return null
+
+
+## The driver of an enemy Tern Sled or Morrow Ferry that comes within
+## Flag.HOOK_RANGE of a dropped flag hooks it, a pass in flight included. A
+## carrier can't board, so a carrier puts it on the hook by passing to a hull.
+func _try_hook(flag: Flag) -> void:
+	if flag.hook_lock > 0.0 or fleet.hulls.is_empty():
+		return
+	var at := flag.global_position
+	var ids := fleet.hulls.keys()
+	ids.sort()
+	for id: int in ids:
+		var hull: Vehicle = fleet.hulls[id]
+		if hull.kind != Vehicle.Kind.BIKE and hull.kind != Vehicle.Kind.TRANSPORT:
+			continue
+		if hull.team == flag.team or hull.crew[0] == 0 or towed_by(id) != null:
+			continue
+		if hull.distance_to_body(at) <= Flag.HOOK_RANGE:
+			flag.hook(id)
+			flag_taken.emit(flag.team, hull.crew[0])
+			return
+
+
+## Swings a towed flag behind its hull. It comes off if the hull is gone or
+## has no driver.
+func _step_tow(flag: Flag, delta: float) -> void:
+	var hull: Vehicle = fleet.hulls.get(flag.tow_id)
+	if hull == null or hull.crew[0] == 0:
+		_unhook(flag)
+		return
+	flag.tow_damage = maxf(flag.tow_damage - Flag.KNOCK_DRAIN * delta, 0.0)
+	var hitch := Flag.hitch(hull)
+	var was := flag.global_transform
+	flag.swing(hitch, hull.velocity, _ground_height.bind(maxf(hitch.y, was.origin.y) + 4.0), delta)
+	if _tow_snagged(was.origin, flag.global_position, hull.team):
+		# Caught on something: it comes off where it last was clear.
+		flag.global_transform = was
+		flag.tow_velocity = Vector3.ZERO
+		_unhook(flag)
+		return
+	if flag.global_position.y < -200.0:
+		_return_flag(flag, 0)
+
+
+## True if a towed flag moving from a to b runs into a wall or base asset, or
+## into a force field the towing hull's team can't pass. Ground-like surfaces
+## don't count, as the swing keeps it on the ground. One ray, no terrain test.
+func _tow_snagged(a: Vector3, b: Vector3, towing_team: int) -> bool:
+	for id: int in fields:
+		var field := fields[id]
+		if field.on and field.team != towing_team and field.touches(b, 0.3):
+			return true
+	if a.distance_squared_to(b) < 0.000001:
+		return false
+	var query := PhysicsRayQueryParameters3D.create(a, b, WORLD_LAYER | ASSET_LAYER)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return not hit.is_empty() and (hit.normal as Vector3).y < 0.7
+
+
+## Ground height for a towed flag: the terrain's, or a ray down from above.
+func _ground_height(x: float, z: float, above: float) -> float:
+	if terrain != null:
+		return terrain.height_at(x, z)
+	var hit := world_ray(Vector3(x, above, z), Vector3(x, above - 300.0, z), WORLD_LAYER)
+	return hit.position.y if not hit.is_empty() else -INF
+
+
+## Lets a hull's towed flag go, if it has one: the driver let go, the hull
+## crashed or was destroyed.
+func release_tow(hull_id: int) -> void:
+	var flag := towed_by(hull_id)
+	if flag != null:
+		_unhook(flag)
+
+
+## A towed flag comes off its hook as a normal dropped flag with the speed it
+## had.
+func _unhook(flag: Flag) -> void:
+	var hull: Vehicle = fleet.hulls.get(flag.tow_id)
+	var by := hull.crew[0] if hull != null else 0
+	var velocity := flag.tow_velocity
+	var spin := Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
+	flag.drop(velocity, spin, settings.flag_return_time)
+	flag.hook_lock = Flag.HOOK_LOCK
+	flag_dropped.emit(flag.team, by)
+
+
+## Hits a towed flag whose middle or cable is within reach of the segment from
+## a to b, for a shot or blast from shooter_team. A shot does amount, a blast
+## its splash at the distance from weapon_slot. It comes loose once the damage
+## adds up past Flag.KNOCK_DAMAGE. Returns the point on the segment that hit,
+## or INF.
+func _hit_tow(a: Vector3, b: Vector3, reach: float, shooter_team: int, amount: float, weapon_slot := -1) -> Vector3:
+	var teams := flags.keys()
+	teams.sort()
+	for team: int in teams:
+		var flag := flags[team]
+		if flag.mode != Flag.Mode.TOWED:
+			continue
+		var hull: Vehicle = fleet.hulls.get(flag.tow_id)
+		if hull == null or hull.team == shooter_team:
+			continue
+		var centre := flag.global_position
+		var on_shot := Geometry3D.get_closest_point_to_segment(centre, a, b) if a != b else a
+		var gap := on_shot.distance_to(centre) - Flag.CARGO_HIT
+		if gap > reach:
+			var hitch := Flag.hitch(hull)
+			if a == b:
+				on_shot = a
+				gap = Geometry3D.get_closest_point_to_segment(a, hitch, centre).distance_to(a) - Flag.CABLE_HIT
+			else:
+				var pair := Geometry3D.get_closest_points_between_segments(a, b, hitch, centre)
+				on_shot = pair[0]
+				gap = pair[0].distance_to(pair[1]) - Flag.CABLE_HIT
+		if gap <= reach:
+			var dealt := amount if weapon_slot < 0 else Weapon.all[weapon_slot].splash_damage_at(maxf(gap, 0.0))
+			flag.tow_damage += dealt
+			if flag.tow_damage >= Flag.KNOCK_DAMAGE:
+				_unhook(flag)
+			return on_shot
+	return Vector3.INF
 
 
 func _return_flag(flag: Flag, by: int) -> void:
@@ -1116,6 +1261,11 @@ func _step_projectiles(delta: float) -> void:
 		var mask := WORLD_LAYER | ASSET_LAYER | PAD_LAYER | Vehicle.HULL_LAYER
 		var hit := world_ray(shot.position, to, mask if is_mine else mask | SOLDIER_LAYER, exclude)
 		shot.age += delta
+		if not is_mine and _towing():
+			var struck := _hit_tow(shot.position, to if hit.is_empty() else hit.position, 0.0, shot.team, shot.damage)
+			if struck.is_finite():
+				_impact(shot, struck, -shot.velocity.normalized(), null)
+				continue
 		if is_mine:
 			if not hit.is_empty():
 				_place_mine(shot, hit.position, hit.normal)
@@ -1243,6 +1393,8 @@ func explode(at: Vector3, weapon_slot: int, attacker_id: int, skip: Soldier = nu
 			continue
 		hull.push((hull.position - at).normalized() * weapon.splash_impulse_at(distance))
 		fleet.damage(hull, weapon.splash_damage_at(distance), attacker_id, vehicle_team, weapon_slot)
+	if weapon.splash_radius > 0.0 and _towing():
+		_hit_tow(at, at, weapon.splash_radius, vehicle_team, 0.0, weapon_slot)
 	_set_off_mines_near(at)
 
 

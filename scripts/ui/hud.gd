@@ -553,6 +553,10 @@ func _status_line() -> String:
 		return "%s has your flag" % Soldier.TEAM_NAMES[1 - soldier.team]
 	if theirs != null and theirs.mode == Flag.Mode.CARRIED:
 		return "You have their flag" if theirs.carrier_id == soldier.entity_id else "Your team has their flag"
+	if own != null and own.mode == Flag.Mode.TOWED:
+		return "%s is towing your flag" % Soldier.TEAM_NAMES[1 - soldier.team]
+	if theirs != null and theirs.mode == Flag.Mode.TOWED:
+		return "Your team is towing their flag"
 	if own != null and own.mode == Flag.Mode.DROPPED:
 		return "Your flag is down"
 	return "First to %d" % game.settings.capture_limit

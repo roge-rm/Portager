@@ -13,6 +13,8 @@ extends RefCounted
 ## assets that's destroyed. It thinks twice a second on its own tick, uses no
 ## ray casts and no random numbers, and keeps everything in get_state().
 
+## A tow is called for their dropped flag when none of our bots on foot is this close, in metres.
+const TOW_CALL_RANGE := 40.0
 ## Ticks between thinks; team 1 thinks half way between team 0's.
 const THINK_TICKS := 30
 ## Seconds in a role before a bot can be moved, unless the flags call for it.
@@ -1154,18 +1156,18 @@ func carry_costs() -> Dictionary:
 	return costs
 
 
-## Sends the nearest bots to a dropped flag: two to return ours, one to pick
-## up theirs.
+## Sends the nearest bots to a dropped or towed flag: two to return ours, one
+## to pick up theirs or take it off our hook.
 func _assign_pickups() -> void:
 	pickups.clear()
 	for flag_team: int in game.flags:
 		var flag := game.flags[flag_team]
-		if flag.mode != Flag.Mode.DROPPED:
+		if flag.mode != Flag.Mode.DROPPED and flag.mode != Flag.Mode.TOWED:
 			continue
 		var at := flag.at()
 		var ranked: Array[BotBrain] = []
 		for brain in brains():
-			if not brain.soldier.dead and game.carried_flag(brain.soldier.entity_id) == null:
+			if not brain.soldier.dead and brain.soldier.vehicle_id == 0 and game.carried_flag(brain.soldier.entity_id) == null:
 				ranked.append(brain)
 		ranked.sort_custom(func(a: BotBrain, b: BotBrain) -> bool:
 			var da := a.soldier.at().distance_to(at)
@@ -1174,6 +1176,21 @@ func _assign_pickups() -> void:
 		var count := 2 if flag_team == team else 1
 		for k in mini(count, ranked.size()):
 			pickups[ranked[k].soldier.entity_id] = flag_team
+
+
+## Where a sled should go to hook their flag, or INF. A tow is called while
+## it lies loose, not a pass in flight, with none of our bots on foot within
+## TOW_CALL_RANGE of it.
+func tow_call() -> Vector3:
+	var theirs: Flag = game.flags.get(1 - team)
+	if theirs == null or theirs.mode != Flag.Mode.DROPPED or theirs.passer_id != 0:
+		return Vector3.INF
+	var at := theirs.at()
+	for brain in brains():
+		var who := brain.soldier
+		if not who.dead and who.vehicle_id == 0 and who.at().distance_to(at) < TOW_CALL_RANGE:
+			return Vector3.INF
+	return at
 
 
 ## Sets up a relay along our bot carrier's route: a bot nearby goes to a spot

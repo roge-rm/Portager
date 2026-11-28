@@ -97,14 +97,17 @@ func push(impulse: Vector3) -> void:
 	kick = (kick + impulse / MASS[kind]).limit_length(15.0)
 
 
-func drive(command: PlayerCommand, floor_y: float, delta: float) -> Vector3:
+## load is extra mass in kg, like a towed flag. It takes a little off top
+## speed and acceleration.
+func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0) -> Vector3:
+	var heft := sqrt(MASS[kind] / (MASS[kind] + load))
 	var goal := Vector3.ZERO
 	if command != null:
 		yaw = rotate_toward(yaw, command.yaw, TURN[kind] * delta)
 		var normal := command.move.limit_length()
 		var across := 0.7 if flies() else (0.35 if kind == Kind.BIKE else 0.0)
 		goal = Basis(Vector3.UP, yaw) * Vector3(normal.x * across, 0.0, -normal.y)
-		goal *= SPEED[kind] * (0.4 if normal.y < 0.0 else 1.0)
+		goal *= SPEED[kind] * heft * (0.4 if normal.y < 0.0 else 1.0)
 	rotation.y = yaw
 	var ground_band := ride_height(kind)
 	var lift := clampf((floor_y + ground_band - position.y) * 9.0, -12.0, 20.0)
@@ -114,7 +117,7 @@ func drive(command: PlayerCommand, floor_y: float, delta: float) -> Vector3:
 			lift = maxf(-SINK_SPEED, (floor_y + ground_band - position.y) * 9.0)
 		elif command.has(PlayerCommand.JET):
 			lift = clampf((floor_y + ALTITUDE_LIMIT - position.y) * 2.0, 0.0, CLIMB_SPEED)
-	var flat := Vector3(velocity.x, 0, velocity.z).move_toward(goal, ACCEL[kind] * delta)
+	var flat := Vector3(velocity.x, 0, velocity.z).move_toward(goal, ACCEL[kind] * heft * delta)
 	velocity = flat + Vector3.UP * move_toward(velocity.y, lift, 36.0 * delta)
 	velocity += kick * delta * 4.0
 	kick = kick.move_toward(Vector3.ZERO, delta * 7.0)

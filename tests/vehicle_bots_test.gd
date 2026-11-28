@@ -32,6 +32,7 @@ func _setup() -> void:
 
 
 func _run() -> void:
+	await _check_tow()
 	await _check_crew_reservations()
 	_setup()
 	var crew_ready := false
@@ -101,6 +102,49 @@ func _run() -> void:
 	checks.check(wing_pilot != null and wing_pilot.vehicle_id == 0 and wing.crew[0] == 0, "a gunship pilot lands and exits for an order on foot")
 	await _ochre_fold()
 	checks.finish(self)
+
+
+## The commander calls a tow for their dropped flag: a bot drives a sled
+## over it, tows it home and a teammate takes it off the hook.
+func _check_tow() -> void:
+	floor = TestWorld.flat_ground(root)
+	game = Match.new(41)
+	root.add_child(game)
+	game.add_flag(0, Vector3(-105, 0.5, 0), Vector3(-105, 0.5, 0))
+	game.add_flag(1, Vector3(155, 0.5, 0), Vector3(155, 0.5, 0))
+	var sled_pad := game.fleet.add_pad(0, Vehicle.Kind.BIKE, Vector3(-140, 0, 30), PI * 0.5)
+	var graph := RouteGraph.new()
+	for x in range(-160, 161, 20):
+		for z in range(-40, 41, 20):
+			graph.add_point(Vector3(x, 0.05, z))
+	graph.auto_link(31.0, func(_x: float, _z: float) -> float: return 0.0, func(_x: float, _z: float) -> bool: return false)
+	director = BotDirector.new(game, graph)
+	for k in 6:
+		director.add_bot(0, Transform3D(Basis.IDENTITY, Vector3(-150.0 - k * 3.0, 0.05, 20.0 + k * 3.0)))
+	await physics_frame
+	var flag: Flag = game.flags[1]
+	flag.global_transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(60, 0.25, 30))
+	flag.drop(Vector3.ZERO, Vector3.ZERO, 90.0)
+	var called := false
+	var towed_by_bot := false
+	var nearer_home := false
+	var taken_off := false
+	for i in 60 * 50:
+		await physics_frame
+		called = called or director.commander(0).tow_call().is_finite()
+		if flag.mode == Flag.Mode.TOWED:
+			var sled: Vehicle = game.fleet.hulls.get(flag.tow_id)
+			towed_by_bot = towed_by_bot or (sled != null and sled.pad_id == sled_pad.entity_id and director.brain_of(sled.crew[0]) != null)
+			nearer_home = nearer_home or flag.global_position.distance_to(game.stands[0]) < 40.0
+		elif towed_by_bot and (game.scores[0] > 0 or (flag.mode == Flag.Mode.CARRIED and game.team_of(flag.carrier_id) == 0)):
+			taken_off = true
+			break
+	checks.check(called, "the commander calls a tow for their dropped flag")
+	checks.check(towed_by_bot, "a bot drives the sled over their flag and hooks it")
+	checks.check(nearer_home, "the bot tows it back towards our stand")
+	checks.check(taken_off, "a teammate takes it off the hook")
+	game.free()
+	floor.free()
 
 
 func _check_crew_reservations() -> void:

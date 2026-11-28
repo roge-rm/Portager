@@ -10,6 +10,10 @@ const FOOT_SUPPORT_TICKS := 18 * 60
 const COVER_WAIT_TICKS := 12 * 60
 const INTERCEPT_BOARD_TICKS := 4 * 60
 const INTERCEPT_PAD_REACH := 20.0
+## How far from the sled pad a bot can be to crew a tow, in metres, and how
+## far short of our stand a towing driver stops to let a teammate take it.
+const TOW_PAD_REACH := 150.0
+const TOW_STOP := 9.0
 
 enum Departure { WAIT, LAUNCH, ABORT }
 
@@ -80,6 +84,11 @@ func _assign(game: Match) -> void:
 			var enemy_flag: Flag = game.flags.get(1 - hull.team)
 			if runner == null or runner.dead or enemy_flag == null or enemy_flag.mode == Flag.Mode.CARRIED:
 				_cancel_mission(id)
+		elif mission_kind(hull) == "tow":
+			var flag: Flag = game.flags.get(1 - hull.team)
+			var hooked := flag != null and flag.mode == Flag.Mode.TOWED and flag.tow_id == id
+			if flag == null or not (hooked or flag.mode == Flag.Mode.DROPPED):
+				_cancel_mission(id)
 		elif hull.kind == Vehicle.Kind.GUNSHIP:
 			var target := _gunship_target(boss, _attacking_runner(boss))
 			var mission: Dictionary = missions[id]
@@ -133,6 +142,10 @@ func _assign_team(boss: TeamCommander) -> void:
 	var carrier := boss.vehicle_carrier()
 	if carrier != null and budget > 0:
 		budget -= _start_mission(boss, Vehicle.Kind.GUNSHIP, "intercept", carrier.at(), carrier.entity_id, 1, 1, INTERCEPT_PAD_REACH)
+	# The commander calls a tow for their loose flag: a sled goes to hook it.
+	var tow := boss.tow_call()
+	if tow.is_finite() and budget > 0 and not _towing(boss.team):
+		budget -= _start_mission(boss, Vehicle.Kind.BIKE, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
 
 	var enemy_flag: Flag = boss.game.flags.get(1 - boss.team)
 	if runner != null and budget >= 2 and living >= 5 and enemy_flag != null and enemy_flag.mode != Flag.Mode.CARRIED:
@@ -158,6 +171,16 @@ func _assign_team(boss: TeamCommander) -> void:
 		budget -= _start_mission(boss, Vehicle.Kind.BOMBER, "support", turret.pivot(), turret.entity_id, 1, 1, 95.0)
 	if budget > 0:
 		_start_mission(boss, Vehicle.Kind.BIKE, "support", boss.vehicle_destination(Vehicle.Kind.BIKE), runner.entity_id, 1, 1, 70.0)
+
+
+func _towing(team: int) -> bool:
+	var ids := missions.keys()
+	ids.sort()
+	for id: int in ids:
+		var hull: Vehicle = director.game.fleet.hulls.get(id)
+		if hull != null and hull.team == team and missions[id].kind == "tow":
+			return true
+	return false
 
 
 func _attacking_runner(boss: TeamCommander) -> Soldier:
@@ -373,6 +396,9 @@ func rider_command(brain: BotBrain) -> PlayerCommand:
 		elif who.vehicle_seat > 0 or hull.velocity.length() <= Vehicle.BOARD_SPEED:
 			_exit(command, game.tick)
 		return command
+	if mission_kind(hull) == "tow" and who.vehicle_seat == 0:
+		_tow_pilot(hull, command, boss)
+		return command
 	if mission_kind(hull).is_empty() and hull.kind in [Vehicle.Kind.TANK, Vehicle.Kind.BOMBER]:
 		if who.vehicle_seat == 0 and hull.flies():
 			ferry.pilot(hull, command, boss, Vector3.INF, true)
@@ -431,6 +457,24 @@ func _ferry_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander, fo
 			Departure.ABORT:
 				returning = true
 	ferry.pilot(hull, command, boss, objective, returning)
+
+
+## Drives over their flag to hook it, then takes it home and waits short of
+## our stand for a teammate on foot to take it off the hook.
+func _tow_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander) -> void:
+	var game := boss.game
+	var flag: Flag = game.flags.get(1 - hull.team)
+	if flag == null:
+		return
+	if flag.mode == Flag.Mode.TOWED and flag.tow_id == hull.entity_id:
+		var to := BotCombatVehicles.flat(game.stands[hull.team] - hull.position)
+		BotCombatVehicles.course(hull, command, to, to.length() - TOW_STOP, 0.9)
+		if to.length() <= TOW_STOP:
+			command.move = Vector2.ZERO
+		return
+	var to := BotCombatVehicles.flat(flag.at() - hull.position)
+	# Aimed past it so it doesn't brake short, and slower close in to turn tight.
+	BotCombatVehicles.course(hull, command, to, to.length() + 20.0, 0.6 if to.length() < 30.0 else 1.0)
 
 
 func _target(boss: TeamCommander, from: Vector3, reach: float) -> Soldier:

@@ -62,7 +62,7 @@ func _apply(state: Dictionary) -> void:
 		hulls[id] = game.fleet.hulls[id].global_transform
 	for team: int in game.flags:
 		var flag := game.flags[team]
-		if flag.mode == Flag.Mode.DROPPED:
+		if flag.mode == Flag.Mode.DROPPED or flag.mode == Flag.Mode.TOWED:
 			flags[team] = flag.global_transform
 	for shot in game.projectiles:
 		shots[shot.id] = projectile_position(shot)
@@ -87,7 +87,7 @@ func _apply(state: Dictionary) -> void:
 				hull_poses[id] = [hulls[id], hull.global_transform]
 	for team: int in flags:
 		var flag := game.flags[team]
-		if flag.mode == Flag.Mode.DROPPED and flags[team].origin.distance_to(flag.global_position) < SMOOTH_DISTANCE:
+		if (flag.mode == Flag.Mode.DROPPED or flag.mode == Flag.Mode.TOWED) and flags[team].origin.distance_to(flag.global_position) < SMOOTH_DISTANCE:
 			flag_poses[team] = [flags[team], flag.global_transform]
 	var history := client.pending()
 	if not game.over:

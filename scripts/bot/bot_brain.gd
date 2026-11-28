@@ -838,17 +838,22 @@ func _role_goal() -> Array:
 		return [Goal.ESCORT, relay_spot]
 	# Sent by the commander to a dropped flag: ours to send home, theirs to
 	# carry on with.
+	# A towed flag counts as lying about: ours to touch and send home, theirs on
+	# our hook to take off.
 	var pickup: int = boss.pickups.get(me, -1) if boss != null else -1
-	if pickup == team and own.mode == Flag.Mode.DROPPED:
+	var own_loose := own != null and (own.mode == Flag.Mode.DROPPED or own.mode == Flag.Mode.TOWED)
+	var theirs_loose := theirs != null and (theirs.mode == Flag.Mode.DROPPED or theirs.mode == Flag.Mode.TOWED)
+	if pickup == team and own_loose:
 		return [Goal.RETURN_FLAG, own.at()]
-	if pickup == 1 - team and theirs.mode == Flag.Mode.DROPPED:
+	if pickup == 1 - team and theirs_loose:
 		return [Goal.TAKE_FLAG, theirs.at()]
 	var holding_theirs := theirs != null and theirs.mode == Flag.Mode.CARRIED
-	if own != null and own.mode == Flag.Mode.DROPPED:
+	if own_loose:
 		if role in [Role.DEFENCE, Role.LIGHT_DEFENCE, Role.CHASE] or own.at().distance_to(pos) < RETURN_RANGE:
 			return [Goal.RETURN_FLAG, own.at()]
-	if theirs != null and theirs.mode == Flag.Mode.DROPPED and role in [Role.OFFENCE, Role.ESCORT] and theirs.at().distance_to(pos) < RETURN_RANGE:
-		return [Goal.TAKE_FLAG, theirs.at()]
+	if theirs_loose and theirs.at().distance_to(pos) < RETURN_RANGE:
+		if role in [Role.OFFENCE, Role.ESCORT] or (theirs.mode == Flag.Mode.TOWED and pos.distance_to(game.stands[team]) < RETURN_RANGE):
+			return [Goal.TAKE_FLAG, theirs.at()]
 	var own_taken := own != null and own.mode == Flag.Mode.CARRIED
 	if own_taken:
 		var carrier := game.soldier(own.carrier_id)

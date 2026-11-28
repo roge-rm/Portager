@@ -3,10 +3,11 @@ extends RigidBody3D
 
 ## A team's flag. At home it sits on its stand, carried it follows the soldier
 ## holding it, and dropped it's a physics body that keeps the carrier's
-## velocity and tumbles to rest. The match decides which state it's in, only on
-## physics ticks, and moves it while it's home or carried.
+## velocity and tumbles to rest. Towed it swings on a cable behind a Tern Sled
+## or Morrow Ferry. The match decides which state it's in, only on physics
+## ticks, and moves it while it's home, carried or towed.
 
-enum Mode { HOME, CARRIED, DROPPED }
+enum Mode { HOME, CARRIED, DROPPED, TOWED }
 
 const POLE := 4.0
 const CLOTH := Vector2(2.0, 1.2)
@@ -34,6 +35,30 @@ const FLIGHT_GRAVITY := 9.8
 const FLIGHT_DAMP := 0.25
 ## Height of its middle above the thrower's feet as it leaves.
 const RELEASE_HEIGHT := POLE * 0.5 + 0.1
+## The tow cable, in metres: slack up to TOW_REST, a spring past it and a hard
+## stop at TOW_LENGTH, measured from the hitch to the flag's middle.
+const TOW_REST := 7.0
+const TOW_LENGTH := 10.0
+## Spring and damping along the cable per metre past rest and per m/s, and
+## air damping on the swing, per second.
+const TOW_SPRING := 40.0
+const TOW_DAMP := 3.0
+const TOW_AIR_DAMP := 0.3
+## Slowing in m/s^2 while it drags on the ground.
+const TOW_GROUND_DRAG := 6.0
+## A driver hooks a dropped flag that comes this close to the hull, in metres.
+const HOOK_RANGE := 3.5
+## Seconds after it comes off a hook before any hull can hook it again.
+const HOOK_LOCK := 1.5
+## How close a shot or blast has to come to the towed flag's middle or to the
+## cable to knock it loose, in metres.
+const CARGO_HIT := 1.2
+const CABLE_HIT := 0.4
+## Enemy damage to the towed flag or cable adds up, draining KNOCK_DRAIN a
+## second, and knocks it loose at KNOCK_DAMAGE: about 30 inside 2 s, so a disc
+## or a short chaingun burst does it and one round doesn't.
+const KNOCK_DAMAGE := 30.0
+const KNOCK_DRAIN := 15.0
 
 var entity_id := 0
 var team := 0
@@ -51,6 +76,13 @@ var flight_age := 0.0
 var assist_by := 0
 var assist_to := 0
 var assist_until := -1
+## The hull towing it and its velocity, while it's towed. Seconds until it
+## can be hooked again after it comes off.
+var tow_id := 0
+var tow_velocity := Vector3.ZERO
+var hook_lock := 0.0
+## Enemy damage taken on the hook, see KNOCK_DAMAGE.
+var tow_damage := 0.0
 var observer: Soldier
 
 ## The position at the start of the tick, for bot threads. See Soldier.at().
@@ -58,6 +90,7 @@ var _seen_pos := Vector3.ZERO
 var _seen_vel := Vector3.ZERO
 var _beam: MeshInstance3D
 var _beam_material: StandardMaterial3D
+var _cable: MeshInstance3D
 
 
 func _init() -> void:
@@ -117,11 +150,104 @@ func _ready() -> void:
 	_beam.top_level = true
 	_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_beam)
+	# The tow cable: one thin unlit box stretched from the hitch.
+	var line := BoxMesh.new()
+	line.size = Vector3(0.07, 0.07, 1.0)
+	var cable_material := StandardMaterial3D.new()
+	cable_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cable_material.albedo_color = Color(0.12, 0.11, 0.1)
+	_cable = MeshInstance3D.new()
+	_cable.mesh = line
+	_cable.material_override = cable_material
+	_cable.top_level = true
+	_cable.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cable.visible = false
+	add_child(_cable)
 	_update_beam()
 
 
 func _process(_delta: float) -> void:
 	_update_beam()
+	_update_cable()
+
+
+func _update_cable() -> void:
+	var game := get_parent() as Match
+	var hull: Vehicle = game.fleet.hulls.get(tow_id) if game != null and mode == Mode.TOWED else null
+	_cable.visible = hull != null
+	if hull == null:
+		return
+	var from := hitch(hull)
+	var to := global_position + global_basis.y * POLE * 0.5
+	var span := to - from
+	if span.length_squared() < 0.0001:
+		_cable.visible = false
+		return
+	var up := Vector3.FORWARD if absf(span.normalized().y) > 0.99 else Vector3.UP
+	var basis := Basis.looking_at(span, up).scaled_local(Vector3(1.0, 1.0, span.length()))
+	_cable.global_transform = Transform3D(basis, from + span * 0.5)
+
+
+## Where a hull's tow cable is fixed: under its tail.
+static func hitch(hull: Vehicle) -> Vector3:
+	var size := Vehicle.SIZE[hull.kind]
+	return hull.global_transform * Vector3(0.0, -size.y * 0.5, size.z * 0.5)
+
+
+## Puts it on a hull's hook where it is, keeping its speed.
+func hook(hull_id: int) -> void:
+	tow_velocity = Vector3.ZERO if freeze else linear_velocity
+	var where := global_transform
+	mode = Mode.TOWED
+	tow_id = hull_id
+	carrier_id = 0
+	return_in = 0.0
+	passer_id = 0
+	flight_age = 0.0
+	hook_lock = 0.0
+	tow_damage = 0.0
+	_freeze_at(where)
+
+
+## One tick on the cable: gravity and air damping, the spring past rest, the
+## hard length limit, then the ground under it with drag. ground(x, z) gives
+## the height there. The pole lines up with the cable.
+func swing(from: Vector3, hitch_velocity: Vector3, ground: Callable, delta: float) -> void:
+	var at := global_position
+	var v := tow_velocity
+	v.y -= FLIGHT_GRAVITY * delta
+	v *= maxf(1.0 - TOW_AIR_DAMP * delta, 0.0)
+	var span := at - from
+	var length := span.length()
+	if length > TOW_REST and length > 0.001:
+		var along := span / length
+		var stretch := length - TOW_REST
+		var closing := (v - hitch_velocity).dot(along)
+		v -= along * (TOW_SPRING * stretch + TOW_DAMP * closing) * delta
+	at += v * delta
+	span = at - from
+	length = span.length()
+	if length > TOW_LENGTH:
+		var along := span / length
+		at = from + along * TOW_LENGTH
+		var outward := (v - hitch_velocity).dot(along)
+		if outward > 0.0:
+			v -= along * outward
+	var dir := (from - at).normalized() if from.distance_squared_to(at) > 0.0001 else Vector3.UP
+	var floor_y: float = ground.call(at.x, at.z) + 0.2 + POLE * 0.5 * absf(dir.y)
+	if at.y <= floor_y:
+		at.y = floor_y
+		v.y = maxf(v.y, 0.0)
+		var flat := Vector3(v.x, 0.0, v.z)
+		var slowed := flat.move_toward(Vector3.ZERO, TOW_GROUND_DRAG * delta)
+		v = Vector3(slowed.x, v.y, slowed.z)
+	tow_velocity = v
+	dir = (from - at).normalized() if from.distance_squared_to(at) > 0.0001 else Vector3.UP
+	var side := dir.cross(Vector3.FORWARD)
+	if side.length_squared() < 0.0001:
+		side = dir.cross(Vector3.RIGHT)
+	side = side.normalized()
+	global_transform = Transform3D(Basis(side, dir, side.cross(dir)), at)
 
 
 static var _look_meshes: Dictionary[String, ArrayMesh] = {}
@@ -155,7 +281,7 @@ func _update_beam() -> void:
 ## Copies the position and velocity for bot threads. Main thread only.
 func take_snapshot() -> void:
 	_seen_pos = global_position
-	_seen_vel = Vector3.ZERO if freeze else linear_velocity
+	_seen_vel = vel()
 
 
 ## The position, from the snapshot in the bot phase. Off it, main thread only.
@@ -171,6 +297,8 @@ func vel() -> Vector3:
 	if Soldier.use_snapshot:
 		return _seen_vel
 	assert(OS.get_thread_caller_id() == OS.get_main_thread_id(), "a node read off the main thread")
+	if mode == Mode.TOWED:
+		return tow_velocity
 	return Vector3.ZERO if freeze else linear_velocity
 
 
@@ -186,6 +314,9 @@ func send_home() -> void:
 	return_in = 0.0
 	passer_id = 0
 	flight_age = 0.0
+	tow_id = 0
+	tow_velocity = Vector3.ZERO
+	hook_lock = 0.0
 	clear_assist()
 	_freeze_at(Transform3D(Basis.IDENTITY, home))
 
@@ -205,6 +336,8 @@ func drop(velocity: Vector3, spin: Vector3, time: float) -> void:
 	return_in = time
 	passer_id = 0
 	flight_age = 0.0
+	tow_id = 0
+	tow_velocity = Vector3.ZERO
 	clear_assist()
 	freeze = false
 	linear_velocity = velocity
@@ -298,6 +431,10 @@ func get_state() -> Dictionary:
 		"assist_by": assist_by,
 		"assist_to": assist_to,
 		"assist_until": assist_until,
+		"tow": tow_id,
+		"tow_velocity": tow_velocity,
+		"hook_lock": hook_lock,
+		"tow_damage": tow_damage,
 		"position": global_position,
 		"rotation": global_transform.basis.get_rotation_quaternion(),
 		"velocity": linear_velocity,
@@ -318,6 +455,10 @@ func set_state(state: Dictionary) -> void:
 	assist_by = state.get("assist_by", 0)
 	assist_to = state.get("assist_to", 0)
 	assist_until = state.get("assist_until", -1)
+	tow_id = state.get("tow", 0)
+	tow_velocity = state.get("tow_velocity", Vector3.ZERO)
+	hook_lock = state.get("hook_lock", 0.0)
+	tow_damage = state.get("tow_damage", 0.0)
 	_set_mask()
 	var where := Transform3D(Basis(state.rotation as Quaternion), state.position)
 	if mode == Mode.DROPPED:
