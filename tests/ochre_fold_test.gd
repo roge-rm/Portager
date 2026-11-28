@@ -53,15 +53,20 @@ func _run() -> void:
 			good = good and away > 190.0 and away < 215.0 and not map.blocked_at(o.x, o.z)
 			good = good and absf(o.y - 0.3 - map.surface_at(o.x, o.z)) < 0.05 and absf(o.y - 0.3 - map.ground_height(o.x, o.z)) < 0.05
 		checks.check(good, "team %d's 8 spawn points are on the ground 190 to 215 m from its flag" % team)
-	var rails_clear := game.fleet.pads.size() == 12
+	var team_pads := map.spec.pad_list().filter(func(pad: Dictionary) -> bool: return pad.team >= 0).size()
+	var rails_clear := game.fleet.pads.size() == team_pads
 	for pad: VehiclePad in game.fleet.pads.values():
 		var extent := VehiclePad.rail_extent(pad.kind)
+		var clear := true
 		for side: float in [-1, 1]:
 			for sample in 17:
 				var along := lerpf(-extent.y, extent.y, sample / 16.0)
 				var bottom := pad.to_global(Vector3(side * extent.x, -0.07, along))
-				rails_clear = rails_clear and bottom.y >= map.surface_at(bottom.x, bottom.z)
-	checks.check(rails_clear, "the airfield pad rails clear the terrain along their full length")
+				clear = clear and bottom.y >= map.surface_at(bottom.x, bottom.z)
+		if not clear:
+			print("        %s pad at %s sinks into the ground" % [Vehicle.NAMES[pad.kind], pad.position])
+		rails_clear = rails_clear and clear
+	checks.check(rails_clear, "the %d pads' rails clear the terrain along their full length (%d pads)" % [team_pads, game.fleet.pads.size()])
 
 	var stands := [graph.interest_points(RouteGraph.FLAG_STAND, 0), graph.interest_points(RouteGraph.FLAG_STAND, 1)]
 	checks.check(stands[0].size() == 1 and stands[1].size() == 1, "each base has one flag stand point")

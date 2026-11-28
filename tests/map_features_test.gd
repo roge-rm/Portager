@@ -155,6 +155,13 @@ func _check_gannet() -> void:
 		world.step(high)
 		stands_dry = stands_dry and world.water_depth_at(map.stand_point(team)) == 0.0 and world.water_depth_at(map.spawn_point(team).origin) == 0.0
 	checks.check(stands_dry, "the bases stay dry at high tide")
+	var sites: Array[Vector3] = [map.pod_rest(), map.drop_point(0), map.drop_point(1)]
+	for at in map.control_sites():
+		sites.append(Vector3(at.x, map.surface_at(at.x, at.y), at.y))
+	var sites_dry := sites.size() == 6
+	for at in sites:
+		sites_dry = sites_dry and world.water_depth_at(at) == 0.0
+	checks.check(sites_dry, "Gannet Reach's pod, drops and hold points stay dry at high tide")
 	game.queue_free()
 	map.queue_free()
 	await process_frame

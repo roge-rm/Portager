@@ -490,9 +490,13 @@ func _apply_fog() -> void:
 		return
 	var environment := atmosphere.environment
 	environment.fog_density = maxf(palette.fog_density, 3.0 / minf(view_metres, storm_sight))
-	# A storm greys the fog as it thickens.
+	# A storm turns the fog grey, or the map's storm colour, as it thickens.
 	var storm := 0.0 if not is_finite(storm_sight) else clampf(1.0 - storm_sight / view_metres, 0.0, 1.0)
-	environment.fog_light_color = palette.fog_colour.lerp(STORM_FOG, storm * 0.7)
+	var storm_colour := STORM_FOG
+	for feature in features:
+		if feature.get("kind") == MapSpec.STORM and feature.has("colour"):
+			storm_colour = feature.colour
+	environment.fog_light_color = palette.fog_colour.lerp(storm_colour, storm * 0.7)
 	environment.fog_sky_affect = storm * 0.85
 
 

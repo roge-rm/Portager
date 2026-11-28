@@ -78,6 +78,10 @@ func _init(map_spec: MapSpec, colours: Palette = null, with_graph := true) -> vo
 	if Prof.on:
 		Prof.add("build.bases", Time.get_ticks_usec() - t)
 		t = Time.get_ticks_usec()
+	var dressing := Node3D.new()
+	dressing.name = "Dressing"
+	add_child(dressing)
+	_dress(dressing)
 	_build_props()
 	if Prof.on:
 		Prof.add("build.props", Time.get_ticks_usec() - t)
@@ -215,9 +219,15 @@ func _shape(x: float, z: float, mesas := true) -> float:
 	# Flat round each base.
 	var to_base := minf(Vector2(x - spec.base_x, z).length(), Vector2(x + spec.base_x, z).length())
 	h = lerpf(spec.base_ground, h, smoothstep(spec.base_flat, spec.base_blend, to_base))
-	# Lumpy mountains round the edge.
+	# Lumpy mountains round the edge, or on a sea side the ground falling
+	# away to the sea floor.
 	var half := spec.half_size()
-	var edge := maxf(smoothstep(spec.play_half.x - spec.edge_rise, half + 30.0, ax), smoothstep(spec.play_half.y - spec.edge_rise, half + 30.0, az))
+	var edge_x := smoothstep(spec.play_half.x - spec.edge_rise, half + 30.0, ax)
+	var edge_z := smoothstep(spec.play_half.y - spec.edge_rise, half + 30.0, az)
+	if spec.sea_side != 0 and signf(z) == spec.sea_side:
+		h = lerpf(h, spec.sea_floor, smoothstep(spec.play_half.y - spec.edge_rise, spec.play_half.y + spec.edge_rise, az))
+		edge_z = 0.0
+	var edge := maxf(edge_x, edge_z)
 	if edge <= 0.0:
 		return h
 	return h + edge * edge * spec.edge_height * (1.0 + 0.5 * vary + 0.25 * detail.get_noise_2d(sx * 0.3, z * 0.3))
@@ -274,6 +284,23 @@ func _build_ground() -> void:
 	terrain = Terrain.new(cells, cell, Vector2(-half, -half), heights, patches, shown)
 	add_child(terrain)
 	terrain_seconds = (Time.get_ticks_usec() - shaped) / 1000000.0
+
+
+## A map's own pieces, added before the spec's props, which keep clear of
+## them, and the route graph, so their obstacles count. Nothing by default.
+func _dress(_parent: Node3D) -> void:
+	pass
+
+
+## A box of cover standing on the ground, yaw radians round, kept out of the
+## route graph and drawn out to the prop range.
+func cover_box(parent: Node3D, at: Vector2, size: Vector3, colour: Color, yaw := 0.0) -> void:
+	var where := Vector3(at.x, ground_height(at.x, at.y) + size.y * 0.5 - 0.15, at.y)
+	var body := _box(parent, size, Transform3D(Basis(Vector3.UP, yaw), where), Cel.material(colour))
+	var view := body.get_child(0) as MeshInstance3D
+	view.mesh = Cel.bevel_box(size, 0.16)
+	_far_cut(body)
+	obstacles.append(Vector3(at.x, at.y, Vector2(size.x, size.z).length() * 0.5))
 
 
 ## The spec's prop sets, kept off the bases, spawns, sites, mesas, channel

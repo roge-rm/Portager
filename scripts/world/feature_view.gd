@@ -50,15 +50,20 @@ func _ready() -> void:
 
 func _make_water() -> void:
 	var colour := SEA
+	var whole := false
 	for feature in world.features:
-		if feature.get("kind") == MapSpec.TIDE and feature.has("colour"):
-			colour = feature.colour
+		if feature.get("kind") == MapSpec.TIDE:
+			colour = feature.get("colour", colour)
+			whole = whole or not feature.has("area")
 	var plane := PlaneMesh.new()
 	var size := 2000.0
 	var centre := Vector2.ZERO
 	if map.terrain != null:
 		size = map.terrain.size()
 		centre = map.terrain.origin + Vector2.ONE * size * 0.5
+	# A tide over the whole map reaches past the ground, out to open sea.
+	if whole:
+		size *= 3.0
 	plane.size = Vector2.ONE * size
 	water = MeshInstance3D.new()
 	water.name = "Tide"

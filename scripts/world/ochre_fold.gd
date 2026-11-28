@@ -13,7 +13,10 @@ extends MapBuilder
 ##   - Four flat topped mesas in the middle for cover and perches, boulders
 ##     and rock spires scattered over it all.
 ##   - Mountains round the edge with an invisible wall past them.
-## The map is mirrored in x, so both teams have the same ground.
+## The canyon is the tow lane, and the forward Sled waits on the nearest
+## ridge top, where a carrier coming down off the ridges hands over for the
+## climb home. A dust storm blows through now and then. The map is mirrored
+## in x, so both teams have the same ground.
 
 const CELLS := 384
 const CELL := 4.0
@@ -111,6 +114,8 @@ static func make_spec() -> MapSpec:
 	s.add_props(MapSpec.ROCKS, 26, 400, Rect2(60.0, -520.0, 460.0, 1040.0), Vector2(2.5, 6.0))
 	s.add_mesa_rocks(3, Vector2(2.5, 4.5))
 	s.add_props(MapSpec.SPIRES, 5, 200, Rect2(80.0, -480.0, 400.0, 960.0), Vector2(10.0, 22.0))
+	# A dust storm every seven minutes or so that closes in to 260 m.
+	s.add_storm(1200.0, 260.0, 420.0, 70.0, 25.0, Color("c99a72"))
 	return s
 
 

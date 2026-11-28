@@ -369,17 +369,17 @@ func _sites() -> void:
 	await ticks(2)
 	holder = Node3D.new()
 	root.add_child(holder)
-	var flats := GameMap.make("saltwake_flats")
-	holder.add_child(flats)
-	checks.check(not flats is MapBuilder, "Saltwake Flats has no pod or drop sites of its own")
-	var fallback := ArenaMatch.make(holder, flats, 5, 3, 1, 8, false, false, false, true)
+	var steps := GameMap.make("copper_steps")
+	holder.add_child(steps)
+	checks.check(not steps is MapBuilder, "Copper Steps has no pod or drop sites of its own")
+	var fallback := ArenaMatch.make(holder, steps, 5, 3, 1, 8, false, false, false, true)
 	fallback.running = false
 	var middle := fallback.pod().home
 	var by_pod := false
 	for pad: VehiclePad in fallback.fleet.pads.values():
 		by_pod = by_pod or (pad.neutral() and Vector2(pad.position.x, pad.position.z).length() < 30.0)
 	checks.check(by_pod, "a map without sites also gets a neutral Sled pad by the pod")
-	checks.check(Vector2(middle.x, middle.z).is_zero_approx() and absf(middle.y - flats.surface_at(0.0, 0.0) - Flag.POD_LENGTH * 0.5 - 0.1) < 0.01, "without sites the pod sits on the ground in the middle")
-	checks.check(fallback.drops[0] == flats.stand_point(0) and fallback.drops[1] == flats.stand_point(1), "and the drops are at the flag stands")
+	checks.check(Vector2(middle.x, middle.z).is_zero_approx() and absf(middle.y - steps.surface_at(0.0, 0.0) - Flag.POD_LENGTH * 0.5 - 0.1) < 0.01, "without sites the pod sits on the ground in the middle")
+	checks.check(fallback.drops[0] == steps.stand_point(0) and fallback.drops[1] == steps.stand_point(1), "and the drops are at the flag stands")
 	holder.free()
 	await ticks(2)

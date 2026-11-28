@@ -60,6 +60,10 @@ var cell := 4.0
 var play_half := Vector2(690.0, 590.0)
 ## The invisible wall's distance from the middle.
 var wall := 742.0
+## 1 or -1 for an open sea past the +z or -z edge, where the ground falls to
+## sea_floor metres in place of the edge mountains, or 0 for none.
+var sea_side := 0
+var sea_floor := -40.0
 ## How high the edge mountains get, before noise, and how far in they start.
 var edge_height := 100.0
 var edge_rise := 70.0
@@ -359,8 +363,12 @@ func add_wind(heading: float, swing: float, speed: Vector2, gust: float) -> void
 
 ## A storm length seconds long somewhere in each stretch of every seconds,
 ## taking visibility from clear down to fog metres over ramp seconds each way.
-func add_storm(clear: float, fog: float, every: float, length: float, ramp: float) -> void:
-	features.append({"kind": STORM, "clear": clear, "fog": fog, "every": every, "length": length, "ramp": ramp})
+## colour is what the fog turns towards, or grey when left out.
+func add_storm(clear: float, fog: float, every: float, length: float, ramp: float, colour := Color(0, 0, 0, 0)) -> void:
+	var feature := {"kind": STORM, "clear": clear, "fog": fog, "every": every, "length": length, "ramp": ramp}
+	if colour.a > 0.0:
+		feature["colour"] = colour
+	features.append(feature)
 
 
 ## The layers of a kind.

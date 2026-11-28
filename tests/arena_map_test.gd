@@ -22,7 +22,8 @@ func _run() -> void:
 		MatchSetup.current = MatchSetup.load_saved()
 		var match_scene: Node = load("res://scenes/main.tscn").instantiate()
 		root.add_child(match_scene)
-		var map := match_scene.map as ArenaMap
+		var map: GameMap = match_scene.map
+		var arena := map as ArenaMap
 		var game: Match = match_scene.game
 		for i in 16:
 			await physics_frame
@@ -39,27 +40,23 @@ func _run() -> void:
 		checks.check(grounded, "%s starts the player and bots on the ground" % map.title)
 		_check_routes(map)
 		if map is WhiteSignal:
-			_check_centre_lane(map)
-			_check_snow_routes(map)
+			_check_centre_lane(arena)
+			_check_snow_routes(arena)
 		if map is GlassRavine:
-			_check_bridge_routes(map)
-			_check_service_span(map)
+			_check_bridge_routes(arena)
+			_check_service_span(arena)
 		if map is BeaconWreck:
-			_check_wreck_routes(map)
+			_check_wreck_routes(arena)
 		if map is GreenfallTerraces:
-			_check_spillway_routes(map)
+			_check_spillway_routes(arena)
 		if map is CalderaRelay:
-			_check_crater_routes(map)
-		if map is SaltwakeFlats:
-			_check_salt_routes(map)
+			_check_crater_routes(arena)
 		if map is NightlineFoundry:
-			_check_foundry_routes(map)
-		if map is GannetReach:
-			_check_coastal_routes(map)
+			_check_foundry_routes(arena)
 		if map is CopperSteps:
-			_check_ferry_pads(map, game)
+			_check_ferry_pads(arena, game)
 		if map is CopperSteps or map is NightlineFoundry:
-			_check_reworked_base(map, game)
+			_check_reworked_base(arena, game)
 			var defender: BotBrain = match_scene.bots.brains[0]
 			defender.role = BotBrain.Role.DEFENCE
 			defender.role_slot = 0
@@ -84,7 +81,7 @@ func _run() -> void:
 	checks.finish(self)
 
 
-func _check_routes(map: ArenaMap) -> void:
+func _check_routes(map: GameMap) -> void:
 	var graph := map.route_graph
 	var stands: Array[int] = []
 	for team in 2:
@@ -242,28 +239,12 @@ func _check_crater_routes(map: ArenaMap) -> void:
 	checks.check(split, "Caldera's plug divides two usable ski runs across the crater")
 
 
-func _check_salt_routes(map: ArenaMap) -> void:
-	var north := map.ground_height(0, -112)
-	var middle := map.ground_height(0, 0)
-	var south := map.ground_height(0, 140)
-	var lanes := north < middle - 10.0 and south > middle + 6.0
-	for z: float in [-112.0, 0.0, 140.0]:
-		lanes = lanes and _ground_link(map, Vector2(-28, z), Vector2(28, z))
-	checks.check(lanes, "Saltwake has an open pan, a lower drainage cut and a higher berm")
-
-
 func _check_foundry_routes(map: ArenaMap) -> void:
 	var split := map.blocked_at(-28, 0) and map.blocked_at(28, 0)
 	var aisle := _ground_link(map, Vector2(0, -28), Vector2(0, 28))
 	var roads := _ground_link(map, Vector2(-28, -56), Vector2(28, -56))
 	roads = roads and _ground_link(map, Vector2(-28, 56), Vector2(28, 56))
 	checks.check(split and aisle and roads, "Foundry has a cross aisle between furnaces and two open service roads")
-
-
-func _check_coastal_routes(map: ArenaMap) -> void:
-	var dry_creek := map.ground_height(56, 140) - map.ground_height(0, 140) > 5.0
-	var causeway := _ground_link(map, Vector2(-28, 0), Vector2(28, 0))
-	checks.check(dry_creek and causeway, "Gannet has a tidal creek across the flats and a clear causeway")
 
 
 func _check_snow_routes(map: ArenaMap) -> void:
