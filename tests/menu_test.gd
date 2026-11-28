@@ -48,6 +48,8 @@ func _settings() -> void:
 	Settings.auto_ski = true
 	Settings.commander_mode = true
 	Settings.touch_size = 1.3
+	Settings.touch_opacity = 0.4
+	Settings.touch_swap = true
 	Settings.touch_scheme = 1
 	Settings.gyro = 1.5
 	Settings.invert_gyro = true
@@ -58,7 +60,7 @@ func _settings() -> void:
 	Settings.reset()
 	checks.check(Settings.look_mouse == 1.0 and not Settings.invert_look and Settings.outlines and Settings.gyro == 0.0 and Settings.aim_assist == 1, "reset puts the settings back, gyro off and aim assist low")
 	Settings.load_file()
-	var loaded := Settings.look_mouse == 1.5 and Settings.invert_look and Settings.render_scale == 0.67 and Settings.view_distance == 900.0 and not Settings.outlines and Settings.auto_ski and Settings.commander_mode and Settings.touch_size == 1.3 and Settings.touch_scheme == 1
+	var loaded := Settings.look_mouse == 1.5 and Settings.invert_look and Settings.render_scale == 0.67 and Settings.view_distance == 900.0 and not Settings.outlines and Settings.auto_ski and Settings.commander_mode and Settings.touch_size == 1.3 and Settings.touch_opacity == 0.4 and Settings.touch_swap and Settings.touch_scheme == 1
 	loaded = loaded and Settings.gyro == 1.5 and Settings.invert_gyro and Settings.aim_assist == 2
 	checks.check(loaded and is_equal_approx(Settings.voice_volume, 0.3), "settings save and load")
 	checks.check(Settings.loadout_slot == 2 and Settings.current_loadout().equals(sniper) and Settings.loadout(0).equals(Loadout.from_dict(Settings.default_loadouts()[0])), "saved loadouts and the last one used save and load")
@@ -337,7 +339,25 @@ func _match() -> void:
 	Settings.touch_size = 0.8
 	main.pause_menu.settings.changed.emit()
 	checks.check(main.camera.far == 600.0 and main.touch.scale_factor == 0.8, "settings changed while paused reach the match")
+	Settings.touch_opacity = 0.3
+	Settings.touch_swap = false
+	main.touch.size = Vector2(1200.0, 600.0)
+	var pause_x: float = main.touch.pause_rect().position.x
+	var orders_x: float = main.touch.orders_rect().position.x
+	var stick_x: float = main.touch.stick_home().x
+	var fire_x: float = main.touch.button_centre(0).x
+	Settings.touch_swap = true
+	main.pause_menu.settings.changed.emit()
+	await ticks(2)
+	checks.check(main.touch.pause_rect().position.x > 600.0 and pause_x < 600.0 and main.touch.orders_rect().position.x < 600.0 and orders_x > 600.0
+		and main.touch.stick_home().x > 600.0 and stick_x < 600.0 and main.touch.button_centre(0).x < 600.0 and fire_x > 600.0, "swapped touch layout mirrors the stick, buttons, pause and ORDERS")
 	main.pause_menu.resume()
+	await ticks(5)
+	main.hud.device = LocalInput.Device.TOUCH
+	await ticks(5)
+	checks.check(is_equal_approx(main.hud._map_button.modulate.a, 0.3), "the touch opacity setting changes the MAP button's opacity")
+	Settings.touch_opacity = Settings.DEFAULT_TOUCH_OPACITY
+	Settings.touch_swap = false
 	await ticks(10)
 	checks.check(not paused and game.tick > tick, "resume starts the sim again")
 

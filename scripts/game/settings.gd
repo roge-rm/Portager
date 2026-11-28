@@ -13,6 +13,9 @@ const VIEW_DISTANCES: Array[float] = [600.0, 900.0, 1200.0, 1800.0, 2400.0]
 const RENDER_SCALES: Array[float] = [0.5, 0.67, 0.8, 1.0]
 const LOOK_SPEEDS: Array[float] = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 const TOUCH_SIZES: Array[float] = [0.8, 0.9, 1.0, 1.15, 1.3]
+## Opacity steps for the touch buttons; DEFAULT_TOUCH_OPACITY is the original look.
+const TOUCH_OPACITIES: Array[float] = [0.2, 0.3, 0.4, 0.55, 0.7, 0.85, 1.0]
+const DEFAULT_TOUCH_OPACITY := 0.55
 ## Gyro aim speeds, times the phone's own turn, with 0 for off.
 const GYRO_SPEEDS: Array[float] = [0.0, 0.5, 1.0, 1.5, 2.0]
 
@@ -56,6 +59,10 @@ static var _retroid_face_buttons: Array[int] = []
 static var invert_look := false
 ## Size of the touch controls, times the normal size.
 static var touch_size := 1.0
+## How opaque the touch buttons are when not held.
+static var touch_opacity := DEFAULT_TOUCH_OPACITY
+## Mirrors the touch controls left to right.
+static var touch_swap := false
 ## How touch jets: 0 is the JET button only, 1 adds the move stick (double-tap
 ## and hold, or push past its ring). More schemes can follow.
 static var touch_scheme := 0
@@ -132,6 +139,8 @@ static func reset() -> void:
 	pad_layout = PadLayout.XBOX
 	invert_look = false
 	touch_size = 1.0
+	touch_opacity = DEFAULT_TOUCH_OPACITY
+	touch_swap = false
 	touch_scheme = 0
 	gyro = 0.0
 	invert_gyro = false
@@ -168,6 +177,10 @@ static func value(setting: String) -> Variant:
 			return invert_look
 		"touch_size":
 			return touch_size
+		"touch_opacity":
+			return touch_opacity
+		"touch_swap":
+			return touch_swap
 		"touch_scheme":
 			return touch_scheme
 		"gyro":
@@ -211,6 +224,10 @@ static func set_value(setting: String, to: Variant) -> void:
 			invert_look = to
 		"touch_size":
 			touch_size = to
+		"touch_opacity":
+			touch_opacity = to
+		"touch_swap":
+			touch_swap = to
 		"touch_scheme":
 			touch_scheme = to
 		"gyro":
@@ -245,6 +262,8 @@ static func load_file() -> void:
 		set_value("pad_layout", file.get_value("controls", "pad_layout", PadLayout.XBOX))
 		invert_look = file.get_value("controls", "invert_look", invert_look)
 		touch_size = clampf(file.get_value("controls", "touch_size", touch_size), 0.5, 2.0)
+		touch_opacity = clampf(file.get_value("controls", "touch_opacity", touch_opacity), 0.2, 1.0)
+		touch_swap = file.get_value("controls", "touch_swap", touch_swap)
 		touch_scheme = clampi(file.get_value("controls", "touch_scheme", touch_scheme), 0, 1)
 		gyro = clampf(file.get_value("controls", "gyro", gyro), 0.0, 3.0)
 		invert_gyro = file.get_value("controls", "invert_gyro", invert_gyro)
@@ -275,6 +294,8 @@ static func save_file() -> void:
 	file.set_value("controls", "pad_layout", pad_layout)
 	file.set_value("controls", "invert_look", invert_look)
 	file.set_value("controls", "touch_size", touch_size)
+	file.set_value("controls", "touch_opacity", touch_opacity)
+	file.set_value("controls", "touch_swap", touch_swap)
 	file.set_value("controls", "touch_scheme", touch_scheme)
 	file.set_value("controls", "gyro", gyro)
 	file.set_value("controls", "invert_gyro", invert_gyro)

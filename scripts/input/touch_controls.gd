@@ -45,8 +45,8 @@ const BUTTONS := [
 	["PASS", PlayerCommand.PASS, Vector2(145.0, 197.0), 24.0, false, 12, InkUi.ORANGE, InkUi.INK],
 ]
 ## How opaque the round buttons are when not held.
-const BUTTON_ALPHA := 0.55
-const LEFT_FIRE_ALPHA := 0.3
+## The left FIRE and spent buttons are this share of the button opacity.
+const FADED_SHARE := 0.3 / 0.55
 ## Indexes in BUTTONS of the weapon button, which shows the weapon in hand,
 ## and of ORDERS, PACK, GREN and MINE.
 const WEAPON_BUTTON := 4
@@ -120,6 +120,7 @@ var blocked := false:
 var _orders_rect := Rect2()
 var _orders_for_size := Vector2(-1.0, -1.0)
 var _orders_for_scale := 0.0
+var _orders_for_swap := false
 
 
 func _init() -> void:
@@ -180,7 +181,8 @@ func button_centre(k: int) -> Vector2:
 	if k == PASS_BUTTON and _driving():
 		# Letting go of a tow sits in PACK's place, which a driver never has.
 		from_corner = BUTTONS[PACK_BUTTON][2]
-	var x := from_corner.x * s if BUTTONS[k][4] else size.x - from_corner.x * s
+	var from_left: bool = BUTTONS[k][4] != Settings.touch_swap
+	var x := from_corner.x * s if from_left else size.x - from_corner.x * s
 	return Vector2(x, size.y - from_corner.y * s)
 
 
@@ -198,11 +200,13 @@ func button_radius(k: int) -> float:
 ## The ORDERS box: 12 from the right, 48 from the top, 44 high. Kept until
 ## the size or the size setting changes.
 func orders_rect() -> Rect2:
-	if size == _orders_for_size and scale_factor == _orders_for_scale:
+	if size == _orders_for_size and scale_factor == _orders_for_scale and Settings.touch_swap == _orders_for_swap:
 		return _orders_rect
 	var s := design_unit()
 	var wide := InkUi.width("ORDERS", InkUi.Face.BLACK, roundi(16.0 * s)) + 28.0 * s
-	_orders_rect = Rect2(size.x - 12.0 * s - wide, 48.0 * s, wide, 44.0 * s)
+	var left := 12.0 * s if Settings.touch_swap else size.x - 12.0 * s - wide
+	_orders_rect = Rect2(left, 48.0 * s, wide, 44.0 * s)
+	_orders_for_swap = Settings.touch_swap
 	_orders_for_size = size
 	_orders_for_scale = scale_factor
 	return _orders_rect
@@ -211,18 +215,22 @@ func orders_rect() -> Rect2:
 ## The stick's ring when no thumb is on it, and its radius.
 func stick_home() -> Vector2:
 	var s := design_unit()
-	return Vector2(STICK_HOME.x * s, size.y - STICK_HOME.y * s)
+	var x := STICK_HOME.x * s
+	return Vector2(size.x - x if Settings.touch_swap else x, size.y - STICK_HOME.y * s)
 
 
 func stick_radius() -> float:
 	return STICK_RING * design_unit()
 
 
-## The pause button, a 34 design pixel square at the top left. It doesn't
+## The pause button, a 34 design pixel square at the top left, or top right when swapped. It doesn't
 ## grow with the touch size setting.
 func pause_rect() -> Rect2:
 	var s := _short_side() / InkUi.DESIGN_HEIGHT
-	return Rect2(Vector2(12.0, 8.0) * s, Vector2(34.0, 34.0) * s)
+	var at := Vector2(12.0, 8.0) * s
+	if Settings.touch_swap:
+		at.x = size.x - at.x - 34.0 * s
+	return Rect2(at, Vector2(34.0, 34.0) * s)
 
 
 func pause_centre() -> Vector2:
@@ -344,7 +352,7 @@ func _press(index: int, at: Vector2) -> void:
 				_pulses |= bit
 		_update_buttons()
 		return
-	if at.x < size.x * 0.45:
+	if (at.x > size.x * 0.55) if Settings.touch_swap else (at.x < size.x * 0.45):
 		_touches[index] = "stick"
 		_stick_origin = at
 		_stick_at = at
@@ -455,14 +463,14 @@ func _draw() -> void:
 					spent = soldier.mines <= 0
 		if k == ORDERS_BUTTON:
 			var rect := orders_rect()
-			draw_rect(rect, InkUi.PINK if held else fill)
+			draw_rect(rect, InkUi.PINK if held else Color(fill, Settings.touch_opacity))
 			InkUi.centred(self, rect.get_center(), label, InkUi.Face.BLACK, label_size, InkUi.INK if held else ink)
 			continue
 		var centre := button_centre(k)
 		var radius := button_radius(k)
 		# See-through so the view shows behind, the left FIRE most of all.
 		# Held buttons go solid ink with cream words.
-		var a := 1.0 if held else (LEFT_FIRE_ALPHA if BUTTONS[k][4] or spent else BUTTON_ALPHA)
+		var a := 1.0 if held else (Settings.touch_opacity * FADED_SHARE if BUTTONS[k][4] or spent else Settings.touch_opacity)
 		var words_a := minf(1.0, a + 0.3)
 		# Long weapon names shrink to fit inside the circle.
 		var fit := InkUi.width(label, InkUi.Face.BLACK, label_size)
@@ -492,7 +500,8 @@ func _draw() -> void:
 	# The pause button: two ink bars in a cream square.
 	var pause := pause_rect()
 	var p := pause.size.x
-	InkUi.box(self, pause, InkUi.CREAM, maxf(2.0, p / 17.0))
+	var pa := Settings.touch_opacity
+	InkUi.box(self, pause, Color(InkUi.CREAM, pa), maxf(2.0, p / 17.0))
 	for side: float in [-1.0, 1.0]:
 		var bar := Rect2(pause.get_center() + Vector2(side * p * 0.14 - p * 0.06, -p * 0.22), Vector2(p * 0.12, p * 0.44))
-		draw_rect(bar, InkUi.INK)
+		draw_rect(bar, Color(InkUi.INK, minf(1.0, pa + 0.3)))

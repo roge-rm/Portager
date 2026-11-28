@@ -394,9 +394,13 @@ func _process(delta: float) -> void:
 	var show_loadout := soldier.dead or (game != null and game.station_under(soldier) != null)
 	show_loadout = show_loadout and (game == null or not game.over)
 	_map_button.visible = device == LocalInput.Device.TOUCH and game != null and game.arena != null and not game.over
+	_map_button.modulate.a = Settings.touch_opacity
 	if _map_button.visible and touch != null:
 		var pause_rect := touch.pause_rect()
-		_map_button.position = Vector2(pause_rect.end.x + pause_rect.size.x * 0.45, pause_rect.position.y)
+		var gap := pause_rect.size.x * 0.45
+		var map_wide := maxf(_map_button.size.x, _map_button.custom_minimum_size.x)
+		var map_x := pause_rect.position.x - gap - map_wide if Settings.touch_swap else pause_rect.end.x + gap
+		_map_button.position = Vector2(map_x, pause_rect.position.y)
 	if loadout_button.visible != show_loadout:
 		loadout_button.visible = show_loadout
 	if show_loadout:
@@ -846,6 +850,9 @@ func _draw_feed(u: float, avoid: Array[Rect2]) -> void:
 	var top := 48.0 * u
 	if game != null and left + max_wide + 8.0 * u > _compass.position.x:
 		top = maxf(top, _top_edge + 8.0 * u)
+	# Swapped touch controls put ORDERS at the top left, so the feed starts under it.
+	if Settings.touch_swap and touch != null and touch.visible:
+		top = maxf(top, touch.orders_rect().end.y + 8.0 * u)
 	var tall := 12.0 * 1.3 * u + 6.0 * u
 	var gap := 4.0 * u
 	var limit := size.y

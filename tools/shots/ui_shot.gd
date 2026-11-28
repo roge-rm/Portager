@@ -90,6 +90,11 @@ func _ready() -> void:
 		if arg.begins_with("touch="):
 			main.touch.scale_factor = float(arg.substr(6))
 			_tag += "-touch%d" % roundi(main.touch.scale_factor * 100.0)
+		elif arg == "swap=1":
+			Settings.touch_swap = true
+			_tag += "-swap"
+		elif arg.begins_with("opacity="):
+			Settings.touch_opacity = float(arg.substr(8))
 	main.input.set_device(LocalInput.Device.TOUCH)
 	player.ski_held = true
 	await _save("touch")

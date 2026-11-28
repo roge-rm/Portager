@@ -91,6 +91,8 @@ func _build() -> void:
 	_choice("Gamepad layout", "pad_layout", [Settings.PadLayout.XBOX, Settings.PadLayout.NINTENDO], ["Xbox", "Nintendo"])
 	_toggle("Invert look", "invert_look")
 	_choice("Touch controls size", "touch_size", Settings.TOUCH_SIZES, MenuKit.percents(Settings.TOUCH_SIZES))
+	_choice("Touch button opacity", "touch_opacity", Settings.TOUCH_OPACITIES, MenuKit.percents(Settings.TOUCH_OPACITIES))
+	_choice("Touch layout", "touch_swap", [false, true], ["Normal", "Swapped"])
 	_choice("Jet", "touch_scheme", [0, 1], ["Button", "Stick and button"])
 	if OS.has_feature("mobile"):
 		var gyros: Array[String] = ["Off"]
