@@ -1,7 +1,6 @@
 class_name VehiclePad
 extends Node3D
 
-const RESPAWN := 20.0
 const FRAME_CLEARANCE := 0.1
 
 var entity_id := 0
@@ -25,12 +24,17 @@ func _ready() -> void:
 	lamp = VehicleLook.pad(self, kind, team)
 
 
+## True for a pad either team can take a hull from, which needs no power.
+func neutral() -> bool:
+	return team < 0
+
+
 func _process(_delta: float) -> void:
 	var game := get_parent() as Match
 	var powered := game.powered(team) and hull_id != 0
 	if powered != _on:
 		_on = powered
-		lamp.material_override = Cel.glow(Palette.team(team)) if powered else Cel.material(Color(0.24, 0.21, 0.27))
+		lamp.material_override = Cel.glow(VehicleLook.colour(team)) if powered else Cel.material(Color(0.24, 0.21, 0.27))
 
 
 func get_state() -> Dictionary:

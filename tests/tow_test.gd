@@ -6,7 +6,8 @@ extends SceneTree
 ## force fields, the tow load slows the sled, the driver lets it go with Pass, a towed flag
 ## can't score until a teammate takes it off, its own team touching it sends
 ## it home, the hull being destroyed drops it, and a Morrow Ferry tow comes
-## back the same after get_state() and set_state().
+## back the same after get_state() and set_state(), held to about a cable
+## length up with a heavier load, and a Crawler won't hook a flag.
 ##   tools/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path . -s tests/tow_test.gd
 
 const STAND_0 := Vector3(-100.0, 0.0, 0.0)
@@ -283,8 +284,41 @@ func _run() -> void:
 	checks.check(flag.mode == Flag.Mode.TOWED and flag.tow_id == ferry.entity_id and flag.tow_velocity == flag_saved.tow_velocity, "set_state() restores the tow")
 	await ticks(45)
 	checks.check(flag.global_position.distance_to(first) < 0.05 and flag.tow_velocity.distance_to(first_speed) < 0.05, "the tow plays out the same after a round trip (%.3f m apart)" % flag.global_position.distance_to(first))
-	checks.check(flag.global_position.y > 4.0, "the flag hangs under the flying ferry (%.1f m up)" % flag.global_position.y)
+	checks.check(flag.global_position.y > 0.3 and flag.global_position.y < VehicleFleet.tow_ceiling(ferry.kind), "the flag hangs under the flying ferry (%.1f m up)" % flag.global_position.y)
+	# Towing holds it to about a cable length up however long it climbs.
+	await ticks(240)
+	var ceiling := VehicleFleet.tow_ceiling(ferry.kind)
+	checks.check(ferry.position.y < ceiling + 0.6 and ferry.position.y > ceiling - 3.0, "a towing ferry stays about a cable length up (%.1f m, cap %.1f m)" % [ferry.position.y, ceiling])
+	checks.check(VehicleFleet.tow_load(ferry) > Flag.CARGO_MASS * 2.0, "a flying hull feels the flag's weight more than a ground one")
+	var ferry_heft := sqrt(Vehicle.MASS[Vehicle.Kind.TRANSPORT] / (Vehicle.MASS[Vehicle.Kind.TRANSPORT] + VehicleFleet.tow_load(ferry)))
+	var sled_heft := sqrt(Vehicle.MASS[Vehicle.Kind.BIKE] / (Vehicle.MASS[Vehicle.Kind.BIKE] + Flag.CARGO_MASS))
+	checks.check(ferry_heft < 0.93 and ferry_heft <= sled_heft + 0.02, "the ferry loses about as much speed to a tow as a sled (%.2f against %.2f)" % [ferry_heft, sled_heft])
+	mate_input.command.move = Vector2.ZERO
+	mate_input.command.buttons = PlayerCommand.PASS
+	await ticks(3)
+	mate_input.command.buttons = PlayerCommand.JET
+	await ticks(200)
+	mate_input.command.buttons = 0
+	checks.check(flag.mode != Flag.Mode.TOWED and ferry.position.y > ceiling + 8.0, "once it lets go the ferry climbs past the cap (%.1f m)" % ferry.position.y)
+	await _crawler()
 	checks.finish(self)
+
+
+## A Basalt Crawler doesn't hook a flag; it only tows Haul's pod.
+func _crawler() -> void:
+	var pad := game.fleet.add_pad(0, Vehicle.Kind.TANK, Vector3(-40, 0, 60), 0.0)
+	await ticks(3)
+	var crawler: Vehicle = game.fleet.hulls.get(pad.hull_id)
+	checks.check(crawler != null, "a crawler spawns")
+	if crawler == null:
+		return
+	if mate.vehicle_id != 0:
+		await tap(mate_input, PlayerCommand.BOARD)
+	await board(crawler, driver, driver_input)
+	park(crawler, Vector3(-40, 0, 20))
+	await hook_behind(crawler)
+	checks.check(driver.vehicle_id == crawler.entity_id and flag.mode == Flag.Mode.DROPPED, "a crawler driven over a dropped flag doesn't hook it")
+	checks.check(Match.can_tow(Vehicle.Kind.TANK, true) and not Match.can_tow(Vehicle.Kind.TANK, false), "a crawler can tow the pod but not a flag")
 
 
 func _shoot(shooter: Soldier, from: Vector3, velocity: Vector3) -> void:

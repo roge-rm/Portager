@@ -33,6 +33,8 @@ func _setup() -> void:
 
 func _run() -> void:
 	await _check_tow()
+	await _check_haul_tow()
+	await _check_haul_strike()
 	await _check_crew_reservations()
 	_setup()
 	var crew_ready := false
@@ -143,6 +145,92 @@ func _check_tow() -> void:
 	checks.check(towed_by_bot, "a bot drives the sled over their flag and hooks it")
 	checks.check(nearer_home, "the bot tows it back towards our stand")
 	checks.check(taken_off, "a teammate takes it off the hook")
+	game.free()
+	floor.free()
+
+
+## A Haul match on flat ground with team 0's bots at their base, and the pod
+## at rest in the middle.
+func _haul_setup(seed_value: int) -> Flag:
+	floor = TestWorld.flat_ground(root)
+	game = Match.new(seed_value)
+	game.stands[0] = Vector3(-105, 0.5, 0)
+	game.stands[1] = Vector3(155, 0.5, 0)
+	var pod := game.add_pod(Vector3(20, Flag.POD_LENGTH * 0.5 + 0.1, 0), [game.stands[0], game.stands[1]])
+	root.add_child(game)
+	var graph := RouteGraph.new()
+	for x in range(-160, 161, 20):
+		for z in range(-40, 41, 20):
+			graph.add_point(Vector3(x, 0.05, z))
+	graph.auto_link(31.0, func(_x: float, _z: float) -> float: return 0.0, func(_x: float, _z: float) -> bool: return false)
+	director = BotDirector.new(game, graph)
+	for k in 6:
+		director.add_bot(0, Transform3D(Basis.IDENTITY, Vector3(-150.0 - k * 3.0, 0.05, 20.0 + k * 3.0)))
+	return pod
+
+
+## In Haul, a bot takes the neutral Sled to tow the loose pod.
+func _check_haul_tow() -> void:
+	var pod := _haul_setup(43)
+	var pad := game.fleet.add_pad(-1, Vehicle.Kind.BIKE, Vector3(-90, 0, 30), 0.0)
+	await physics_frame
+	pod.global_transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(40, 0.5, 30))
+	pod.drop(Vector3.ZERO, Vector3.ZERO, 90.0)
+	var taken := false
+	var towed := false
+	for i in 60 * 50:
+		await physics_frame
+		var sled: Vehicle = game.fleet.hulls.get(pad.hull_id)
+		if sled != null and sled.crew[0] != 0 and director.brain_of(sled.crew[0]) != null:
+			taken = taken or sled.team == 0
+		if pod.mode == Flag.Mode.TOWED:
+			var hull: Vehicle = game.fleet.hulls.get(pod.tow_id)
+			towed = hull != null and hull.pad_id == pad.entity_id and hull.team == 0
+			if towed:
+				break
+	checks.check(taken, "a bot boards the neutral sled in Haul and it becomes its team's")
+	checks.check(towed, "the bot tows the loose pod with it")
+	game.free()
+	floor.free()
+
+
+## In Haul, the commander sends the Kite with a tail gunner at an enemy
+## carrying the pod, and it drops a bomb near them.
+func _check_haul_strike() -> void:
+	var pod := _haul_setup(47)
+	var pad := game.fleet.add_pad(0, Vehicle.Kind.BOMBER, Vector3(-140, 0, 30), -PI * 0.5)
+	var carrier := game.add_soldier(1, Transform3D(Basis.IDENTITY, Vector3(10, 0.05, 0)), TestWorld.Scripted.new())
+	await physics_frame
+	game._take_flag(pod, carrier)
+	var orders := director.vehicle_orders
+	orders._assign(game)
+	var kite: Vehicle = game.fleet.hulls.get(pad.hull_id)
+	var mission: Dictionary = orders.missions.get(kite.entity_id, {}) if kite != null else {}
+	var seats := []
+	for job: Dictionary in orders.jobs.values():
+		if kite != null and job.hull == kite.entity_id:
+			seats.append(job.seat)
+	seats.sort()
+	checks.check(mission.get("kind", "") == "strike" and mission.get("target", 0) == carrier.entity_id, "the commander sends the Kite at the enemy pod carrier")
+	checks.check(seats == [0, 1], "a pilot and a tail gunner are picked for it")
+	var bombed := INF
+	var gunner := false
+	game.fired.connect(func(shooter: int, slot: int) -> void:
+		if kite != null and game.fleet.hulls.has(kite.entity_id) and shooter == kite.crew[0] and slot == Weapon.MORTAR:
+			var shot: Projectile = game.projectiles.back()
+			set_meta("bomb_id", shot.id))
+	for i in 60 * 60:
+		await physics_frame
+		if kite == null or not game.fleet.hulls.has(kite.entity_id):
+			break
+		gunner = gunner or (kite.crew[1] != 0 and director.brain_of(kite.crew[1]) != null)
+		for shot: Projectile in game.projectiles:
+			if shot.id == get_meta("bomb_id", -1):
+				bombed = minf(bombed, Vector2(shot.position.x, shot.position.z).distance_to(Vector2(carrier.position.x, carrier.position.z)))
+		if bombed < 12.0:
+			break
+	checks.check(gunner, "a bot rides in the Kite's tail gunner seat")
+	checks.check(bombed < 20.0, "the Kite drops a bomb near the pod carrier (%.1f m)" % bombed)
 	game.free()
 	floor.free()
 

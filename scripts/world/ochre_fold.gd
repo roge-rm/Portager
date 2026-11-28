@@ -72,6 +72,9 @@ static func make_spec() -> MapSpec:
 	s.add_base_site(RouteGraph.DEFENCE, 30.0, -25.0)
 	# Behind the base for the vehicle pads, and spots to deploy on.
 	s.add_base_site(RouteGraph.VEHICLE_PAD, -60.0, 0.0)
+	# The forward Sled on the flat top of the nearest ridge, beside its
+	# high ground spot.
+	s.relays.assign([Vector2(-373.0, 30.0), Vector2(373.0, 30.0)])
 	for team in 2:
 		for spot in [Vector2(-20.0, 32.0), Vector2(-20.0, -32.0), Vector2(36.0, 0.0)]:
 			s.add_site(RouteGraph.DEPLOY, team, s.base_place(team, spot.x, spot.y))

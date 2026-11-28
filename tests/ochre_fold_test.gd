@@ -53,7 +53,7 @@ func _run() -> void:
 			good = good and away > 190.0 and away < 215.0 and not map.blocked_at(o.x, o.z)
 			good = good and absf(o.y - 0.3 - map.surface_at(o.x, o.z)) < 0.05 and absf(o.y - 0.3 - map.ground_height(o.x, o.z)) < 0.05
 		checks.check(good, "team %d's 8 spawn points are on the ground 190 to 215 m from its flag" % team)
-	var rails_clear := game.fleet.pads.size() == 10
+	var rails_clear := game.fleet.pads.size() == 12
 	for pad: VehiclePad in game.fleet.pads.values():
 		var extent := VehiclePad.rail_extent(pad.kind)
 		for side: float in [-1, 1]:

@@ -30,12 +30,18 @@ func _run() -> void:
 	_check_worn_routes(fold)
 	checks.check(fold.control_sites().size() == 3, "Ochre Fold has three hold points")
 	checks.check(Array(fold.route_graph.lane_titles) == ["south spine", "middle", "north canyon"], "Ochre Fold's lane titles run from -z to +z")
+	_check_lineup(fold.spec, MapSpec.LARGE, 6)
 	fold.free()
 
 	var small := MapBuilder.new(small_spec())
 	print("  the small spec built in %.2f s, its route graph in %.2f s (%d points, %d links)" % [small.build_seconds, small.graph_seconds, small.route_graph.points.size(), small.route_graph.links.size()])
 	checks.check(small.graph_seconds < SMALL_BUDGET, "the small spec's route graph builds at load in %.2f s, under %.1f s" % [small.graph_seconds, SMALL_BUDGET])
 	_check_map(small)
+	_check_lineup(small.spec, MapSpec.SMALL, 3)
+	var medium := small_spec()
+	medium.base_x = 380.0
+	_check_lineup(medium, MapSpec.MEDIUM, 5)
+	_check_pad_rules()
 	for kind in [MapSpec.RIDGES, MapSpec.CREST, MapSpec.CHANNEL, MapSpec.MESA, MapSpec.BASIN, MapSpec.CLIFF]:
 		checks.check(not small.spec.layers_of(kind).is_empty(), "the small spec has a %s layer" % kind)
 	var cliff: Dictionary = small.spec.layers_of(MapSpec.CLIFF)[0]
@@ -71,9 +77,57 @@ func _check_map(map: MapBuilder) -> void:
 		map.add_vehicle_pads(game, team)
 	for pad: VehiclePad in game.fleet.pads.values():
 		pads = pads and not map.blocked_at(pad.global_position.x, pad.global_position.z)
-	checks.check(pads and game.fleet.pads.size() == 10, "%s's ten vehicle pads are clear of blockers" % map.title)
+	var count := map.spec.pad_list().filter(func(pad: Dictionary) -> bool: return pad.team >= 0).size()
+	checks.check(pads and game.fleet.pads.size() == count, "%s's %d vehicle pads are clear of blockers" % [map.title, count])
 	root.remove_child(game)
 	game.free()
+
+
+## A spec's default lineup by size: small gets a Sled, Needlewing and
+## Crawler, medium all five and large all five and a forward Sled, per team,
+## and one neutral Sled by the pod.
+func _check_lineup(spec: MapSpec, size: String, per_team: int) -> void:
+	var list := spec.pad_list()
+	checks.check(spec.map_size() == size, "%s is %s" % [spec.title if spec.base_x != 380.0 else "a 380 m spec", size])
+	var kinds: Array[int] = [Vehicle.Kind.BIKE, Vehicle.Kind.GUNSHIP, Vehicle.Kind.TANK]
+	if size != MapSpec.SMALL:
+		kinds = [Vehicle.Kind.BIKE, Vehicle.Kind.GUNSHIP, Vehicle.Kind.BOMBER, Vehicle.Kind.TRANSPORT, Vehicle.Kind.TANK]
+	var good := true
+	for team in 2:
+		var own := list.filter(func(pad: Dictionary) -> bool: return pad.team == team)
+		good = good and own.size() == per_team
+		for kind in kinds:
+			good = good and own.any(func(pad: Dictionary) -> bool: return pad.kind == kind)
+		if size == MapSpec.LARGE:
+			var sleds := own.filter(func(pad: Dictionary) -> bool: return pad.kind == Vehicle.Kind.BIKE)
+			good = good and sleds.size() == 2 and sleds.any(func(pad: Dictionary) -> bool: return (pad.at as Vector2).is_equal_approx(spec.relay_point(team)))
+	var neutral := list.filter(func(pad: Dictionary) -> bool: return pad.team < 0)
+	good = good and neutral.size() == 1 and neutral[0].kind == Vehicle.Kind.BIKE
+	checks.check(good, "a %s map gets %d pads a team and a neutral Sled" % [size, per_team])
+
+
+## The pad rules catch a Sled too far from the stand, a pad by the stand, an
+## aircraft pad under a mesa's side and a ground pad below high water.
+func _check_pad_rules() -> void:
+	var spec := small_spec()
+	spec.add_tide(-20.0, 60.0, 300.0, 0.0, Rect2(-20.0, -140.0, 40.0, 40.0))
+	spec.add_pad(Vehicle.Kind.BIKE, 0, spec.base_place(0, -100.0, 0.0), -PI * 0.5)
+	spec.add_pad(Vehicle.Kind.BIKE, 1, spec.base_place(1, -40.0, 0.0), PI * 0.5)
+	spec.add_pad(Vehicle.Kind.TANK, 1, spec.base_place(1, 10.0, 0.0), PI * 0.5)
+	spec.add_pad(Vehicle.Kind.GUNSHIP, 0, Vector2(-90.0, 86.0), 0.0)
+	spec.add_pad(Vehicle.Kind.TANK, 0, Vector2(0.0, -120.0), 0.0)
+	var map := MapBuilder.new(spec, null, false)
+	var problems := map.pad_problems()
+	var found := func(words: String) -> bool: return problems.any(func(problem: String) -> bool: return words in problem)
+	checks.check(found.call("team 0 has no Sled pad within"), "the pad rules want a Sled near the stand")
+	checks.check(found.call("Basalt Crawler pad at (210, 0) can be boarded off team 1's flag stand"), "the pad rules keep pads off the flag stand")
+	checks.check(found.call("Needlewing pad at (-90, 86) has no clear climb"), "the pad rules want aircraft on open ground")
+	checks.check(found.call("Basalt Crawler pad at (0, -120) is below the high-water line"), "the pad rules keep ground pads above high water")
+	checks.check(not found.call("team 1 has no Sled"), "a Sled 40 m from the stand passes")
+	if problems.size() != 4:
+		for problem in problems:
+			print("        " + problem)
+	map.free()
 
 
 ## For trips from the base to spots round the middle, plans the quickest

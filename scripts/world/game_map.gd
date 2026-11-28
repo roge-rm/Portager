@@ -363,17 +363,47 @@ func add_vehicle_pads(game: Match, team: int) -> void:
 			x = route_graph.points[anchors[0]].x
 			z = (i - 2) * 13.0
 		var pad := _vehicle_pad_at(team, lineup[i], Vector2(x, z))
-		var at := Vector3(pad.x, surface_at(pad.x, pad.y), pad.y)
-		var facing := asset_facing(team)
-		var basis := Basis(Vector3.UP, facing)
-		var extent := VehiclePad.rail_extent(lineup[i]) + Vector2(0.4, 0.35)
-		# Sample across the frame, including the end blocks and the ground under the hull.
-		for side: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
-			for end: float in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]:
-				var sample := at + basis * Vector3(side * extent.x, 0, end * extent.y)
-				at.y = maxf(at.y, surface_at(sample.x, sample.z))
-		at.y += VehiclePad.FRAME_CLEARANCE
-		game.fleet.add_pad(team, lineup[i], at, facing)
+		game.fleet.add_pad(team, lineup[i], pad_spot(lineup[i], pad, asset_facing(team)), asset_facing(team))
+
+
+## Haul's neutral pad: an unpowered Sled beside the pod site, which either
+## team can take. Nothing outside Haul.
+func add_neutral_pads(game: Match) -> void:
+	if not game.haul():
+		return
+	var pod := pod_site()
+	var at := pod + Vector2(0.0, 18.0)
+	for offset: Vector2 in [Vector2(0.0, 18.0), Vector2(0.0, -18.0), Vector2(18.0, 0.0), Vector2(-18.0, 0.0)]:
+		if not _frame_blocked(Vehicle.Kind.BIKE, pod + offset, 0.0):
+			at = pod + offset
+			break
+	game.fleet.add_pad(-1, Vehicle.Kind.BIKE, pad_spot(Vehicle.Kind.BIKE, at, 0.0), 0.0)
+
+
+## Where a pad of a kind at a spot sits: on the highest ground under its
+## frame, the end blocks and the hull included.
+func pad_spot(kind: int, spot: Vector2, facing: float) -> Vector3:
+	var at := Vector3(spot.x, surface_at(spot.x, spot.y), spot.y)
+	var basis := Basis(Vector3.UP, facing)
+	var extent := VehiclePad.rail_extent(kind) + Vector2(0.4, 0.35)
+	for side: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+		for end: float in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]:
+			var sample := at + basis * Vector3(side * extent.x, 0, end * extent.y)
+			at.y = maxf(at.y, surface_at(sample.x, sample.z))
+	at.y += VehiclePad.FRAME_CLEARANCE
+	return at
+
+
+## True if a blocker stands under a pad's frame at a spot, grown by margin.
+func _frame_blocked(kind: int, spot: Vector2, facing: float, margin := 0.0) -> bool:
+	var basis := Basis(Vector3.UP, facing)
+	var extent := VehiclePad.rail_extent(kind) + Vector2(margin, margin)
+	for side: float in [-1.0, 0.0, 1.0]:
+		for end: float in [-1.0, 0.0, 1.0]:
+			var sample := basis * Vector3(side * extent.x, 0, end * extent.y)
+			if blocked_at(spot.x + sample.x, spot.y + sample.z):
+				return true
+	return false
 
 
 func _vehicle_pad_at(_team: int, _kind: Vehicle.Kind, at: Vector2) -> Vector2:

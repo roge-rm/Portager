@@ -32,6 +32,17 @@ const WIND := "wind"
 ## from clear to fog.
 const STORM := "storm"
 
+## Map sizes, for the default vehicle lineup.
+const SMALL := "small"
+const MEDIUM := "medium"
+const LARGE := "large"
+## Pad rules: the base Sled pad goes at most this far from the flag stand, and
+## no pad closer than STAND_CLEAR, in metres.
+const SLED_REACH := 60.0
+const STAND_CLEAR := 25.0
+## Spacing of the default pad row along z, in metres.
+const PAD_SPACING := 13.0
+
 ## Prop set kinds.
 const ROCKS := "rocks"
 const SPIRES := "spires"
@@ -94,6 +105,15 @@ var palette: Palette
 ## add_storm(). Each is a {kind, ...} dictionary.
 var features: Array[Dictionary] = []
 
+## small, medium or large, or "" to go by base_x.
+var size := ""
+## Vehicle pads from add_pad(), each {kind, team, at, facing}, team -1 for a
+## neutral pad, which only Haul puts in. Left empty, default_pads() is used.
+var pads: Array[Dictionary] = []
+## Each team's relay point for a large map's forward Sled, team 0's first, or
+## empty to work them out from the lanes.
+var relays: Array[Vector2] = []
+
 ## Route graph settings: lattice spacing, link reach and ground sampling
 ## steps near buildings and elsewhere, in metres, and the flattest normal a
 ## lattice point can stand on.
@@ -145,6 +165,98 @@ func site_points(kind: String, team: int) -> Array[Vector2]:
 		if s.kind == kind and s.team == team:
 			found.append(s.at)
 	return found
+
+
+## A vehicle pad of a Vehicle.Kind for a team, or -1 for a neutral one,
+## facing yaw radians.
+func add_pad(kind: int, team: int, at: Vector2, facing: float) -> void:
+	pads.append({"kind": kind, "team": team, "at": at, "facing": facing})
+
+
+## The map's size: its own, or by how far apart the bases are.
+func map_size() -> String:
+	if size != "":
+		return size
+	if base_x < 300.0:
+		return SMALL
+	return MEDIUM if base_x < 450.0 else LARGE
+
+
+## The pads the map puts in: its own list, or the default lineup.
+func pad_list() -> Array[Dictionary]:
+	return pads if not pads.is_empty() else default_pads()
+
+
+## The default lineup by size. Small maps get a Sled, Needlewing and
+## Crawler, medium ones all five, and large ones all five and a forward Sled
+## at each team's relay point. The base Sled sits between the pad site and
+## the flag stand, within SLED_REACH of the stand, with the rest in a row
+## across z at the pad site. A neutral Sled goes beside the first pod site.
+func default_pads() -> Array[Dictionary]:
+	var made: Array[Dictionary] = []
+	var others: Array[int] = [Vehicle.Kind.GUNSHIP, Vehicle.Kind.TANK]
+	if map_size() != SMALL:
+		others = [Vehicle.Kind.TANK, Vehicle.Kind.GUNSHIP, Vehicle.Kind.BOMBER, Vehicle.Kind.TRANSPORT]
+	var slots: Array[float] = [-PAD_SPACING, PAD_SPACING, -PAD_SPACING * 2.0, PAD_SPACING * 2.0]
+	for team in 2:
+		var facing := -PI * 0.5 if team == 0 else PI * 0.5
+		var anchors := site_points(RouteGraph.VEHICLE_PAD, team)
+		var anchor := anchors[0] if not anchors.is_empty() else base_place(team, -60.0, 0.0)
+		var stand := flag_site(team)
+		var sled := anchor
+		if anchor.distance_to(stand) > SLED_REACH - 10.0:
+			sled = stand + (anchor - stand).normalized() * (SLED_REACH - 10.0)
+		made.append({"kind": Vehicle.Kind.BIKE, "team": team, "at": sled, "facing": facing})
+		for k in others.size():
+			made.append({"kind": others[k], "team": team, "at": anchor + Vector2(0.0, slots[k]), "facing": facing})
+		if map_size() == LARGE:
+			made.append({"kind": Vehicle.Kind.BIKE, "team": team, "at": relay_point(team), "facing": facing})
+	var pods := site_points(RouteGraph.POD, -1)
+	if not pods.is_empty():
+		var side := signf(pods[0].y) if pods[0].y != 0.0 else 1.0
+		made.append({"kind": Vehicle.Kind.BIKE, "team": -1, "at": pods[0] + Vector2(0.0, 18.0 * side), "facing": 0.0})
+	return made
+
+
+## A team's forward spot on the way across: its own from relays, or the point
+## of the lane nearest the middle in z that's nearest halfway from its flag
+## to the middle, on its own side. Halfway along x when there are no lanes.
+func relay_point(team: int) -> Vector2:
+	if relays.size() == 2:
+		return relays[team]
+	var home := flag_site(team)
+	var goal := Vector2(home.x * 0.5, 0.0)
+	var best_lane: Dictionary = {}
+	var best_z := INF
+	for lane in lanes:
+		var path: PackedVector2Array = lane.path
+		var total := 0.0
+		for p in path:
+			total += absf(p.y)
+		if total / maxf(path.size(), 1) < best_z:
+			best_z = total / maxf(path.size(), 1)
+			best_lane = lane
+	if best_lane.is_empty():
+		return goal
+	var best := goal
+	var gap := INF
+	for p: Vector2 in best_lane.path:
+		if signf(p.x) == signf(home.x) and p.distance_to(goal) < gap:
+			gap = p.distance_to(goal)
+			best = p
+	return best
+
+
+## The highest any tide over a spot gets, or -INF if none reaches it.
+func high_water_at(at: Vector2) -> float:
+	var level := -INF
+	for feature in features:
+		if feature.kind != TIDE:
+			continue
+		if feature.has("area") and not (feature.area as Rect2).has_point(at):
+			continue
+		level = maxf(level, float(feature.high))
+	return level
 
 
 func add_lane(lane_title: String, path: PackedVector2Array) -> void:

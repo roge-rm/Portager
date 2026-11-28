@@ -10,6 +10,10 @@ const IMPACT_SPEED := 8.0
 const MAX_RAM_DAMAGE := 70.0
 ## A shove can briefly separate the soldier from the hull as it passes.
 const RAM_REPEAT_TICKS := 18
+## How much more a towed flag weighs on an aircraft than on a ground hull,
+## and the share of it a Crawler feels towing Haul's pod.
+const AIR_TOW_LOAD := 6.0
+const CRAWLER_TOW_LOAD := 0.1
 
 var game: Match
 var pads: Dictionary[int, VehiclePad] = {}
@@ -67,7 +71,7 @@ func nearby(who: Soldier, requested := 0) -> Vehicle:
 	for hull: Vehicle in hulls.values():
 		if requested != 0 and hull.entity_id != requested:
 			continue
-		if hull.team != who.team or hull.open_seat() < 0 or hull.velocity.length() > Vehicle.BOARD_SPEED:
+		if not can_board(hull, who.team) or hull.open_seat() < 0 or hull.velocity.length() > Vehicle.BOARD_SPEED:
 			continue
 		var at := who.centre()
 		var distance := hull.distance_to_body(at)
@@ -76,6 +80,15 @@ func nearby(who: Soldier, requested := 0) -> Vehicle:
 				best = hull
 				best_distance = distance
 	return best
+
+
+## True if someone on team can get in: a hull of their own team, or an empty
+## one from a neutral pad.
+func can_board(hull: Vehicle, team: int) -> bool:
+	if hull.team == team:
+		return true
+	var pad: VehiclePad = pads.get(hull.pad_id)
+	return pad != null and pad.neutral() and hull.empty()
 
 
 ## Handles boarding before walking and keeps commands for crew until the
@@ -88,6 +101,7 @@ func command(who: Soldier, input: PlayerCommand, delta: float) -> void:
 		hull = nearby(who, input.board_id)
 		if hull != null:
 			var seat := hull.open_seat()
+			hull.set_team(who.team)
 			hull.crew[seat] = who.entity_id
 			hull.unattended = 0.0
 			who.mount(hull.entity_id, seat)
@@ -124,10 +138,12 @@ func step(delta: float) -> void:
 			probe += to.normalized() * Vehicle.SIZE[hull.kind].z * 0.49
 		var floor_y := maxf(ground_at(hull.position), ground_at(probe)) if probe != hull.position else ground_at(probe)
 		var start := hull.global_position
-		var load := Flag.CARGO_MASS if not game.settings.classic_flag and game.towed_by(id) != null else 0.0
+		var towed := game.towed_by(id)
+		var load := tow_load(hull) if not game.settings.classic_flag and towed != null else 0.0
+		var ceiling := tow_ceiling(hull.kind) if towed != null and hull.flies() else Vehicle.ALTITUDE_LIMIT
 		var wind := game.world_state.wind_at(hull.position) if hull.flies() else Vector3.ZERO
 		var wall := Vector3.ZERO if hull.flies() else _deep_water_ahead(hull, pilot)
-		var incoming := hull.drive(pilot, floor_y, delta, load, wind, wall)
+		var incoming := hull.drive(pilot, floor_y, delta, load, wind, wall, ceiling)
 		if not game.over:
 			if pilot != null and incoming.length_squared() > IMPACT_SPEED * IMPACT_SPEED:
 				_ram_soldiers(hull, start, incoming)
@@ -164,6 +180,19 @@ func step(delta: float) -> void:
 		pad.remaining = maxf(0.0, pad.remaining - delta)
 		if pad.remaining <= 0.0:
 			_spawn(pad)
+
+
+## How high an aircraft's middle can go over the ground while it tows: its
+## hitch a cable length up.
+static func tow_ceiling(kind: int) -> float:
+	return Flag.TOW_LENGTH + Vehicle.SIZE[kind].y * 0.5
+
+
+## The extra mass in kg a towed flag or pod puts on a hull.
+static func tow_load(hull: Vehicle) -> float:
+	if hull.flies():
+		return Flag.CARGO_MASS * AIR_TOW_LOAD
+	return Flag.CARGO_MASS * (CRAWLER_TOW_LOAD if hull.kind == Vehicle.Kind.TANK else 1.0)
 
 
 ## The flat way a ground vehicle is heading, by its speed or else its
@@ -338,7 +367,7 @@ func _fire(hull: Vehicle, shooter: Soldier) -> void:
 
 
 func damage(hull: Vehicle, amount: float, attacker: int, attacker_team: int, slot: int) -> void:
-	if amount <= 0.0 or hull.team == attacker_team or not hulls.has(hull.entity_id):
+	if amount <= 0.0 or (attacker_team >= 0 and hull.team == attacker_team) or not hulls.has(hull.entity_id):
 		return
 	var loss := minf(hull.health, amount)
 	hull.health -= loss
@@ -398,7 +427,7 @@ func _remove_hull(hull: Vehicle) -> void:
 	game.release_tow(hull.entity_id)
 	var pad := pads[hull.pad_id]
 	pad.hull_id = 0
-	pad.remaining = VehiclePad.RESPAWN
+	pad.remaining = Vehicle.RESPAWN[pad.kind]
 	hulls.erase(hull.entity_id)
 	game.remove_child(hull)
 	hull.queue_free()

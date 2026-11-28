@@ -116,6 +116,22 @@ func pod_site() -> Vector2:
 	return sites[0] if not sites.is_empty() else super()
 
 
+## The spec's pads for a team, in place of the fixed row.
+func add_vehicle_pads(game: Match, team: int) -> void:
+	for pad in spec.pad_list():
+		if pad.team == team:
+			game.fleet.add_pad(team, pad.kind, pad_spot(pad.kind, pad.at, pad.facing), pad.facing)
+
+
+## The spec's neutral pads, in Haul only.
+func add_neutral_pads(game: Match) -> void:
+	if not game.haul():
+		return
+	for pad in spec.pad_list():
+		if pad.team < 0:
+			game.fleet.add_pad(-1, pad.kind, pad_spot(pad.kind, pad.at, pad.facing), pad.facing)
+
+
 func drop_point(team: int) -> Vector3:
 	var sites := spec.site_points(RouteGraph.DROP, team)
 	if sites.is_empty():
@@ -530,18 +546,9 @@ func spec_problems() -> Array[String]:
 		for point in spawn_points(team, 16):
 			if blocked_at(point.origin.x, point.origin.z):
 				problems.append("team %d's spawn at %s is inside a blocker" % [team, point.origin])
-		var anchors := graph.interest_points(RouteGraph.VEHICLE_PAD, team)
-		if anchors.is_empty():
-			problems.append("team %d has no vehicle pad" % team)
-		else:
-			# The pads add_vehicle_pads() lines up, checked over their frames.
-			for i in 5:
-				var x := graph.points[anchors[0]].x
-				var z := (i - 2) * 13.0
-				for corner in [Vector2.ZERO, Vector2(3.0, 5.0), Vector2(-3.0, 5.0), Vector2(3.0, -5.0), Vector2(-3.0, -5.0)]:
-					if blocked_at(x + corner.x, z + corner.y):
-						problems.append("team %d's vehicle pad %d at (%.0f, %.0f) is inside a blocker" % [team, i, x, z])
-						break
+		if graph.interest_points(RouteGraph.VEHICLE_PAD, team).is_empty():
+			problems.append("team %d has no vehicle pad site" % team)
+	problems.append_array(pad_problems())
 	for site in spec.sites:
 		var at: Vector2 = site.at
 		if blocked_at(at.x, at.y):
@@ -566,6 +573,44 @@ func spec_problems() -> Array[String]:
 				var straight := graph.points[way[0]].distance_to(graph.points[way[1]])
 				if route.is_empty() or length > straight * 2.0 + 80.0:
 					problems.append("lane %s can't be followed from %s to %s (%.0f m for %.0f m)" % [lane.title, graph.points[way[0]], graph.points[way[1]], length, straight])
+	return problems
+
+
+## What's wrong with the spec's pads: each team has a Sled within
+## MapSpec.SLED_REACH of its stand, no pad is in a blocker or within
+## MapSpec.STAND_CLEAR of a stand, aircraft stand on open ground with a clear
+## climb, and ground pads stand above the high-water line.
+func pad_problems() -> Array[String]:
+	var problems: Array[String] = []
+	var list := spec.pad_list()
+	for team in 2:
+		var stand := spec.flag_site(team)
+		var near := INF
+		for pad in list:
+			if pad.team == team and pad.kind == Vehicle.Kind.BIKE:
+				near = minf(near, (pad.at as Vector2).distance_to(stand))
+		if near > MapSpec.SLED_REACH:
+			problems.append("team %d has no Sled pad within %.0f m of its stand" % [team, MapSpec.SLED_REACH])
+	for pad in list:
+		var at: Vector2 = pad.at
+		var label := "%s %s pad at (%.0f, %.0f)" % ["neutral" if pad.team < 0 else "team %d's" % pad.team, Vehicle.NAMES[pad.kind], at.x, at.y]
+		if _frame_blocked(pad.kind, at, pad.facing):
+			problems.append("%s is inside a blocker" % label)
+		for team in 2:
+			if at.distance_to(spec.flag_site(team)) < MapSpec.STAND_CLEAR:
+				problems.append("%s can be boarded off team %d's flag stand" % [label, team])
+		var y := pad_spot(pad.kind, at, pad.facing).y
+		if pad.kind in [Vehicle.Kind.GUNSHIP, Vehicle.Kind.BOMBER, Vehicle.Kind.TRANSPORT]:
+			# Open ground: nothing in the way round the frame and no ground
+			# much higher than the pad close by, so it can lift straight off.
+			var open := not _frame_blocked(pad.kind, at, pad.facing, 6.0)
+			for k in 12:
+				var spot := at + Vector2.from_angle(k * TAU / 12.0) * 22.0
+				open = open and surface_at(spot.x, spot.y) < y + 10.0
+			if not open:
+				problems.append("%s has no clear climb" % label)
+		elif y < spec.high_water_at(at) + 0.5:
+			problems.append("%s is below the high-water line" % label)
 	return problems
 
 

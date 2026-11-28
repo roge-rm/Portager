@@ -104,6 +104,8 @@ func _ready() -> void:
 		if not no_base:
 			map.add_base_power(game, team)
 			map.add_vehicle_pads(game, team)
+	if not no_base:
+		map.add_neutral_pads(game)
 	if not args.has("--no-waves"):
 		game.settings.respawn_wave_ticks = MatchSettings.CTF_RESPAWN_WAVE_TICKS
 	game.settings.capture_limit = 1000000

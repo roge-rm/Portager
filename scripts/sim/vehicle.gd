@@ -5,7 +5,7 @@ enum Kind { BIKE, GUNSHIP, BOMBER, TRANSPORT, TANK }
 
 const NAMES: Array[String] = ["Tern Sled", "Needlewing", "Cinder Kite", "Morrow Ferry", "Basalt Crawler"]
 const MAX_HEALTH: Array[float] = [135.0, 280.0, 325.0, 420.0, 550.0]
-const SEATS: Array[int] = [1, 2, 1, 4, 2]
+const SEATS: Array[int] = [1, 2, 2, 4, 2]
 const SIZE: Array[Vector3] = [
 	Vector3(1.8, 0.95, 3.5), Vector3(4.1, 1.5, 4.8), Vector3(5.4, 1.55, 5.3),
 	Vector3(4.8, 2.1, 6.4), Vector3(3.8, 1.7, 4.9),
@@ -28,12 +28,15 @@ const HULL_LAYER := 64
 const AIR_DRIFT := 0.5
 ## Ground vehicles can't drive into water deeper than this, in metres.
 const FORD_DEPTH := 0.6
+## Seconds a pad waits to make a new hull of each kind.
+const RESPAWN: Array[float] = [12.0, 25.0, 40.0, 25.0, 40.0]
 
 var entity_id := 0
 var team := 0
 var kind := Kind.BIKE
 var pad_id := 0
-## Driver is seat zero. The gunship's second seat takes over the gun.
+## Driver is seat zero. The gunship's second seat takes over the gun, and the
+## Kite's second seat is a tail gunner with their own weapon.
 var crew: Array[int] = []
 var health := 0.0
 var yaw := 0.0
@@ -64,6 +67,15 @@ static func ride_height(of_kind: int) -> float:
 	return SIZE[of_kind].y * 0.5 + (0.75 if of_kind == Kind.BIKE else 0.12)
 
 
+## A hull from a neutral pad takes the team of whoever boards it while empty.
+func set_team(value: int) -> void:
+	if value == team:
+		return
+	team = value
+	collision_mask = Match.WORLD_LAYER | Match.ASSET_LAYER | HULL_LAYER | Match.enemy_fields(team)
+	VehicleLook.recolour(self)
+
+
 func flies() -> bool:
 	return kind in [Kind.GUNSHIP, Kind.BOMBER, Kind.TRANSPORT]
 
@@ -86,10 +98,24 @@ func empty() -> bool:
 
 func seat_eye(seat: int) -> Vector3:
 	var offset := Vector3(0.0, SIZE[kind].y * 0.52, -SIZE[kind].z * 0.2)
+	if seat > 0 and kind == Kind.BOMBER:
+		return global_transform * Vector3(0.0, SIZE[kind].y * 0.62, SIZE[kind].z * 0.44)
 	if seat > 0:
 		offset.x = 0.0 if kind == Kind.GUNSHIP else (1.0 if seat % 2 else -1.0) * SIZE[kind].x * 0.43
 		offset.z = SIZE[kind].z * (0.2 if seat < 3 else 0.38)
 	return global_transform * offset
+
+
+## Where a Kite's bomb dropped now lands at height target_y, from the drop
+## speed in VehicleFleet._fire, pushed by the wind in m/s.
+func bomb_landing(target_y: float, wind := Vector3.ZERO) -> Vector3:
+	var start := to_global(MUZZLE[Kind.BOMBER]) + Vector3.DOWN * 0.3
+	var height := maxf(start.y - target_y, 0.0)
+	var downward := 5.0 - minf(velocity.y, 0.0)
+	var mortar := Weapon.all[Weapon.MORTAR]
+	var fall := 2.0 * height / (sqrt(downward * downward + 2.0 * mortar.gravity * height) + downward)
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	return start + flat * 0.72 * fall + wind * mortar.wind * 0.5 * fall * fall
 
 
 func distance_to_body(at: Vector3) -> float:
@@ -104,8 +130,9 @@ func push(impulse: Vector3) -> void:
 ## load is extra mass in kg, like a towed flag. It takes a little off top
 ## speed and acceleration. An aircraft drifts with the wind (m/s), and a
 ## ground vehicle can't move along wall, a flat unit direction into deep
-## water, or zero for none.
-func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0, wind := Vector3.ZERO, wall := Vector3.ZERO) -> Vector3:
+## water, or zero for none. An aircraft can't climb past ceiling metres above
+## floor_y, and sinks back to it if it's higher.
+func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0, wind := Vector3.ZERO, wall := Vector3.ZERO, ceiling := ALTITUDE_LIMIT) -> Vector3:
 	var heft := sqrt(MASS[kind] / (MASS[kind] + load))
 	var goal := Vector3.ZERO
 	if command != null:
@@ -124,7 +151,9 @@ func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0, wi
 		if command.has(PlayerCommand.JUMP):
 			lift = maxf(-SINK_SPEED, (floor_y + ground_band - position.y) * 9.0)
 		elif command.has(PlayerCommand.JET):
-			lift = clampf((floor_y + ALTITUDE_LIMIT - position.y) * 2.0, 0.0, CLIMB_SPEED)
+			lift = clampf((floor_y + ceiling - position.y) * 2.0, 0.0, CLIMB_SPEED)
+		if position.y > floor_y + ceiling:
+			lift = minf(lift, maxf(-SINK_SPEED, (floor_y + ceiling - position.y) * 2.0))
 	var flat := Vector3(velocity.x, 0, velocity.z).move_toward(goal, ACCEL[kind] * heft * delta)
 	if wall != Vector3.ZERO:
 		flat -= wall * maxf(0.0, flat.dot(wall))
@@ -163,6 +192,7 @@ func get_state() -> Dictionary:
 func set_state(state: Dictionary) -> void:
 	position = state.position
 	velocity = state.velocity
+	set_team(state.team)
 	yaw = state.yaw
 	crew.assign(state.crew)
 	health = state.health

@@ -57,8 +57,23 @@ static func _view(parent: Node3D, mesh: Mesh, team: int, figure := false) -> Mes
 	view.mesh = mesh
 	view.material_override = Cel.material(Color.WHITE, 1.0, true, true, false, figure)
 	parent.add_child(view)
-	Cel.set_team(view, Palette.team(team))
+	Cel.set_team(view, colour(team))
 	return view
+
+
+## A team's colour, or the neutral one for a neutral pad or hull.
+static func colour(team: int) -> Color:
+	return HoldPoint.NEUTRAL if team < 0 else Palette.team(team)
+
+
+## Paints a hull's parts in its team's colour again, after it changes team.
+static func recolour(vehicle: Vehicle) -> void:
+	var stack: Array[Node] = [vehicle]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is MeshInstance3D:
+			Cel.set_team(node, colour(vehicle.team))
+		stack.append_array(node.get_children())
 
 
 static func _box(parts: Array, size: Vector3, at: Vector3, colour: Color, yaw := 0.0, roll := 0.0) -> void:
@@ -115,6 +130,12 @@ static func _kite(far: bool) -> Array:
 		Vector4(1.16, 0.51, 0.65, 0),
 		Vector4(0.79, 0.31, 2.51, 0),
 	], PLATE)
+	# The tail gunner's bubble.
+	_skin(parts, [
+		Vector4(0.18, 0.07, 1.72, 0),
+		Vector4(0.34, 0.2, 2.12, 0),
+		Vector4(0.24, 0.12, 2.56, 0),
+	], GLASS, Vector3.UP * 0.3)
 	_skin(parts, [
 		Vector4(0.26, 0.10, -1.99, 0),
 		Vector4(0.48, 0.21, -1.39, 0),
@@ -273,6 +294,6 @@ static func pad(parent: VehiclePad, kind: int, team: int) -> MeshInstance3D:
 	var lamp := MeshInstance3D.new()
 	lamp.mesh = Cel.bevel_box(Vector3(0.82, 0.15, 0.29), 0.04)
 	lamp.position = Vector3(0, 0.17, deep)
-	lamp.material_override = Cel.glow(Palette.team(team))
+	lamp.material_override = Cel.glow(colour(team))
 	parent.add_child(lamp)
 	return lamp

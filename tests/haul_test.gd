@@ -4,8 +4,9 @@ extends SceneTree
 ## it to the other team's drop scores and it comes back after the delay,
 ## your own drop does nothing, a dropped pod goes back after its timer, it
 ## can be passed, caught and towed, the limits end the match, it round-trips
-## through get_state() and set_state(), and Ochre Fold's sites and the
-## fallback sites on a map without them.
+## through get_state() and set_state(), a neutral Sled pad either team can
+## take, a Crawler towing the pod, and Ochre Fold's sites and the fallback
+## sites on a map without them.
 ##   tools/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path . -s tests/haul_test.gd
 
 const DROP_0 := Vector3(-100.0, 0.5, 0.0)
@@ -135,6 +136,7 @@ func _run() -> void:
 
 	await _passes()
 	await _tow()
+	await _neutral_pad()
 	await _limits()
 	await _state()
 	await _sites()
@@ -234,6 +236,80 @@ func _tow() -> void:
 	await ticks(30)
 
 
+## Haul's neutral Sled pad needs no power and either team can take its hull,
+## and a Crawler hooks the pod with almost no slowdown.
+func _neutral_pad() -> void:
+	reset()
+	var pad := game.fleet.add_pad(-1, Vehicle.Kind.BIKE, Vector3(0, 0, -80), 0.0)
+	await ticks(3)
+	var sled: Vehicle = game.fleet.hulls.get(pad.hull_id)
+	checks.check(sled != null and sled.team == -1, "a neutral pad makes a neutral sled without a generator")
+	if sled == null:
+		return
+	place(driver, sled.position + Vector3(Vehicle.SIZE[sled.kind].x * 0.5 + 1.2, -sled.position.y + 0.05, 1.0))
+	await ticks(2)
+	checks.check(game.fleet.nearby(driver) == sled, "team 1 can board the neutral sled")
+	driver_input.command.board_id = sled.entity_id
+	driver_input.command.buttons = PlayerCommand.BOARD
+	await ticks(2)
+	driver_input.command.buttons = 0
+	driver_input.command.board_id = 0
+	await ticks(2)
+	checks.check(driver.vehicle_id == sled.entity_id and sled.team == 1, "boarding it makes it team 1's")
+	place(a, sled.position + Vector3(-Vehicle.SIZE[sled.kind].x * 0.5 - 1.2, -sled.position.y + 0.05, 1.0))
+	await ticks(2)
+	checks.check(game.fleet.nearby(a) == null, "team 0 can't get in while team 1 drives it")
+	driver_input.command.buttons = PlayerCommand.BOARD
+	await ticks(2)
+	driver_input.command.buttons = 0
+	await ticks(4)
+	place(a, sled.position + Vector3(-Vehicle.SIZE[sled.kind].x * 0.5 - 1.2, -sled.position.y + 0.05, 1.0))
+	input_a.command.board_id = sled.entity_id
+	input_a.command.buttons = PlayerCommand.BOARD
+	await ticks(2)
+	input_a.command.buttons = 0
+	input_a.command.board_id = 0
+	await ticks(2)
+	checks.check(driver.vehicle_id == 0 and a.vehicle_id == sled.entity_id and sled.team == 0, "once it's empty team 0 takes it")
+	var state := game.get_state()
+	game.set_state(state)
+	checks.check(sled.team == 0 and game.fleet.hulls.get(sled.entity_id) == sled, "its team comes back through set_state()")
+	input_a.command.buttons = PlayerCommand.BOARD
+	await ticks(2)
+	input_a.command.buttons = 0
+	await ticks(2)
+
+	var tank_pad := game.fleet.add_pad(0, Vehicle.Kind.TANK, Vector3(40, 0, -80), 0.0)
+	await ticks(3)
+	var crawler: Vehicle = game.fleet.hulls.get(tank_pad.hull_id)
+	place(c, crawler.position + Vector3(Vehicle.SIZE[crawler.kind].x * 0.5 + 1.2, -crawler.position.y + 0.05, 1.0))
+	await ticks(2)
+	input_c.command.board_id = crawler.entity_id
+	input_c.command.buttons = PlayerCommand.BOARD
+	await ticks(2)
+	input_c.command.buttons = 0
+	input_c.command.board_id = 0
+	await ticks(2)
+	var behind := crawler.position + crawler.global_basis.z * (Vehicle.SIZE[crawler.kind].z * 0.5 + 1.5)
+	pod.global_transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(behind.x, 0.5, behind.z))
+	pod.drop(Vector3.ZERO, Vector3.ZERO, 60.0)
+	await ticks(3)
+	checks.check(c.vehicle_id == crawler.entity_id and pod.mode == Flag.Mode.TOWED and pod.tow_id == crawler.entity_id, "a crawler hooks the pod")
+	var heft := sqrt(Vehicle.MASS[crawler.kind] / (Vehicle.MASS[crawler.kind] + VehicleFleet.tow_load(crawler)))
+	checks.check(heft > 0.99, "the pod barely slows the crawler (%.3f of its speed)" % heft)
+	input_c.command.buttons = PlayerCommand.BOARD
+	await ticks(2)
+	input_c.command.buttons = 0
+	await ticks(4)
+	game.fleet.damage(sled, 10000.0, 0, -1, Weapon.DISC)
+	game.fleet.damage(crawler, 10000.0, 0, -1, Weapon.DISC)
+	game.fleet.pads.erase(pad.entity_id)
+	game.fleet.pads.erase(tank_pad.entity_id)
+	pad.free()
+	tank_pad.free()
+	await ticks(2)
+
+
 func _limits() -> void:
 	reset()
 	game.settings.capture_limit = 2
@@ -281,6 +357,11 @@ func _sites() -> void:
 	var site: Vector2 = fold.spec.site_points(RouteGraph.POD, -1)[0]
 	var drop0: Vector2 = fold.spec.site_points(RouteGraph.DROP, 0)[0]
 	var at := haul.pod().home
+	var neutral: Array[VehiclePad] = []
+	for pad: VehiclePad in haul.fleet.pads.values():
+		if pad.neutral():
+			neutral.append(pad)
+	checks.check(neutral.size() == 1 and neutral[0].kind == Vehicle.Kind.BIKE and Vector2(neutral[0].position.x, neutral[0].position.z).distance_to(site) < 30.0, "Ochre Fold's Haul has a neutral Sled pad by the pod")
 	checks.check(haul.haul() and haul.flags.size() == 1 and Vector2(at.x, at.z).is_equal_approx(site), "Ochre Fold puts the pod at its pod site")
 	checks.check(Vector2(haul.drops[0].x, haul.drops[0].z).is_equal_approx(drop0) and absf(haul.drops[0].y - fold.surface_at(drop0.x, drop0.y) - 0.5) < 0.01, "and the drops at its drop sites")
 	checks.check(haul.settings.capture_limit == 3 and haul.settings.respawn_wave_ticks == MatchSettings.CTF_RESPAWN_WAVE_TICKS, "Haul keeps the score limit and respawn waves of CTF")
@@ -294,6 +375,10 @@ func _sites() -> void:
 	var fallback := ArenaMatch.make(holder, flats, 5, 3, 1, 8, false, false, false, true)
 	fallback.running = false
 	var middle := fallback.pod().home
+	var by_pod := false
+	for pad: VehiclePad in fallback.fleet.pads.values():
+		by_pod = by_pod or (pad.neutral() and Vector2(pad.position.x, pad.position.z).length() < 30.0)
+	checks.check(by_pod, "a map without sites also gets a neutral Sled pad by the pod")
 	checks.check(Vector2(middle.x, middle.z).is_zero_approx() and absf(middle.y - flats.surface_at(0.0, 0.0) - Flag.POD_LENGTH * 0.5 - 0.1) < 0.01, "without sites the pod sits on the ground in the middle")
 	checks.check(fallback.drops[0] == flats.stand_point(0) and fallback.drops[1] == flats.stand_point(1), "and the drops are at the flag stands")
 	holder.free()

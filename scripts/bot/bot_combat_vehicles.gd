@@ -105,12 +105,7 @@ func _bomber(hull: Vehicle, command: PlayerCommand, boss: TeamCommander, objecti
 
 ## Uses the downward launch speed and horizontal inheritance in VehicleFleet.
 static func bomb_landing(hull: Vehicle, target_y: float) -> Vector3:
-	var start := hull.to_global(Vehicle.MUZZLE[Vehicle.Kind.BOMBER]) + Vector3.DOWN * 0.3
-	var height := maxf(start.y - target_y, 0.0)
-	var downward := 5.0 - minf(hull.velocity.y, 0.0)
-	var gravity := Weapon.all[Weapon.MORTAR].gravity
-	var fall := 2.0 * height / (sqrt(downward * downward + 2.0 * gravity * height) + downward)
-	return start + flat(hull.velocity) * 0.72 * fall
+	return hull.bomb_landing(target_y)
 
 
 func _flight(hull: Vehicle, command: PlayerCommand, boss: TeamCommander, clearance: float) -> void:

@@ -34,6 +34,7 @@ static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed
 			game.add_station(team, at)
 		map.add_base_power(game, team)
 		map.add_vehicle_pads(game, team)
+	map.add_neutral_pads(game)
 	for site in sites:
 		game.add_hold_point(Vector3(site.x, map.surface_at(site.x, site.y), site.y))
 	var supply := map.midfield_supply()

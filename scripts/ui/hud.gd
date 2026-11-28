@@ -532,6 +532,7 @@ func _draw() -> void:
 		_draw_generator_marker(u)
 		_draw_flag_markers(u)
 		_draw_drop_markers(u)
+		_draw_bomb_mark(u)
 		_draw_control_markers(u)
 		_draw_waypoint(u)
 		_draw_team_call(u)
@@ -759,7 +760,7 @@ func _draw_status(u: float, avoid: Array[Rect2]) -> float:
 		var at := Vector2(size.x * 0.5, size.y - 19.0 * u)
 		var seat := "Pilot" if hull.flies() else "Driver"
 		if soldier.vehicle_seat > 0:
-			seat = "Gunner" if hull.kind == Vehicle.Kind.GUNSHIP else "Passenger"
+			seat = "Gunner" if hull.kind == Vehicle.Kind.GUNSHIP else ("Tail gunner" if hull.kind == Vehicle.Kind.BOMBER else "Passenger")
 		var readout := "%s · %s · %d m/s · %d%% hull" % [
 			Vehicle.NAMES[hull.kind], seat, roundi(hull.velocity.length()), ceili(hull.health / Vehicle.MAX_HEALTH[hull.kind] * 100.0),
 		]
@@ -1050,6 +1051,57 @@ func _draw_drop_markers(u: float) -> void:
 		draw_arc(at, ring, 0.0, TAU, 40, Color(InkUi.INK, alpha), 5.0 * u, true)
 		draw_arc(at, ring, 0.0, TAU, 40, Color(colour, alpha), 2.5 * u, true)
 		_diamond(at, 14.0 * u, colour)
+
+
+## The Kite pilot's bomb mark: a ring on the ground round where a bomb
+## dropped now would land, solid with a filled middle when one is ready and
+## broken with an empty middle while it reloads.
+func _draw_bomb_mark(u: float) -> void:
+	var hull: Vehicle = game.fleet.hulls.get(soldier.vehicle_id)
+	var camera := get_viewport().get_camera_3d()
+	if hull == null or hull.kind != Vehicle.Kind.BOMBER or soldier.vehicle_seat != 0 or camera == null:
+		return
+	var land := bomb_mark_point(hull)
+	if not land.is_finite():
+		return
+	var ready := hull.cooldown <= 0.0
+	var radius := Weapon.all[Weapon.MORTAR].splash_radius * 0.5
+	var ring := PackedVector2Array()
+	for k in 25:
+		var point := land + Vector3(cos(k * TAU / 24.0), 0.0, sin(k * TAU / 24.0)) * radius
+		if camera.is_position_behind(point):
+			return
+		ring.append(camera.unproject_position(point))
+	var colour := InkUi.AMBER
+	if ready:
+		draw_polyline(ring, InkUi.INK, 5.0 * u, true)
+		draw_polyline(ring, colour, 2.5 * u, true)
+	else:
+		for k in range(0, 24, 2):
+			draw_line(ring[k], ring[k + 1], InkUi.INK, 5.0 * u, true)
+			draw_line(ring[k], ring[k + 1], Color(colour, 0.7), 2.5 * u, true)
+	if camera.is_position_behind(land):
+		return
+	var middle := camera.unproject_position(land)
+	draw_circle(middle, 5.0 * u, InkUi.INK)
+	if ready:
+		draw_circle(middle, 3.5 * u, colour)
+	else:
+		draw_arc(middle, 3.0 * u, 0.0, TAU, 12, colour, 1.5 * u, true)
+
+
+## Where a Kite's bomb would land on the ground below it right now, or INF.
+func bomb_mark_point(hull: Vehicle) -> Vector3:
+	var wind := game.world_state.wind_at(hull.position)
+	var ground := game.fleet.ground_at(hull.position)
+	var land := hull.bomb_landing(ground, wind)
+	# Again with the ground where the first guess lands.
+	ground = game.fleet.ground_at(Vector3(land.x, hull.position.y, land.z))
+	if ground < hull.position.y - 150.0:
+		return Vector3.INF
+	land = hull.bomb_landing(ground, wind)
+	land.y = ground + 0.15
+	return land
 
 
 ## A lightning bolt half as wide as tall, centred on at: filled with power,

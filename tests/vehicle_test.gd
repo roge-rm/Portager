@@ -130,7 +130,7 @@ func _run() -> void:
 	checks.check(not game.fleet.hulls.has(wing_id) and pilot.vehicle_id == 0 and rider.vehicle_id == 0, "destroying a hull ejects its crew")
 	var wing_pad := pads[Vehicle.Kind.GUNSHIP]
 	await ticks(6)
-	checks.check(wing_pad.hull_id == 0 and wing_pad.remaining == VehiclePad.RESPAWN, "generator power is required for the replacement timer")
+	checks.check(wing_pad.hull_id == 0 and wing_pad.remaining == Vehicle.RESPAWN[Vehicle.Kind.GUNSHIP], "generator power is required for the replacement timer")
 	wing_pad.remaining = TICK
 	game.repair_asset(generator, generator.max_health(), pilot.entity_id)
 	await ticks(4)
@@ -143,13 +143,34 @@ func _run() -> void:
 	await tap(rider_input, PlayerCommand.BOARD)
 	var bomber := hull(Vehicle.Kind.BOMBER)
 	await board(bomber, pilot, pilot_input)
+	await board(bomber, rider, rider_input)
+	checks.check(rider.vehicle_id == bomber.entity_id and rider.vehicle_seat == 1 and bomber.uses_personal_weapon(1), "a second soldier takes the Kite's tail gunner seat with their own weapon")
+	checks.check(bomber.to_local(bomber.seat_eye(1)).z > Vehicle.SIZE[Vehicle.Kind.BOMBER].z * 0.4, "the tail gunner sits at the tail")
 	pilot_input.command.buttons = PlayerCommand.JET
 	await ticks(100)
 	pilot_input.command.buttons = 0
 	var bomb_id := game.next_id
+	var landing := bomber.bomb_landing(0.0)
 	await tap(pilot_input, PlayerCommand.FIRE)
 	checks.check(game.projectiles.any(func(shot: Projectile) -> bool: return shot.id == bomb_id and shot.velocity.y < 0.0 and shot.weapon == Weapon.MORTAR), "the bomber drops a shell beneath the hull")
+	var bomb_landed := Vector3.INF
+	for i in 400:
+		var bomb: Array = game.projectiles.filter(func(shot: Projectile) -> bool: return shot.id == bomb_id)
+		if bomb.is_empty():
+			break
+		bomb_landed = bomb[0].position
+		await ticks(1)
+	checks.check(Vector2(bomb_landed.x, bomb_landed.z).distance_to(Vector2(landing.x, landing.z)) < 2.5, "the bomb lands where the bomb mark says (%.1f m off)" % Vector2(bomb_landed.x, bomb_landed.z).distance_to(Vector2(landing.x, landing.z)))
+	var gunner_fired := [false]
+	var on_fired := func(shooter: int, _slot: int) -> void: gunner_fired[0] = gunner_fired[0] or shooter == rider.entity_id
+	game.fired.connect(on_fired)
+	rider_input.command.yaw = PI
+	await tap(rider_input, PlayerCommand.FIRE)
+	game.fired.disconnect(on_fired)
+	checks.check(gunner_fired[0], "the tail gunner fires their own weapon")
+	await tap(rider_input, PlayerCommand.BOARD)
 	await tap(pilot_input, PlayerCommand.BOARD)
+	checks.check(Array(Vehicle.RESPAWN) == [12.0, 25.0, 40.0, 25.0, 40.0], "pads wait 12 s for a Sled, 25 s for a Needlewing or Ferry and 40 s for a Kite or Crawler")
 
 	var tank := hull(Vehicle.Kind.TANK)
 	await board(tank, pilot, pilot_input)

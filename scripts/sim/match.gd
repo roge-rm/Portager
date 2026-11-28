@@ -1118,6 +1118,11 @@ func _towing() -> bool:
 	return false
 
 
+## True if a hull kind can hook a flag, or Haul's pod if pod.
+static func can_tow(kind: int, pod: bool) -> bool:
+	return kind == Vehicle.Kind.BIKE or kind == Vehicle.Kind.TRANSPORT or (pod and kind == Vehicle.Kind.TANK)
+
+
 ## The flag a hull is towing, or null.
 func towed_by(hull_id: int) -> Flag:
 	for team: int in flags:
@@ -1129,7 +1134,8 @@ func towed_by(hull_id: int) -> Flag:
 
 ## The driver of an enemy Tern Sled or Morrow Ferry that comes within
 ## Flag.HOOK_RANGE of a dropped flag hooks it, a pass in flight included. A
-## carrier can't board, so a carrier puts it on the hook by passing to a hull.
+## Basalt Crawler hooks Haul's pod but not a flag. A carrier can't board, so a
+## carrier puts it on the hook by passing to a hull.
 func _try_hook(flag: Flag) -> void:
 	if flag.hook_lock > 0.0 or fleet.hulls.is_empty():
 		return
@@ -1138,7 +1144,7 @@ func _try_hook(flag: Flag) -> void:
 	ids.sort()
 	for id: int in ids:
 		var hull: Vehicle = fleet.hulls[id]
-		if hull.kind != Vehicle.Kind.BIKE and hull.kind != Vehicle.Kind.TRANSPORT:
+		if not Match.can_tow(hull.kind, flag.is_pod()):
 			continue
 		if hull.team == flag.team or hull.crew[0] == 0 or towed_by(id) != null:
 			continue

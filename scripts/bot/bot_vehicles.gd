@@ -14,6 +14,10 @@ const INTERCEPT_PAD_REACH := 20.0
 ## far short of our stand a towing driver stops to let a teammate take it.
 const TOW_PAD_REACH := 150.0
 const TOW_STOP := 9.0
+## How far from the Kite's pad a crew can be for a Haul strike, in metres,
+## and how far ahead of a moving target in seconds it aims.
+const STRIKE_PAD_REACH := 120.0
+const STRIKE_LEAD := 2.0
 
 enum Departure { WAIT, LAUNCH, ABORT }
 
@@ -76,8 +80,10 @@ func _assign(game: Match) -> void:
 		if hull == null:
 			_cancel_mission(id)
 			continue
-		var boss := director.commander(hull.team)
-		if boss == null or (hull.empty() and not _has_pilot_reservation(id)) or (hull.crew[0] != 0 and boss.is_person(hull.crew[0])):
+		# A hull from a neutral pad has no team until it's boarded.
+		var team: int = missions[id].get("team", hull.team)
+		var boss := director.commander(team)
+		if boss == null or (hull.team >= 0 and hull.team != team) or (hull.empty() and not _has_pilot_reservation(id)) or (hull.crew[0] != 0 and boss.is_person(hull.crew[0])):
 			_cancel_mission(id)
 		elif hull.kind == Vehicle.Kind.TRANSPORT and _near_pad(game, hull):
 			var runner := game.soldier(missions[id].target)
@@ -113,6 +119,13 @@ func _assign(game: Match) -> void:
 			else:
 				missions[id].target = threats[0][0]
 				missions[id].objective = threats[0][1]
+		elif hull.kind == Vehicle.Kind.BOMBER and missions[id].kind == "strike":
+			var strike := _strike(boss)
+			if strike.is_empty():
+				_cancel_mission(id)
+			else:
+				missions[id].objective = strike.at
+				missions[id].target = strike.target
 		elif hull.kind == Vehicle.Kind.BOMBER:
 			var target_id: int = missions[id].target
 			var turret := game.asset(target_id if target_id != 0 else boss._flag_turret())
@@ -145,7 +158,16 @@ func _assign_team(boss: TeamCommander) -> void:
 	# The commander calls a tow for their loose flag: a sled goes to hook it.
 	var tow := boss.tow_call()
 	if tow.is_finite() and budget > 0 and not _towing(boss.team):
-		budget -= _start_mission(boss, Vehicle.Kind.BIKE, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
+		var crewed := _start_mission(boss, Vehicle.Kind.BIKE, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
+		# A Crawler can hook Haul's pod when no Sled is free.
+		if crewed == 0 and boss.game.haul():
+			crewed = _start_mission(boss, Vehicle.Kind.TANK, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
+		budget -= crewed
+	# In Haul the Kite bombs an enemy pod carrier or tow cable.
+	if boss.game.haul() and budget > 0 and not _striking(boss.team):
+		var strike := _strike(boss)
+		if not strike.is_empty():
+			budget -= _start_mission(boss, Vehicle.Kind.BOMBER, "strike", strike.at, strike.target, 1, 2, STRIKE_PAD_REACH)
 
 	var enemy_flag: Flag = boss.game.flags.get(1 - boss.team)
 	if runner != null and budget >= 2 and living >= 5 and enemy_flag != null and enemy_flag.mode != Flag.Mode.CARRIED:
@@ -168,19 +190,50 @@ func _assign_team(boss: TeamCommander) -> void:
 		return
 	var turret := boss.game.asset(boss._flag_turret())
 	if turret != null and not turret.destroyed:
-		budget -= _start_mission(boss, Vehicle.Kind.BOMBER, "support", turret.pivot(), turret.entity_id, 1, 1, 95.0)
+		budget -= _start_mission(boss, Vehicle.Kind.BOMBER, "support", turret.pivot(), turret.entity_id, 1, 2, 95.0)
 	if budget > 0:
 		_start_mission(boss, Vehicle.Kind.BIKE, "support", boss.vehicle_destination(Vehicle.Kind.BIKE), runner.entity_id, 1, 1, 70.0)
 
 
 func _towing(team: int) -> bool:
+	return _has_mission(team, "tow")
+
+
+func _striking(team: int) -> bool:
+	return _has_mission(team, "strike")
+
+
+func _has_mission(team: int, kind: String) -> bool:
 	var ids := missions.keys()
 	ids.sort()
 	for id: int in ids:
 		var hull: Vehicle = director.game.fleet.hulls.get(id)
-		if hull != null and hull.team == team and missions[id].kind == "tow":
+		if hull != null and int(missions[id].get("team", hull.team)) == team and missions[id].kind == kind:
 			return true
 	return false
+
+
+## In Haul, where a Kite should bomb and what at: an enemy carrying the pod,
+## a little ahead of them, or the middle of an enemy tow cable. Empty if
+## there's neither.
+func _strike(boss: TeamCommander) -> Dictionary:
+	var game := boss.game
+	var pod := game.pod()
+	if pod == null:
+		return {}
+	if pod.mode == Flag.Mode.CARRIED:
+		var carrier := game.soldier(pod.carrier_id)
+		if carrier == null or carrier.team == boss.team or carrier.dead:
+			return {}
+		return {"at": carrier.at() + BotCombatVehicles.flat(carrier.vel()) * STRIKE_LEAD, "target": carrier.entity_id}
+	if pod.mode == Flag.Mode.TOWED:
+		var hull: Vehicle = game.fleet.hulls.get(pod.tow_id)
+		if hull == null or hull.team == boss.team:
+			return {}
+		var cable := (Flag.hitch(hull) + pod.global_position) * 0.5
+		cable.y = pod.global_position.y
+		return {"at": cable + BotCombatVehicles.flat(hull.velocity) * STRIKE_LEAD, "target": hull.entity_id}
+	return {}
 
 
 func _attacking_runner(boss: TeamCommander) -> Soldier:
@@ -206,12 +259,13 @@ func _gunship_target(boss: TeamCommander, runner: Soldier) -> Soldier:
 	return runner
 
 
+## A free hull of a kind on one of the team's pads, or on a neutral pad.
 func _at_pad(game: Match, team: int, kind: Vehicle.Kind) -> Vehicle:
 	for pad: VehiclePad in game.fleet.pads.values():
-		if pad.team != team or pad.kind != kind:
+		if (pad.team != team and not pad.neutral()) or pad.kind != kind:
 			continue
 		var hull: Vehicle = game.fleet.hulls.get(pad.hull_id)
-		if _available_at_pad(game, hull) and hull.empty() and not missions.has(hull.entity_id):
+		if _available_at_pad(game, hull) and hull.empty() and game.fleet.can_board(hull, team) and not missions.has(hull.entity_id):
 			return hull
 	return null
 
@@ -253,8 +307,10 @@ func _crew_candidate(boss: TeamCommander, brain: BotBrain, job_kind: String) -> 
 	var id := who.entity_id
 	var regular_crew := brain.role in [BotBrain.Role.OFFENCE, BotBrain.Role.MIDFIELD]
 	var intercept_crew := job_kind == "intercept" and brain.role in [BotBrain.Role.LIGHT_DEFENCE, BotBrain.Role.CHASE]
+	# Chasers go after an enemy pod carrier, so they can bomb them too.
+	var strike_crew := job_kind == "strike" and brain.role == BotBrain.Role.CHASE
 	return (
-		(regular_crew or intercept_crew) and not who.dead and who.vehicle_id == 0 and not brain.is_flag_runner()
+		(regular_crew or intercept_crew or strike_crew) and not who.dead and who.vehicle_id == 0 and not brain.is_flag_runner()
 		and not boss.order_locks.has(id) and not boss.game.waypoints.has(id)
 		and not delivered.has(id) and boss.game.carried_flag(id) == null
 	)
@@ -278,7 +334,7 @@ func _start_mission(boss: TeamCommander, kind: Vehicle.Kind, job_kind: String, o
 	if count < minimum:
 		return 0
 	var deadline := boss.game.tick + (INTERCEPT_BOARD_TICKS if job_kind == "intercept" else BOARD_TICKS)
-	missions[hull.entity_id] = {"kind": job_kind, "objective": objective, "target": target, "deadline": deadline}
+	missions[hull.entity_id] = {"kind": job_kind, "objective": objective, "target": target, "deadline": deadline, "team": boss.team}
 	for seat in count:
 		jobs[crew[seat].soldier.entity_id] = {"hull": hull.entity_id, "until": deadline, "seat": seat}
 	return count
@@ -325,6 +381,16 @@ func ferry_departure(hull: Vehicle) -> Departure:
 	return Departure.LAUNCH if has_passenger else Departure.ABORT
 
 
+## True while a Kite on its pad waits a little for its tail gunner.
+func _waiting_for_gunner(hull: Vehicle) -> bool:
+	var game := director.game
+	if hull.kind != Vehicle.Kind.BOMBER or not _near_pad(game, hull) or not _has_reservation(hull.entity_id):
+		return false
+	if not boarded_since.has(hull.entity_id):
+		boarded_since[hull.entity_id] = game.tick
+	return game.tick < boarded_since[hull.entity_id] + TAKEOFF_WAIT
+
+
 func board_target(id: int) -> Vector3:
 	return positions.get(id, Vector3.INF)
 
@@ -332,6 +398,12 @@ func board_target(id: int) -> Vector3:
 func is_intercept_job(id: int) -> bool:
 	var job: Dictionary = jobs.get(id, {})
 	return not job.is_empty() and missions.get(job.hull, {}).get("kind", "") == "intercept"
+
+
+## True for a bot picked to crew a Kite strike on Haul's pod.
+func is_strike_job(id: int) -> bool:
+	var job: Dictionary = jobs.get(id, {})
+	return not job.is_empty() and missions.get(job.hull, {}).get("kind", "") == "strike"
 
 
 func foot_support(id: int) -> Dictionary:
@@ -426,6 +498,9 @@ func rider_command(brain: BotBrain) -> PlayerCommand:
 	var from := hull.seat_eye(who.vehicle_seat)
 	if enemy == null and mission_kind(hull) != "hold":
 		enemy = _target(boss, from, 105.0)
+	if who.vehicle_seat == 0 and _waiting_for_gunner(hull):
+		command.yaw = hull.yaw
+		return command
 	if who.vehicle_seat == 0:
 		combat.pilot(hull, command, boss, enemy, objective)
 	elif hull.kind != Vehicle.Kind.TRANSPORT and hull.crew[0] == 0:

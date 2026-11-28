@@ -683,7 +683,8 @@ func _choose_goal() -> Array:
 			return [Goal.VEHICLE, boarding]
 		if safe and boarding != Vector3.INF:
 			var normal_boarding := home_safe and kind in [Goal.DEFEND, Goal.MIDFIELD, Goal.RALLY, Goal.TAKE_FLAG, Goal.RAID]
-			var defence_flight := director.vehicle_orders.is_intercept_job(id) and kind in [Goal.CHASE, Goal.CUT_OFF, Goal.DEFEND, Goal.MIDFIELD, Goal.RALLY, Goal.TAKE_FLAG, Goal.RAID]
+			var chase_job := director.vehicle_orders.is_intercept_job(id) or director.vehicle_orders.is_strike_job(id)
+			var defence_flight := chase_job and kind in [Goal.CHASE, Goal.CUT_OFF, Goal.DEFEND, Goal.MIDFIELD, Goal.RALLY, Goal.TAKE_FLAG, Goal.RAID]
 			if normal_boarding or defence_flight:
 				return [Goal.VEHICLE, boarding]
 	if not CALM_GOALS.has(kind) or not safe:
