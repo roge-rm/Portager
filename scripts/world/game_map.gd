@@ -133,7 +133,9 @@ func control_sites() -> Array[Vector2]:
 
 func tactical_bounds() -> Rect2:
 	var half := Vector2(OchreFold.PLAY_X, OchreFold.PLAY_Z)
-	if self is ArenaMap:
+	if self is MapBuilder:
+		half = (self as MapBuilder).spec.play_half
+	elif self is ArenaMap:
 		half = (self as ArenaMap).play_half
 	elif self is TestMap:
 		half = Vector2(TestMap.LENGTH, TestMap.WIDTH) * 0.5
@@ -379,6 +381,24 @@ func surface_at(x: float, z: float) -> float:
 				if absf(z - ramp.x) <= ramp.y * 0.5:
 					return maxf(h, deck - along * _ramp_slopes[team][index])
 	return h
+
+
+## What RouteGraph needs to work out surface_at() and blocked_at() itself on
+## worker threads: the terrain's heights, the decks and ramps and the sorted
+## obstacles. Only for maps with a terrain that don't change surface_at().
+func route_sampling() -> Dictionary:
+	if _obstacle_cells.is_empty():
+		_sort_obstacles()
+	var deck := PackedFloat64Array([base_distance, deck_height(), room_floor(), 0.0 if generator_offset().is_finite() else 1.0])
+	for team in 2:
+		for index in BASE_RAMPS.size():
+			deck.append(_ramp_slopes[team][index])
+	return {
+		"heights": terrain.heights, "cells": terrain.cells, "cell": terrain.cell, "origin": terrain.origin,
+		"obstacles": _obstacle_cells, "obstacle_cell": OBSTACLE_CELL, "deck": deck,
+		"ramps": PackedVector2Array(BASE_RAMPS), "base_half": BASE_SIZE * 0.5, "ramp_run": RAMP_RUN,
+		"opening": OPENING_AT, "opening_half": OPENING * 0.5,
+	}
 
 
 ## Sets how far you can see, in metres: the fog thickens so it's nearly

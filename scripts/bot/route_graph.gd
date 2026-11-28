@@ -26,6 +26,11 @@ const VEHICLE_PAD := "vehicle_pad"
 const DEPLOY := "deploy"
 ## The spot in a team's generator room to stand at to reach its generator.
 const GENERATOR := "generator"
+## Haul mode's cargo pods and each team's drop sites, and the points to hold
+## in Capture and Hold.
+const POD := "pod"
+const DROP := "drop"
+const HOLD := "hold"
 
 ## Energy a jet climb costs per metre of height, from standing. The jet lifts
 ## you at about 8 m/s on average and drains 40 a second.
@@ -429,8 +434,10 @@ func auto_link(max_length: float, surface: Callable, blocked: Callable, step := 
 ## coarse_step metres along the middle only elsewhere. mirror, if given,
 ## holds each point's twin on a map mirrored in x (or -1), and a pair's twin
 ## gets the same links without sampling again. Links come out a to b, then
-## b to a.
-func auto_link_pairs(max_length: float, surface: Callable, blocked: Callable, step: float, coarse_step: float, near: Callable, mirror := PackedInt32Array()) -> void:
+## b to a. Given sampling, the ground as GameMap.route_sampling() gives it,
+## the pairs are sampled from that on worker threads instead of through
+## surface and blocked, with the same links in the same order.
+func auto_link_pairs(max_length: float, surface: Callable, blocked: Callable, step: float, coarse_step: float, near: Callable, mirror := PackedInt32Array(), sampling := {}) -> void:
 	var cells := {}
 	for k in points.size():
 		var key := Vector2i(floori(points[k].x / max_length), floori(points[k].z / max_length))
@@ -439,6 +446,9 @@ func auto_link_pairs(max_length: float, surface: Callable, blocked: Callable, st
 		cells[key].append(k)
 	var twins := not mirror.is_empty()
 	_check_existing = not links.is_empty()
+	if not sampling.is_empty() and not Prof.on:
+		_link_pairs_threaded(cells, max_length, step, coarse_step, near, mirror, sampling)
+		return
 	for a in points.size():
 		var pa := points[a]
 		var home := Vector2i(floori(pa.x / max_length), floori(pa.z / max_length))
@@ -481,6 +491,171 @@ func auto_link_pairs(max_length: float, surface: Callable, blocked: Callable, st
 			_add_pair(a, b, both)
 			if ma >= 0 and mb >= 0 and not (ma == a and mb == b) and not (ma == b and mb == a):
 				_add_pair(ma, mb, both)
+
+
+## auto_link_pairs() with the sampling spread over worker threads, for the
+## same links in the same order. The pairs are listed in the plain loop's
+## order, then sampled in batches straight from the ground data in sampling
+## (see GameMap.route_sampling()), copied for each batch, since script calls
+## and shared arrays slow each other down across threads.
+func _link_pairs_threaded(cells: Dictionary, max_length: float, step: float, coarse_step: float, near: Callable, mirror: PackedInt32Array, sampling: Dictionary) -> void:
+	var twins := not mirror.is_empty()
+	# Each pair as (index, a, b, 1 if sampled finely with side lines).
+	var pairs := PackedInt32Array()
+	var count := 0
+	var firsts := PackedInt32Array()
+	var seconds := PackedInt32Array()
+	for a in points.size():
+		var pa := points[a]
+		var home := Vector2i(floori(pa.x / max_length), floori(pa.z / max_length))
+		var close := PackedInt32Array()
+		for dj in range(-1, 2):
+			for di in range(-1, 2):
+				close.append_array(cells.get(home + Vector2i(di, dj), PackedInt32Array()))
+		close.sort()
+		for b in close:
+			if b <= a:
+				continue
+			var pb := points[b]
+			if Vector2(pb.x - pa.x, pb.z - pa.z).length() > max_length:
+				continue
+			var ma := mirror[a] if twins else -1
+			var mb := mirror[b] if twins else -1
+			if ma >= 0 and mb >= 0 and mini(ma, mb) * points.size() + maxi(ma, mb) < a * points.size() + b:
+				continue
+			pairs.append_array([count, a, b, 1 if near.call(pa, pb) else 0])
+			firsts.append(a)
+			seconds.append(b)
+			count += 1
+	var results: Array = []
+	results.resize(count)
+	const BATCH := 96
+	var batches := ceili(count / float(BATCH))
+	var all_points := points
+	var sample := func(batch: int) -> void:
+		var local_points := all_points.duplicate()
+		var local_pairs := pairs.slice(batch * BATCH * 4, mini((batch + 1) * BATCH, count) * 4)
+		var local: Dictionary = sampling.duplicate(true)
+		var done := []
+		for n in range(0, local_pairs.size(), 4):
+			var fine := local_pairs[n + 3] != 0
+			done.append(_profile_sampled(local_points[local_pairs[n + 1]], local_points[local_pairs[n + 2]], local, step if fine else coarse_step, fine))
+		for n in range(0, local_pairs.size(), 4):
+			results[local_pairs[n]] = done[n / 4]
+	if batches > 0:
+		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(sample, batches))
+	for k in count:
+		var a := firsts[k]
+		var b := seconds[k]
+		_add_pair(a, b, results[k])
+		var ma := mirror[a] if twins else -1
+		var mb := mirror[b] if twins else -1
+		if ma >= 0 and mb >= 0 and not (ma == a and mb == b) and not (ma == b and mb == a):
+			_add_pair(ma, mb, results[k])
+
+
+## _profile_both() with the ground worked out inline from sampling instead of
+## through surface and blocked: the terrain's heights, the base decks and
+## ramps over them, and the obstacles sorted by cell. It must give what
+## GameMap.surface_at() and GameMap.blocked_at() do; map_spec_test checks it.
+static func _profile_sampled(a: Vector3, b: Vector3, sampling: Dictionary, step: float, with_sides: bool) -> Array:
+	var heights: PackedFloat32Array = sampling.heights
+	var cells: int = sampling.cells
+	var cell: float = sampling.cell
+	var origin: Vector2 = sampling.origin
+	var obstacles: Dictionary = sampling.obstacles
+	var obstacle_cell: float = sampling.obstacle_cell
+	# deck: base distance, deck height, room floor, 1 if the bases have
+	# generator rooms, then each team's three ramp slopes.
+	var deck: PackedFloat64Array = sampling.deck
+	var ramps: PackedVector2Array = sampling.ramps
+	var base_half: float = sampling.base_half
+	var ramp_run: float = sampling.ramp_run
+	var opening: Vector2 = sampling.opening
+	var opening_half: float = sampling.opening_half
+	var flat := Vector2(b.x - a.x, b.z - a.z)
+	var count := maxi(int(ceil(flat.length() / step)), 1)
+	var gap := flat.length() / count
+	var side := Vector2(-flat.y, flat.x).normalized() * SIDE_CHECK
+	var lines := 3 if with_sides else 1
+	var middle := 1 if with_sides else 0
+	var stride := cells + 1
+	var stuck := PackedByteArray()
+	stuck.resize(count + 1)
+	var rows: Array[PackedFloat32Array] = []
+	for line in lines:
+		var row := PackedFloat32Array()
+		row.resize(count + 1)
+		rows.append(row)
+	for k in count + 3:
+		# Samples 0 to count along the line, then the two ends again for
+		# whether they're blocked.
+		var x: float
+		var z: float
+		if k <= count:
+			var t := float(k) / count
+			x = lerpf(a.x, b.x, t)
+			z = lerpf(a.z, b.z, t)
+		else:
+			x = b.x if k == count + 1 else a.x
+			z = b.z if k == count + 1 else a.z
+		if k > count or (k > 0 and k < count):
+			var hit := false
+			for o: Vector3 in obstacles.get(Vector2i(floori(x / obstacle_cell), floori(z / obstacle_cell)), []):
+				var dx := x - o.x
+				var dz := z - o.y
+				if dx * dx + dz * dz < o.z * o.z:
+					hit = true
+					break
+			if k > count:
+				if hit:
+					stuck[count if k == count + 1 else 0] = 1
+				continue
+			stuck[k] = 1 if hit else 0
+		for line in lines:
+			var off := side * (line - middle)
+			var sx := x + off.x
+			var sz := z + off.y
+			# Terrain.height_at(), the same sums in the same order.
+			var gx := clampf((sx - origin.x) / cell, 0.0, cells - 0.0001)
+			var gz := clampf((sz - origin.y) / cell, 0.0, cells - 0.0001)
+			var i := int(gx)
+			var j := int(gz)
+			var fx := gx - i
+			var fz := gz - j
+			var ha := heights[j * stride + i]
+			var hb := heights[j * stride + i + 1]
+			var hc := heights[(j + 1) * stride + i]
+			var hd := heights[(j + 1) * stride + i + 1]
+			var h := ha + (hb - ha) * fx + (hc - ha) * fz if fx + fz <= 1.0 else hd + (hc - hd) * (1.0 - fx) + (hb - hd) * (1.0 - fz)
+			# GameMap.surface_at(): the deck, its openings and its ramps.
+			if absf(sz) <= base_half and absf(absf(sx) - deck[0]) <= base_half + ramp_run:
+				for team in 2:
+					var ahead := 1.0 if team == 0 else -1.0
+					var dx := sx - (-deck[0] if team == 0 else deck[0])
+					if absf(dx) <= base_half and absf(sz) <= base_half:
+						var open := false
+						if deck[3] != 0.0 and absf(absf(sz) - opening.y) <= opening_half:
+							for t2 in 2:
+								var along2 := (sx - (-deck[0] if t2 == 0 else deck[0])) * (1.0 if t2 == 0 else -1.0)
+								if absf(along2 - opening.x) <= opening_half:
+									open = true
+						h = deck[2] if open else deck[1]
+						break
+					var along := dx * ahead - base_half
+					if along > 0.0 and along < ramp_run:
+						var found := false
+						for index in ramps.size():
+							if absf(sz - ramps[index].x) <= ramps[index].y * 0.5:
+								h = maxf(h, deck[1] - along * deck[4 + team * ramps.size() + index])
+								found = true
+								break
+						if found:
+							break
+			rows[line][k] = h
+	rows[middle][0] = a.y
+	rows[middle][count] = b.y
+	return [_walk(rows, stuck, middle, count, gap, a.y, b.y, flat.length(), true), _walk(rows, stuck, middle, count, gap, b.y, a.y, flat.length(), false)]
 
 
 func _add_pair(a: int, b: int, both: Array) -> void:
