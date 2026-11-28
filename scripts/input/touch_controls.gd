@@ -4,9 +4,9 @@ extends Control
 ## On-screen controls: a stick that appears where your left thumb lands, drag
 ## anywhere else on the right half to look, and round buttons for fire, jet,
 ## jump (hold it to ski) and the weapon in hand (a tap switches to the next),
-## small PACK, GREN and MINE buttons, and a small second FIRE just above the
-## stick. JUMP, JET and the right FIRE sit close together on the right, with
-## the small ones in the gaps round them.
+## small PACK, GREN and MINE buttons, PASS while you carry the flag, and a
+## small second FIRE just above the stick. JUMP, JET and the right FIRE sit
+## close together on the right, with the small ones in the gaps round them.
 ## A touch that starts on JUMP or JET holds that button until it lifts, and
 ## also holds whichever of the three it's sliding over, so one thumb can jet
 ## and fire or ski and jet. A touch that starts on a FIRE button also looks
@@ -42,6 +42,7 @@ const BUTTONS := [
 	["GREN", PlayerCommand.GRENADE, Vector2(84.0, 222.0), 15.0, false, 10, InkUi.CREAM, InkUi.INK],
 	["MINE", PlayerCommand.MINE, Vector2(48.0, 222.0), 15.0, false, 10, InkUi.CREAM, InkUi.INK],
 	["BOARD", PlayerCommand.BOARD, Vector2(145.0, 197.0), 24.0, false, 12, InkUi.CREAM, InkUi.INK],
+	["PASS", PlayerCommand.PASS, Vector2(145.0, 197.0), 24.0, false, 12, InkUi.ORANGE, InkUi.INK],
 ]
 ## How opaque the round buttons are when not held.
 const BUTTON_ALPHA := 0.55
@@ -54,6 +55,9 @@ const PACK_BUTTON := 6
 const GRENADE_BUTTON := 7
 const MINE_BUTTON := 8
 const BOARD_BUTTON := 9
+## PASS shares BOARD's place: it only shows while you carry the flag on
+## foot, when BOARD never does.
+const PASS_BUTTON := 10
 ## BUTTONS indexes a touch can slide between, once it started on JET or JUMP.
 const SLIDE_GROUP := [0, 1, 2]
 ## How far past its edge a button still counts: where a touch starts, and for
@@ -79,7 +83,7 @@ const MM_PER_DESIGN := 0.22
 const STICK_TAP_SECONDS := 0.3
 const STICK_JET_PUSH := 1.15
 ## Buttons sent for one tick per tap.
-const PULSES := PlayerCommand.NEXT_WEAPON | PlayerCommand.GRENADE | PlayerCommand.MINE | PlayerCommand.BOARD
+const PULSES := PlayerCommand.NEXT_WEAPON | PlayerCommand.GRENADE | PlayerCommand.MINE | PlayerCommand.BOARD | PlayerCommand.PASS
 ## Buttons held while touched and also sent for a tick on the tap, so a
 ## quick tap between ticks still toggles a pack.
 const HELD_AND_TAPPED := PlayerCommand.USE
@@ -256,8 +260,10 @@ func button_shown(k: int) -> bool:
 	if movement_only:
 		return k == 1 or k == 2
 	if soldier == null or soldier.game == null:
-		return k != BOARD_BUTTON
+		return k != BOARD_BUTTON and k != PASS_BUTTON
 	var hull: Vehicle = soldier.game.fleet.hulls.get(soldier.vehicle_id)
+	if k == PASS_BUTTON:
+		return hull == null and not soldier.dead and soldier.game.carried_flag(soldier.entity_id) != null
 	if hull == null:
 		return k != BOARD_BUTTON or soldier.game.fleet.nearby(soldier) != null
 	match k:

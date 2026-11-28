@@ -1,8 +1,12 @@
 class_name MatchResults
 extends RefCounted
 
-enum Stat { KILLS, ASSISTS, GRABS, CAPTURES, RETURNS, STOPS, REPAIRS, ESCORTS }
-const HEADINGS := ["Kills", "Assists", "Grabs", "Captures", "Returns", "Stops", "Repairs", "Escorts"]
+## Assists count kill assists and captures after your pass. Passes are
+## passes a teammate caught or was handed.
+enum Stat { KILLS, ASSISTS, GRABS, CAPTURES, RETURNS, STOPS, REPAIRS, ESCORTS, PASSES }
+const HEADINGS := ["Kills", "Assists", "Grabs", "Captures", "Returns", "Stops", "Repairs", "Escorts", "Passes"]
+## The order the results board shows them in a flag match.
+const CTF_COLUMNS: Array[int] = [Stat.KILLS, Stat.ASSISTS, Stat.GRABS, Stat.CAPTURES, Stat.PASSES, Stat.RETURNS, Stat.STOPS, Stat.REPAIRS, Stat.ESCORTS]
 const ASSIST_TICKS := 8 * 60
 const ESCORT_RANGE := 35.0
 const MAX_FORMER := 64

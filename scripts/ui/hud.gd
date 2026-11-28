@@ -159,6 +159,7 @@ func watch(value: Match) -> void:
 	game.flag_dropped.connect(_on_flag_dropped)
 	game.flag_returned.connect(_on_flag_returned)
 	game.flag_captured.connect(_on_flag_captured)
+	game.flag_passed.connect(_on_flag_passed)
 	game.match_over.connect(_on_match_over)
 	game.power_lost.connect(_on_power_lost)
 	game.power_back.connect(_on_power_back)
@@ -194,6 +195,15 @@ func _on_flag_dropped(team: int, soldier_id: int) -> void:
 		_say("Your flag was dropped")
 	else:
 		_say("The enemy flag was dropped")
+
+
+func _on_flag_passed(team: int, from_id: int, to_id: int) -> void:
+	if soldier == null or _mine(team):
+		return
+	if to_id == soldier.entity_id:
+		_say("You have the enemy flag")
+	elif from_id == soldier.entity_id:
+		_say("Flag passed" if to_id != 0 else "Flag thrown")
 
 
 func _on_flag_returned(team: int, soldier_id: int) -> void:

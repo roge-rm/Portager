@@ -124,6 +124,10 @@ mine={
 "deadzone": 0.5,
 "events": [Object(InputEventKey,"device":-1,"physical_keycode":67), Object(InputEventJoypadButton,"device":-1,"button_index":14,"pressed":true)]
 }
+pass={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":88), Object(InputEventJoypadButton,"device":-1,"button_index":12,"pressed":true)]
+}
 next_weapon={
 "deadzone": 0.5,
 "events": [Object(InputEventMouseButton,"device":-1,"button_index":5,"pressed":true), Object(InputEventKey,"device":-1,"physical_keycode":81), Object(InputEventJoypadButton,"device":-1,"button_index":10,"pressed":true), Object(InputEventJoypadButton,"device":-1,"button_index":3,"pressed":true)]

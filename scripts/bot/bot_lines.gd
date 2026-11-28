@@ -4,7 +4,7 @@ extends RefCounted
 ## What bots say to their team: answers to orders and reports. Each line has
 ## an id for its voice later and text, with %s for a subject such as a lane.
 
-enum Line { ESCORT_YES, DEFENCE_YES, ATTACK_YES, COVER_YES, TAKE_YES, REPAIR_YES, ROLE_YES, AUTO_YES, CANT_CARRYING, FLAG_TAKEN, CARRIER_LANE, FLAG_RETURNED, WE_HAVE_FLAG, BEHIND_YOU, GENERATOR_DOWN, GENERATOR_BACK, RAID }
+enum Line { ESCORT_YES, DEFENCE_YES, ATTACK_YES, COVER_YES, TAKE_YES, REPAIR_YES, ROLE_YES, AUTO_YES, CANT_CARRYING, FLAG_TAKEN, CARRIER_LANE, FLAG_RETURNED, WE_HAVE_FLAG, BEHIND_YOU, GENERATOR_DOWN, GENERATOR_BACK, RAID, OPEN, PASS_YES }
 const TEXT: Array[String] = [
 	"I'll escort you",
 	"On defence",
@@ -23,6 +23,8 @@ const TEXT: Array[String] = [
 	"Our generator's down",
 	"Our generator's back up",
 	"Attacking their %s",
+	"I'm open",
+	"Coming your way",
 ]
 
 

@@ -133,8 +133,8 @@ func _run() -> void:
 	game._capture(theirs, viewer)
 	var viewer_row: Array = game.results.counts[viewer.entity_id]
 	var mate_row: Array = game.results.counts[mate.entity_id]
-	checks.check(viewer_row == [1, 0, 1, 1, 1, 1, 1, 0], "results count kills, flags, carrier stops and restoring equipment")
-	checks.check(mate_row == [0, 1, 0, 0, 0, 0, 0, 1], "results count recent damage and an escort at capture")
+	checks.check(viewer_row == [1, 0, 1, 1, 1, 1, 1, 0, 0], "results count kills, flags, carrier stops and restoring equipment")
+	checks.check(mate_row == [0, 1, 0, 0, 0, 0, 0, 1, 0], "results count recent damage and an escort at capture")
 	var state := game.get_state(false)
 	game.set_state(state)
 	checks.check(game.results.counts[viewer.entity_id] == viewer_row, "the authoritative totals survive a snapshot")

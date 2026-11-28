@@ -58,6 +58,8 @@ func _run() -> void:
 	await _orders_replay()
 	await _reports()
 	await _commander_locks()
+	await _pass_to_me()
+	await _relay()
 	await _skill_duel()
 	checks.finish(self)
 
@@ -325,6 +327,73 @@ func _commander_locks() -> void:
 	boss._on_ordered(me.entity_id, Orders.Kind.ESCORT_ME, 0)
 	boss._on_ordered(me.entity_id, Orders.Kind.COVER_ME, 0)
 	checks.check(boss.chat.size() == said_before and boss.order_locks.size() == locks_before, "escort me and cover me from a dead person send no one and get no answer")
+	await _done(setup)
+
+
+## A person's "Pass to me" call gets the bot carrier to throw them the flag,
+## which they catch, and the carrier says so.
+func _pass_to_me() -> void:
+	var setup := _match(1, 0)
+	var game: Match = setup.game
+	game.arena = map
+	var director: BotDirector = setup.director
+	var boss: TeamCommander = director.commander(0)
+	var carrier: BotBrain = director.brains[0]
+	var orderer := _add_orderer(setup, 0, Vector3(10.0, map.surface_at(10.0, 0.0) + 0.5, 0.0))
+	var me: Soldier = game.soldier(game.sources.find_key(orderer))
+	carrier.soldier.global_position = Vector3(-12.0, map.surface_at(-12.0, 0.0) + 0.5, 0.0)
+	await ticks(10)
+	var flag: Flag = game.flags[1]
+	game._take_flag(flag, carrier.soldier)
+	await ticks(2)
+	orderer.orders = { game.tick + 2: [Orders.Kind.PASS_TO_ME, 0] }
+	var thrown := false
+	for i in 200:
+		await ticks(1)
+		if flag.passer_id == carrier.soldier.entity_id:
+			thrown = true
+		if flag.mode == Flag.Mode.CARRIED and flag.carrier_id == me.entity_id:
+			break
+	checks.check(thrown and _said(boss, L.PASS_YES) == 1, "a bot carrier told \"Pass to me\" passes the flag and says so")
+	checks.check(flag.mode == Flag.Mode.CARRIED and flag.carrier_id == me.entity_id, "and the person catches it (%s m off)" % snappedf(flag.global_position.distance_to(me.global_position), 0.1))
+	await _done(setup)
+
+
+## A hurt bot carrier picks an open teammate ahead to pass to, and the
+## commander sets up a relay with a bot waiting along the carrier's route.
+func _relay() -> void:
+	var setup := _match(2, 0)
+	var game: Match = setup.game
+	var director: BotDirector = setup.director
+	var boss: TeamCommander = director.commander(0)
+	var carrier: BotBrain = director.brains[0]
+	var mate: BotBrain = director.brains[1]
+	await ticks(10)
+	var home: Vector3 = game.stands[0]
+	var away: Vector3 = game.stands[1]
+	var start := home.lerp(away, 0.5)
+	var ahead := start + (home - start).normalized() * 22.0
+	carrier.soldier.global_position = Vector3(start.x, map.surface_at(start.x, start.z) + 0.5, start.z)
+	mate.soldier.global_position = Vector3(ahead.x, map.surface_at(ahead.x, ahead.z) + 0.5, ahead.z)
+	carrier.soldier.take_snapshot()
+	mate.soldier.take_snapshot()
+	var flag: Flag = game.flags[1]
+	game._take_flag(flag, carrier.soldier)
+	checks.check(carrier.open_mate() == mate.soldier.entity_id, "a bot carrier sees an open teammate ahead to pass to")
+	carrier.combat.hurt_tick = game.tick
+	checks.check(carrier._wants_to_pass(), "and wants to pass when hurt")
+	carrier.combat.hurt_tick = -1000000
+	var planned := false
+	var passed := false
+	for i in 900:
+		await ticks(1)
+		planned = planned or boss.relay_catcher == mate.soldier.entity_id
+		passed = passed or flag.passer_id == carrier.soldier.entity_id or (flag.mode == Flag.Mode.CARRIED and flag.carrier_id == mate.soldier.entity_id)
+		if passed:
+			break
+		if flag.mode != Flag.Mode.CARRIED and flag.passer_id == 0:
+			break
+	checks.check(planned or passed, "the commander plans a relay or the carrier passes on its own")
 	await _done(setup)
 
 

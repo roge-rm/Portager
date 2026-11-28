@@ -128,6 +128,7 @@ func watch(match_node: Match, who: Soldier, world: GameMap = null) -> void:
 	game.flag_dropped.connect(_on_flag.bind("dropped"))
 	game.flag_returned.connect(_on_flag.bind("returned"))
 	game.flag_captured.connect(_on_flag.bind("captured"))
+	game.flag_passed.connect(_on_flag_passed)
 	game.power_lost.connect(_on_power.bind("power_down"))
 	game.power_back.connect(_on_power.bind("power_up"))
 	game.turret_fired.connect(_on_turret_fired)
@@ -300,6 +301,19 @@ func _on_vehicle_crashed(driver_id: int, at: Vector3, loss: float) -> void:
 		play_flat("vehicle_crash", volume)
 	else:
 		play_at("vehicle_crash", at, volume, 2)
+
+
+## A throw sounds like a grenade throw, and a catch like a grab for the
+## catcher's team.
+func _on_flag_passed(team: int, from_id: int, to_id: int) -> void:
+	if soldier == null or team == soldier.team:
+		return
+	if to_id == 0:
+		var thrower := game.soldier(from_id)
+		if thrower != null:
+			play_at("throw", thrower.global_position, -6.0, 1)
+	else:
+		play_flat("flag_grab", -6.0)
 
 
 func _on_flag(team: int, _soldier_id: int, what: String) -> void:

@@ -26,6 +26,9 @@ func can_send(game: Match, sender: Soldier, kind: int) -> bool:
 			return true
 		Orders.Kind.REPAIR_GENERATOR:
 			return game.generator(sender.team) != null
+		Orders.Kind.PASS_TO_ME, Orders.Kind.OPEN:
+			var theirs: Flag = game.flags.get(1 - sender.team)
+			return theirs != null and theirs.mode == Flag.Mode.CARRIED and theirs.carrier_id != sender.entity_id
 	return false
 
 
@@ -61,6 +64,8 @@ func apply(game: Match, sender: Soldier, command: PlayerCommand) -> void:
 	by_team[sender.team] = calls
 	_next_id += 1
 	_last_sent[sender.entity_id] = game.tick
+	if kind == Orders.Kind.PASS_TO_ME:
+		game.ordered.emit(sender.entity_id, kind, 0)
 
 
 func _target(game: Match, sender: Soldier, command: PlayerCommand) -> Vector3:
@@ -69,6 +74,8 @@ func _target(game: Match, sender: Soldier, command: PlayerCommand) -> Vector3:
 			return game.stands[1 - sender.team]
 		Orders.Kind.REPAIR_GENERATOR:
 			return game.generator(sender.team).centre()
+		Orders.Kind.PASS_TO_ME, Orders.Kind.OPEN:
+			return sender.at()
 		Orders.Kind.COVER_EXIT:
 			var origin := sender.eye_transform().origin
 			var aim := Basis.from_euler(Vector3(command.pitch, command.yaw, 0.0))

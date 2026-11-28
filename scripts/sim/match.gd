@@ -62,6 +62,9 @@ signal shield_hit(victim_id: int, amount: float, from: Vector3)
 signal flag_taken(team: int, soldier_id: int)
 signal flag_dropped(team: int, soldier_id: int)
 signal flag_returned(team: int, soldier_id: int)
+## A carrier passed team's flag: thrown with to_id 0, or caught or handed
+## over to to_id.
+signal flag_passed(team: int, from_id: int, to_id: int)
 ## team is the team that scored, soldier_id the carrier.
 signal flag_captured(team: int, soldier_id: int)
 ## winner is a team, or -1 for a draw.
@@ -857,19 +860,34 @@ func _step_flags(delta: float) -> void:
 					flag.hold_on(carrier)
 			Flag.Mode.DROPPED:
 				flag.return_in -= delta
+				if flag.passer_id != 0:
+					flag.flight_age += delta
+					if flag.flight_age >= Flag.CATCH_WINDOW:
+						# Nobody caught it, so it's a dropped flag from here.
+						var by := flag.passer_id
+						flag.passer_id = 0
+						flag_dropped.emit(flag.team, by)
 				if flag.return_in <= 0.0 or flag.global_position.y < -200.0:
 					_return_flag(flag, 0)
 		if flag.mode == Flag.Mode.CARRIED:
 			continue
 		# Touching it: enemies take it, its own team sends it home if it's lying
-		# about.
+		# about. A pass in flight reaches further and its thrower waits a moment.
+		var flying := flag.in_flight()
 		var reach := settings.flag_home_touch_range if flag.mode == Flag.Mode.HOME else settings.flag_touch_range
+		if flying:
+			reach = maxf(reach, Flag.CATCH_RANGE)
 		for id: int in ids:
 			var who := soldier(id)
 			if who == null or not _touching(who, flag.global_position, reach):
 				continue
+			if flying and id == flag.passer_id and flag.flight_age < Flag.RECATCH_LOCK:
+				continue
 			if who.team != flag.team:
-				_take_flag(flag, who)
+				if flying and id != flag.passer_id:
+					_catch_flag(flag, who)
+				else:
+					_take_flag(flag, who)
 				break
 			elif flag.mode == Flag.Mode.DROPPED:
 				_return_flag(flag, who.entity_id)
@@ -900,9 +918,71 @@ func _take_flag(flag: Flag, who: Soldier) -> void:
 	flag.mode = Flag.Mode.CARRIED
 	flag.carrier_id = who.entity_id
 	flag.return_in = 0.0
+	flag.passer_id = 0
+	flag.flight_age = 0.0
 	flag.hold_on(who)
 	results.add(self, who.entity_id, MatchResults.Stat.GRABS)
 	flag_taken.emit(flag.team, who.entity_id)
+
+
+## Pass pressed by a carrier. Next to a teammate (within Flag.SWAP_RANGE and
+## in front) it goes straight to the nearest one, otherwise it's thrown where
+## the carrier looks.
+func pass_flag(who: Soldier) -> void:
+	var flag := carried_flag(who.entity_id)
+	if over or flag == null or who.dead or who.vehicle_id != 0:
+		return
+	var mate := _swap_mate(who)
+	if mate != null:
+		flag.carrier_id = mate.entity_id
+		flag.hold_on(mate)
+		_credit_pass(flag, who.entity_id, mate.entity_id)
+		return
+	var basis := Basis(Vector3.UP, who.yaw)
+	var where := Transform3D(basis, who.global_position + Vector3.UP * Flag.RELEASE_HEIGHT)
+	var velocity := Flag.pass_velocity(who.yaw, who.pitch, who.velocity)
+	# End over end, the same every time.
+	flag.throw(where, velocity, basis * Vector3(-4.0, 0.0, 0.0), settings.flag_return_time, who.entity_id)
+	flag_passed.emit(flag.team, who.entity_id, 0)
+
+
+func _swap_mate(who: Soldier) -> Soldier:
+	var ahead := Basis(Vector3.UP, who.yaw) * Vector3.FORWARD
+	var best: Soldier = null
+	var best_distance := Flag.SWAP_RANGE
+	var ids := entities.keys()
+	ids.sort()
+	for id: int in ids:
+		var mate := soldier(id)
+		if mate == null or mate == who or mate.team != who.team or mate.dead or mate.vehicle_id != 0:
+			continue
+		var to := mate.global_position - who.global_position
+		var distance := to.length()
+		if distance <= best_distance and Vector3(to.x, 0.0, to.z).dot(ahead) > 0.0:
+			best = mate
+			best_distance = distance
+	return best
+
+
+## A teammate caught a pass in flight.
+func _catch_flag(flag: Flag, who: Soldier) -> void:
+	var by := flag.passer_id
+	flag.mode = Flag.Mode.CARRIED
+	flag.carrier_id = who.entity_id
+	flag.return_in = 0.0
+	flag.passer_id = 0
+	flag.flight_age = 0.0
+	flag.freeze = true
+	flag.hold_on(who)
+	_credit_pass(flag, by, who.entity_id)
+
+
+func _credit_pass(flag: Flag, by: int, to: int) -> void:
+	results.add(self, by, MatchResults.Stat.PASSES)
+	flag.assist_by = by
+	flag.assist_to = to
+	flag.assist_until = tick + Flag.ASSIST_TICKS
+	flag_passed.emit(flag.team, by, to)
 
 
 ## The carrier lets go where it is, with its velocity.
@@ -920,9 +1000,12 @@ func _return_flag(flag: Flag, by: int) -> void:
 
 
 func _capture(flag: Flag, carrier: Soldier) -> void:
+	var assist := flag.assist_by if flag.assist_to == carrier.entity_id and tick <= flag.assist_until else 0
 	flag.send_home()
 	scores[carrier.team] += 1
 	results.capture(self, carrier)
+	if assist != 0 and assist != carrier.entity_id:
+		results.add(self, assist, MatchResults.Stat.ASSISTS)
 	flag_captured.emit(carrier.team, carrier.entity_id)
 	if scores[carrier.team] >= settings.capture_limit:
 		_end(carrier.team)

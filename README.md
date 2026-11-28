@@ -136,6 +136,7 @@ Choose `Test map` in `Match setup` for a smaller arena.
 | Change weapon | 1 to 4, Q or wheel | Y or RB | Tap the weapon name |
 | Use pack or place equipment | E, or G to place | X | PACK or PLACE |
 | Grenade and mine | F and C | D-pad left and right | GREN and MINE |
+| Pass the flag | X | D-pad down | PASS |
 | Loadout | I or B | Back | LOADOUT |
 | Board or exit | R | B | BOARD or EXIT |
 | Orders and pause | V then a number, Esc to pause | D-pad up and Start | ORDERS and the pause button |

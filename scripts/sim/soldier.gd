@@ -90,6 +90,7 @@ var throw_pending := NO_THROW
 var pack_on := false
 ## The use button was held last tick, so a press toggles a pack once.
 var use_held := false
+var pass_held := false
 var deploy_held := false
 var deploy_ready := true
 var vehicle_id := 0
@@ -556,6 +557,7 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 		_use_weapon(command, delta)
 		_throw(command, delta)
 		_use_pack(command, delta)
+		_pass(command)
 
 
 ## Switching between the carried weapons and firing, after moving so a shot
@@ -612,6 +614,14 @@ func _throw(command: PlayerCommand, delta: float) -> void:
 		game.throw(self, Weapon.MINE)
 		mines -= 1
 		throw_cooldown = THROW_TIME
+
+
+## Passes the flag it carries, once per press of PASS.
+func _pass(command: PlayerCommand) -> void:
+	var pressed := command.has(PlayerCommand.PASS) and not pass_held
+	pass_held = command.has(PlayerCommand.PASS)
+	if pressed and game != null:
+		game.pass_flag(self)
 
 
 ## Works the pack: repair while use is held, a shield or jammer switched with
@@ -758,6 +768,7 @@ func get_state() -> Dictionary:
 		"throw_pending": throw_pending,
 		"pack_on": pack_on,
 		"use_held": use_held,
+		"pass_held": pass_held,
 		"deploy_held": deploy_held,
 		"deploy_ready": deploy_ready,
 		"vehicle": vehicle_id,
@@ -804,6 +815,7 @@ func set_state(state: Dictionary) -> void:
 	throw_pending = state.get("throw_pending", NO_THROW)
 	pack_on = state.get("pack_on", false)
 	use_held = state.get("use_held", false)
+	pass_held = state.get("pass_held", false)
 	deploy_held = state.get("deploy_held", false)
 	deploy_ready = state.get("deploy_ready", true)
 	board_held = state.get("board_held", false)

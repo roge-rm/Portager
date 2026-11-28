@@ -73,6 +73,21 @@ func _run() -> void:
 	checks.check(landings == [hard_speed] and scene.hud._hull_damage == 17.5, "the host relays hard landings and the actual hull loss to the client")
 	checks.check(native.initial.hold_points.size() == 3 and native.initial.flags.is_empty(),
 		"the welcome includes the right objectives")
+	# The Pass action goes from the client's input to the host's soldier.
+	var pass_seen := false
+	var press := InputEventAction.new()
+	press.action = &"pass"
+	press.pressed = true
+	Input.parse_input_event(press)
+	var release := press.duplicate() as InputEventAction
+	release.pressed = false
+	Input.parse_input_event(release)
+	for index in 120:
+		await physics_frame
+		if lime.pass_held:
+			pass_seen = true
+			break
+	checks.check(pass_seen, "the Pass action reaches the host's sim (held off %s, dead %s)" % [scene.input.held_off, lime.dead])
 	lime.position = point.position + Vector3.UP * 0.2
 	blue.position = point.position + Vector3(2.0, 0.2, 0.0)
 	for index in 90:

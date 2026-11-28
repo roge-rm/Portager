@@ -206,6 +206,7 @@ func _run() -> void:
 	checks.check(flag0.mode == Flag.Mode.CARRIED and flag0.carrier_id == b.entity_id, "a carried flag restores with its carrier")
 	await _cargo_load()
 	await _respawn_waves()
+	await _passes()
 	checks.finish(self)
 
 
@@ -246,6 +247,126 @@ func _respawn_waves() -> void:
 	await ticks(MatchSettings.CTF_RESPAWN_WAVE_TICKS)
 	game.respawned.disconnect(watch)
 	checks.check(returned.size() == 2 and returned[0] == returned[1], "CTF deaths at different times respawn on the same wave")
+
+
+## Presses Pass for one tick with a look.
+func press_pass(input: TestWorld.Scripted, yaw: float, pitch: float) -> void:
+	input.command.yaw = yaw
+	input.command.pitch = pitch
+	input.command.buttons = PlayerCommand.PASS
+	await ticks(1)
+	input.command.buttons = 0
+
+
+func stat(who: Soldier, which: MatchResults.Stat) -> int:
+	return game.results.counts.get(who.entity_id, MatchResults.empty_row())[which]
+
+
+## Throwing, catching, swapping and assists, with a teammate c for a.
+func _passes() -> void:
+	var input_c := TestWorld.Scripted.new()
+	var c := game.add_soldier(0, Transform3D(Basis.IDENTITY, Vector3(60.0, 0.2, 60.0)), input_c)
+	var flag1 := game.flags[1]
+	var passes: Array[String] = []
+	game.flag_passed.connect(func(team: int, from: int, to: int) -> void: passes.append("%d %d %d" % [team, from, to]))
+	var origin := Vector3(0.0, 0.2, 0.0)
+
+	# A pass aimed level from standing lands 25 to 40 m away, uncaught.
+	reset()
+	place(c, Vector3(60.0, 0.2, 60.0))
+	place(a, origin)
+	input_a.command = PlayerCommand.new()
+	await ticks(5)
+	game._take_flag(flag1, a)
+	await press_pass(input_a, 0.0, 0.0)
+	checks.check(flag1.mode == Flag.Mode.DROPPED and flag1.in_flight() and flag1.passer_id == a.entity_id and passes == ["1 %d 0" % a.entity_id],
+		"Pass throws the carried flag")
+	await ticks(4)
+	checks.check(flag1.mode == Flag.Mode.DROPPED and flag1.carrier_id == 0, "the thrower can't catch it again at once")
+	await ticks(int(Flag.CATCH_WINDOW * 60.0) + 30)
+	var thrown := Vector2(flag1.global_position.x, flag1.global_position.z).distance_to(Vector2(origin.x, origin.z))
+	checks.check(thrown >= 25.0 and thrown <= 40.0 and flag1.global_position.y < 1.5, "a level pass lands %.1f m away (y %.2f)" % [thrown, flag1.global_position.y])
+	checks.check(not flag1.in_flight() and events.has("dropped 1 %d" % a.entity_id), "an uncaught pass becomes a dropped flag")
+	await ticks(int((flag1.return_in + 0.2) * 60.0))
+	checks.check(flag1.mode == Flag.Mode.HOME and events.has("returned 1 0"), "and goes home by itself like any dropped flag")
+
+	# Aimed at a teammate 30 m ahead, it's caught.
+	reset()
+	passes.clear()
+	place(a, origin)
+	place(c, origin + Vector3(8.0, 0.0, -28.0))
+	game._take_flag(flag1, a)
+	var aim := Flag.pass_aim(a.global_position, c.global_position, a.velocity)
+	await press_pass(input_a, aim.x, aim.y)
+	for i in 240:
+		if flag1.mode != Flag.Mode.DROPPED:
+			break
+		await ticks(1)
+	checks.check(flag1.mode == Flag.Mode.CARRIED and flag1.carrier_id == c.entity_id, "a teammate catches a pass aimed at them")
+	checks.check(stat(a, MatchResults.Stat.PASSES) == 1 and stat(c, MatchResults.Stat.GRABS) == 0 and passes.has("1 %d %d" % [a.entity_id, c.entity_id]),
+		"a caught pass counts as a pass for the thrower, not a grab")
+
+	# Thrown towards the flag's own team, their touch sends it home.
+	reset()
+	place(a, origin)
+	place(b, origin + Vector3(0.0, 0.0, -28.0))
+	place(c, Vector3(60.0, 0.2, 60.0))
+	game._take_flag(flag1, a)
+	aim = Flag.pass_aim(a.global_position, b.global_position, a.velocity)
+	await press_pass(input_a, aim.x, aim.y)
+	for i in 240:
+		if flag1.mode != Flag.Mode.DROPPED:
+			break
+		await ticks(1)
+	checks.check(flag1.mode == Flag.Mode.HOME and events.has("returned 1 %d" % b.entity_id), "the flag's own team touching a pass returns it")
+
+	# Its own team catches a thrown flag of theirs back the same way: b
+	# passes our flag towards a.
+	reset()
+	var flag0 := game.flags[0]
+	place(b, origin)
+	place(a, origin + Vector3(0.0, 0.0, -28.0))
+	game._take_flag(flag0, b)
+	aim = Flag.pass_aim(b.global_position, a.global_position, b.velocity)
+	await press_pass(input_b, aim.x, aim.y)
+	for i in 240:
+		if flag0.mode != Flag.Mode.DROPPED:
+			break
+		await ticks(1)
+	checks.check(flag0.mode == Flag.Mode.HOME and events.has("returned 0 %d" % a.entity_id), "an enemy touching their own flag in flight knocks it home")
+
+	# After the catch window, the thrower's team takes it as a normal grab.
+	reset()
+	place(a, origin)
+	place(c, Vector3(60.0, 0.2, 60.0))
+	game._take_flag(flag1, a)
+	await press_pass(input_a, 0.0, 0.0)
+	await ticks(int(Flag.CATCH_WINDOW * 60.0) + 10)
+	var grabs := stat(c, MatchResults.Stat.GRABS)
+	place(c, flag1.global_position + Vector3(0.0, 0.2, 0.0))
+	await ticks(3)
+	checks.check(flag1.mode == Flag.Mode.CARRIED and flag1.carrier_id == c.entity_id and stat(c, MatchResults.Stat.GRABS) == grabs + 1,
+		"a landed pass is picked up as a grab")
+
+	# Swap at a touch: a teammate just in front gets it straight away, and a
+	# capture soon after credits the passer with an assist.
+	reset()
+	passes.clear()
+	place(a, STAND_0 + Vector3(0.0, 0.2, 8.0))
+	place(c, STAND_0 + Vector3(0.5, 0.2, 6.5))
+	game._take_flag(flag1, a)
+	var before := stat(a, MatchResults.Stat.PASSES)
+	var assists := stat(a, MatchResults.Stat.ASSISTS)
+	await press_pass(input_a, 0.0, 0.0)
+	checks.check(flag1.mode == Flag.Mode.CARRIED and flag1.carrier_id == c.entity_id and stat(a, MatchResults.Stat.PASSES) == before + 1
+		and passes == ["1 %d %d" % [a.entity_id, c.entity_id]], "Pass next to a teammate in front hands it straight over")
+	place(c, STAND_0 + Vector3(0.0, 0.2, 0.5))
+	await ticks(3)
+	checks.check(game.scores[0] == 1 and stat(a, MatchResults.Stat.ASSISTS) == assists + 1, "a capture after a pass credits the passer with an assist")
+	var saved := game.get_state()
+	checks.check(saved.flags[1].has("passer") and saved.entities[a.entity_id].has("pass_held"), "pass state is in the snapshot")
+	place(c, Vector3(60.0, 0.2, 60.0))
+	reset()
 
 
 func _same(x: Dictionary, y: Dictionary) -> bool:

@@ -130,6 +130,23 @@ const ROLE_PACKS := {
 	Role.MIDFIELD: Pack.STATION,
 }
 ## Goals a bot may leave for a station or to repair a teammate.
+## Passing the flag, in metres: the widest and shortest throw a carrier makes,
+## how much higher a catcher may be, how much nearer home a catcher has to be
+## to count as ahead, or how much lower as downhill, and how clear of known
+## enemies it has to be to count as open.
+const PASS_REACH := 35.0
+const PASS_MIN := 8.0
+const PASS_CLIMB := 8.0
+const PASS_GAIN := 10.0
+const PASS_DROP := 6.0
+const OPEN_RANGE := 15.0
+## A rise this high within CLIMB_LOOK of the route ahead is a climb worth
+## passing over, in metres.
+const CLIMB_RISE := 10.0
+const CLIMB_LOOK := 50.0
+## Ticks between passes it decides on itself, and that a Pass to me order lasts.
+const PASS_GAP := 8 * 60
+const PASS_ORDER_TICKS := 6 * 60
 const CALM_GOALS: Array[Goal] = [Goal.DEFEND, Goal.MIDFIELD, Goal.RALLY, Goal.RETREAT]
 
 var director: BotDirector
@@ -248,11 +265,22 @@ var deploy_retry := 0
 var _disc_check := false
 var _disc_from := Vector3.ZERO
 var _disc_to := Vector3.ZERO
+## Who to pass the flag to when carrying it, and the tick that ends, and the
+## first tick it may decide to pass by itself.
+var pass_to := 0
+var pass_until := -1
+var next_pass := 0
+## A carrier's id and a spot ahead of it to wait at for a relay pass.
+var relay_for := 0
+var relay_spot := Vector3.INF
 
 
 ## Back to the start of the goal loop, after spawning or respawning.
 func reset() -> void:
 	goal = Goal.NONE
+	pass_to = 0
+	relay_for = 0
+	relay_spot = Vector3.INF
 	goal_point = -1
 	path.clear()
 	path_index = 0
@@ -427,6 +455,7 @@ func work(delta: float) -> void:
 		combat.apply(self, command, delta)
 	gear.apply(self, command)
 	_aim_deploy(command)
+	_pass_flag(command)
 	director.vehicle_orders.request_board(self, command)
 	if _command.loadout.size() > 0:
 		command.loadout = _command.loadout
@@ -799,6 +828,14 @@ func _role_goal() -> Array:
 			# It can't score until our flag is back, so it waits out of the way.
 			return [Goal.HIDE, boss.hide_point()]
 		return [Goal.CAPTURE, game.stands[team] + Vector3.DOWN * 0.5]
+	# A pass from our team in the air: the bot nearest where it comes down
+	# goes to catch it. A relay catcher waits ahead of the carrier.
+	if theirs != null and theirs.in_flight() and theirs.passer_id != me and game.team_of(theirs.passer_id) == team:
+		var spot := Flag.fall_point(theirs.at(), theirs.vel(), pos.y + 1.0)
+		if _nearest_catcher(spot):
+			return [Goal.TAKE_FLAG, spot]
+	if relay_for != 0 and relay_spot.is_finite() and theirs != null and theirs.mode == Flag.Mode.CARRIED and theirs.carrier_id == relay_for:
+		return [Goal.ESCORT, relay_spot]
 	# Sent by the commander to a dropped flag: ours to send home, theirs to
 	# carry on with.
 	var pickup: int = boss.pickups.get(me, -1) if boss != null else -1
@@ -983,6 +1020,137 @@ func low_health() -> float:
 
 ## Where an escort goes round a runner: the first ahead of it, clearing the
 ## way, the next two behind to either side, where chasers come from.
+## True if no other living bot on its team is nearer a spot, the passer aside.
+func _nearest_catcher(spot: Vector3) -> bool:
+	var mine := soldier.at().distance_squared_to(spot)
+	for other: BotBrain in director.brains:
+		var who := other.soldier
+		if other == self or who.team != soldier.team or who.dead or who.vehicle_id != 0:
+			continue
+		var theirs: Flag = game.flags.get(1 - soldier.team)
+		if theirs != null and who.entity_id == theirs.passer_id:
+			continue
+		var d := who.at().distance_squared_to(spot)
+		if d < mine or (d == mine and who.entity_id < soldier.entity_id):
+			return false
+	return true
+
+
+## Carrying their flag: passes it on this tick to pass_to, or to an open
+## teammate when hurt or facing a climb, turning the look for the throw while
+## keeping the move the same way.
+func _pass_flag(command: PlayerCommand) -> void:
+	var theirs: Flag = game.flags.get(1 - soldier.team)
+	if theirs == null or theirs.mode != Flag.Mode.CARRIED or theirs.carrier_id != soldier.entity_id or soldier.vehicle_id != 0:
+		pass_to = 0
+		return
+	if pass_to != 0 and game.tick > pass_until:
+		pass_to = 0
+	var target := pass_to
+	if target == 0 and _thinks_now() and game.tick >= next_pass and _wants_to_pass():
+		target = open_mate()
+	if target == 0:
+		return
+	var mate := game.soldier(target)
+	if mate == null or mate.dead or mate.team != soldier.team or mate.vehicle_id != 0:
+		pass_to = 0
+		return
+	var from := soldier.at()
+	var to := mate.at() + mate.vel() * 0.5
+	var flat := Vector2(to.x - from.x, to.z - from.z).length()
+	if flat > PASS_REACH or to.y - from.y > PASS_CLIMB:
+		return
+	var aim := Flag.pass_aim(from, to, soldier.vel())
+	var keep := Basis(Vector3.UP, command.yaw - aim.x) * Vector3(command.move.x, 0.0, -command.move.y)
+	command.move = Vector2(keep.x, -keep.z)
+	command.yaw = aim.x
+	command.pitch = aim.y
+	command.buttons = (command.buttons | PlayerCommand.PASS) & ~PlayerCommand.FIRE
+	pass_to = 0
+	next_pass = game.tick + PASS_GAP
+
+
+## Hurt, under fire or with a climb ahead on its route.
+func _wants_to_pass() -> bool:
+	if combat.hurt_recently(game.tick) or soldier.health < low_health():
+		return true
+	var pos := soldier.at()
+	var gone := 0.0
+	var last := pos
+	for k in range(path_index, path.size()):
+		var point := director.graph.points[path[k]]
+		gone += Vector2(point.x - last.x, point.z - last.z).length()
+		if gone > CLIMB_LOOK:
+			break
+		if point.y - pos.y > CLIMB_RISE:
+			return true
+		last = point
+	return false
+
+
+## The best open teammate to pass to: within reach, ahead (nearer home) or
+## downhill, with no known enemy close, and one who called "I'm open" or
+## "Pass to me" first. 0 for none.
+func open_mate() -> int:
+	var team := soldier.team
+	if not game.stands.has(team):
+		return 0
+	var home: Vector3 = game.stands[team]
+	var pos := soldier.at()
+	var my_home := pos.distance_to(home)
+	var boss := director.commander(team)
+	var calls := game.team_calls.active(team)
+	var best := 0
+	var best_score := -INF
+	var ids := game.entities.keys()
+	ids.sort()
+	for id: int in ids:
+		var mate := game.soldier(id)
+		if mate == null or mate == soldier or mate.team != team or mate.dead or mate.vehicle_id != 0:
+			continue
+		var at := mate.at()
+		var flat := Vector2(at.x - pos.x, at.z - pos.z).length()
+		if flat < PASS_MIN or flat > PASS_REACH or at.y - pos.y > PASS_CLIMB:
+			continue
+		var gain := my_home - at.distance_to(home)
+		var drop := pos.y - at.y
+		if gain < PASS_GAIN and drop < PASS_DROP:
+			continue
+		if boss != null and _enemy_near(boss, at):
+			continue
+		var score := gain + drop - flat * 0.2
+		for call: Dictionary in calls.values():
+			if call.by == id and call.kind in [Orders.Kind.OPEN, Orders.Kind.PASS_TO_ME]:
+				score += 30.0
+		if score > best_score:
+			best_score = score
+			best = id
+	return best
+
+
+func _enemy_near(boss: TeamCommander, at: Vector3) -> bool:
+	for id: int in boss.known:
+		var seen: Vector3 = boss.known[id].position
+		if seen.distance_to(at) < OPEN_RANGE:
+			return true
+	return false
+
+
+## A spot on its route about `ahead` metres on, or INF with no route.
+func route_ahead(ahead: float) -> Vector3:
+	if path.is_empty() or path_index >= path.size():
+		return Vector3.INF
+	var last := soldier.at()
+	var gone := 0.0
+	for k in range(path_index, path.size()):
+		var point := director.graph.points[path[k]]
+		gone += Vector2(point.x - last.x, point.z - last.z).length()
+		if gone >= ahead:
+			return point
+		last = point
+	return last
+
+
 func _escort_spot(runner: Soldier) -> Vector3:
 	var at := runner.at()
 	var heading := Vector3(runner.vel().x, 0.0, runner.vel().z)
@@ -1631,6 +1799,11 @@ func get_state() -> Dictionary:
 		"stats": stats.duplicate(true),
 		"rng_seed": rng.seed,
 		"rng_state": rng.state,
+		"pass_to": pass_to,
+		"pass_until": pass_until,
+		"next_pass": next_pass,
+		"relay_for": relay_for,
+		"relay_spot": relay_spot,
 	}
 
 
@@ -1692,6 +1865,11 @@ func set_state(state: Dictionary) -> void:
 	if state.has("rng_seed"):
 		rng.seed = state.rng_seed
 		rng.state = state.rng_state
+	pass_to = state.get("pass_to", 0)
+	pass_until = state.get("pass_until", -1)
+	next_pass = state.get("next_pass", 0)
+	relay_for = state.get("relay_for", 0)
+	relay_spot = state.get("relay_spot", Vector3.INF)
 
 
 ## An array of n zeros, for counts per weapon.

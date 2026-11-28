@@ -36,7 +36,7 @@ func _ready() -> void:
 
 
 func open() -> void:
-	columns.assign(range(MatchResults.HEADINGS.size()) if game.hold_points.is_empty()
+	columns.assign(MatchResults.CTF_COLUMNS if game.hold_points.is_empty()
 		else [MatchResults.Stat.KILLS, MatchResults.Stat.ASSISTS, MatchResults.Stat.REPAIRS])
 	for child in rows.get_children():
 		rows.remove_child(child)

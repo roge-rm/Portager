@@ -1,7 +1,7 @@
 class_name MatchProtocol
 extends RefCounted
 
-const VERSION := 4
+const VERSION := 5
 const MAX_TEAM_SIZE := 16
 const GAME_PORT := 27300
 const DISCOVERY_PORT := 27301
@@ -45,7 +45,7 @@ static func command(data: Variant) -> PlayerCommand:
 	result.move = result.move.limit_length()
 	result.yaw = wrapf(result.yaw, -PI, PI)
 	result.pitch = clampf(result.pitch, -PI * 0.5 + 0.01, PI * 0.5 - 0.01)
-	result.buttons &= 2047
+	result.buttons &= 4095
 	result.board_id = maxi(0, result.board_id)
 	result.weapon = clampi(result.weapon, -1, 3)
 	if result.order not in [Orders.Kind.WAYPOINT, Orders.Kind.ACK_CALL]:

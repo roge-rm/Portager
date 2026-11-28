@@ -92,6 +92,18 @@ const PUSH_TRAVEL := 100 * 60
 const PUSH_WAIT := 12 * 60
 ## A repair bot gives up on an asset after REPAIR_TIME seconds. Picking one,
 ## metres added for a bot that has to respawn first or go by a station.
+## Relays: how far along the carrier's route the catcher waits, how near
+## home the carrier has to be before it isn't worth it, how far a catcher
+## may come from, how close to its spot counts as there, and in ticks how
+## long one lasts and the gap before the next.
+const RELAY_AHEAD := 28.0
+const RELAY_HOME_MIN := 100.0
+const RELAY_PICK_RANGE := 70.0
+const RELAY_READY := 6.0
+const RELAY_TICKS := 15 * 60
+const RELAY_GAP := 20 * 60
+## A carrier slower than this, in m/s, or with a climb ahead, gets a relay.
+const RELAY_SPEED := 20.0
 const REPAIR_TIME := 90.0
 const RESPAWN_COST := 60.0
 const STATION_COST := 30.0
@@ -172,6 +184,12 @@ var next_raid := int(RAID_FIRST * 60.0)
 ## Bots sent to repair our base by id, each { asset, since, from }: the asset,
 ## the tick it was given, and the role it came from, whose place it takes.
 var repairers := {}
+## A relay pass being set up: the catching bot, the carrying bot, the tick it
+## gives up and the first tick another may start.
+var relay_catcher := 0
+var relay_carrier := 0
+var relay_until := -1
+var next_relay := 0
 
 
 func _init(on_team: int, bots: BotDirector) -> void:
@@ -232,6 +250,8 @@ func think(force := false) -> void:
 			_check_raid()
 	_assign(force)
 	_assign_pickups()
+	if not game.flags.is_empty():
+		_plan_relay()
 	_help_people()
 	if not force and game.tick - _history_tick >= int(HISTORY_GAP * 60.0):
 		_history_tick = game.tick
@@ -1156,6 +1176,67 @@ func _assign_pickups() -> void:
 			pickups[ranked[k].soldier.entity_id] = flag_team
 
 
+## Sets up a relay along our bot carrier's route: a bot nearby goes to a spot
+## about RELAY_AHEAD on and calls "I'm open" once there, and the carrier
+## passes to it when it's in reach.
+func _plan_relay() -> void:
+	var theirs: Flag = game.flags.get(1 - team)
+	if relay_catcher != 0:
+		var catcher := director.brain_of(relay_catcher)
+		var runner := director.brain_of(relay_carrier)
+		if theirs == null or theirs.mode != Flag.Mode.CARRIED or theirs.carrier_id != relay_carrier or game.tick >= relay_until \
+				or catcher == null or catcher.soldier.dead or runner == null or runner.soldier.dead:
+			_end_relay()
+			return
+		var at := catcher.soldier.at()
+		var from := runner.soldier.at()
+		var flat := Vector2(at.x - from.x, at.z - from.z).length()
+		if runner.pass_to == 0 and at.distance_to(catcher.relay_spot) <= RELAY_READY and flat >= BotBrain.PASS_MIN and flat <= BotBrain.PASS_REACH:
+			runner.pass_to = relay_catcher
+			runner.pass_until = game.tick + BotBrain.PASS_ORDER_TICKS
+			say(relay_catcher, BotLines.Line.OPEN, "", true, str(relay_catcher))
+		return
+	if theirs == null or theirs.mode != Flag.Mode.CARRIED or game.tick < next_relay or not game.stands.has(team):
+		return
+	var carrier := director.brain_of(theirs.carrier_id)
+	if carrier == null or carrier.soldier.team != team or carrier.soldier.at().distance_to(game.stands[team]) < RELAY_HOME_MIN:
+		return
+	if carrier.soldier.horizontal_speed() > RELAY_SPEED and not carrier._wants_to_pass():
+		return
+	var spot := carrier.route_ahead(RELAY_AHEAD)
+	if not spot.is_finite():
+		return
+	var pick: BotBrain = null
+	var best := RELAY_PICK_RANGE
+	for brain in brains():
+		var who := brain.soldier
+		if brain == carrier or who.dead or who.vehicle_id != 0 or order_locks.has(who.entity_id) or brain.role in [BotBrain.Role.DEFENCE, BotBrain.Role.REPAIR]:
+			continue
+		var d := who.at().distance_to(spot)
+		if d < best:
+			best = d
+			pick = brain
+	if pick == null:
+		return
+	pick.relay_for = carrier.soldier.entity_id
+	pick.relay_spot = spot
+	relay_catcher = pick.soldier.entity_id
+	relay_carrier = carrier.soldier.entity_id
+	relay_until = game.tick + RELAY_TICKS
+	next_relay = game.tick + RELAY_GAP
+	_decide("relay from %s to %s" % [carrier.soldier.display_name, pick.soldier.display_name])
+
+
+func _end_relay() -> void:
+	var catcher := director.brain_of(relay_catcher)
+	if catcher != null:
+		catcher.relay_for = 0
+		catcher.relay_spot = Vector3.INF
+	relay_catcher = 0
+	relay_carrier = 0
+	relay_until = -1
+
+
 ## Picks a bot to cover each person, and warns a person of a known enemy
 ## coming up behind them.
 func _help_people() -> void:
@@ -1313,6 +1394,10 @@ func get_state() -> Dictionary:
 		"raid_until": raid_until,
 		"next_raid": next_raid,
 		"repairers": repairers.duplicate(true),
+		"relay_catcher": relay_catcher,
+		"relay_carrier": relay_carrier,
+		"relay_until": relay_until,
+		"next_relay": next_relay,
 	}
 
 
@@ -1353,6 +1438,10 @@ func set_state(state: Dictionary) -> void:
 	raid_until = state.get("raid_until", -1)
 	next_raid = state.get("next_raid", int(RAID_FIRST * 60.0))
 	repairers = state.get("repairers", {}).duplicate(true)
+	relay_catcher = state.get("relay_catcher", 0)
+	relay_carrier = state.get("relay_carrier", 0)
+	relay_until = state.get("relay_until", -1)
+	next_relay = state.get("next_relay", 0)
 
 
 func _on_flag_returned(flag_team: int, _soldier_id: int) -> void:
@@ -1433,7 +1522,8 @@ func _on_ordered(soldier_id: int, kind: int, arg: int) -> void:
 		return
 	var pos := person.at()
 	var until := game.tick + int(ORDER_TIME * 60.0)
-	_decide("%s orders %s" % [person.display_name, Orders.NAMES[kind] if kind > 0 and kind < Orders.NAMES.size() else "?"])
+	var order_name: String = Orders.NAMES[kind] if kind > 0 and kind < Orders.NAMES.size() else Orders.CALL_NAMES.get(kind, "?")
+	_decide("%s orders %s" % [person.display_name, order_name])
 	match kind:
 		Orders.Kind.DEFEND_FLAG:
 			_send(game.stands[team], ORDER_DEFENDERS, BotBrain.Role.DEFENCE, 0, until, kind, soldier_id, BotLines.Line.DEFENCE_YES, [BotBrain.Role.DEFENCE])
@@ -1454,6 +1544,14 @@ func _on_ordered(soldier_id: int, kind: int, arg: int) -> void:
 			urgent_until = until
 		Orders.Kind.SET_ROLE:
 			_set_role(person, Orders.arg_bot(arg), Orders.arg_role(arg))
+		Orders.Kind.PASS_TO_ME:
+			var theirs: Flag = game.flags.get(1 - team)
+			var carrier := director.brain_of(theirs.carrier_id) if theirs != null and theirs.mode == Flag.Mode.CARRIED else null
+			if carrier == null or person.dead or carrier.soldier.team != team:
+				return
+			carrier.pass_to = soldier_id
+			carrier.pass_until = game.tick + BotBrain.PASS_ORDER_TICKS
+			_answer(carrier.soldier.entity_id, BotLines.Line.PASS_YES)
 
 
 ## "Repair the base": the bot best placed to repair goes, or the nearest if

@@ -8,6 +8,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	await _pass_reaches_sim()
 	for map_name in GameMap.NAMES:
 		var holder := Node.new()
 		root.add_child(holder)
@@ -138,6 +139,49 @@ func _run() -> void:
 		holder.queue_free()
 		await process_frame
 	checks.finish(self)
+
+
+## The Pass action has a key and a gamepad button, a touch button that shows
+## only while carrying, and a key press throws the flag in a local match.
+func _pass_reaches_sim() -> void:
+	var events := InputMap.action_get_events(&"pass")
+	checks.check(events.any(func(e: InputEvent) -> bool: return e is InputEventKey)
+		and events.any(func(e: InputEvent) -> bool: return e is InputEventJoypadButton), "Pass has a key and a gamepad button")
+	var holder := Node3D.new()
+	root.add_child(holder)
+	TestWorld.flat_ground(holder)
+	var game := Match.new(5)
+	game.add_flag(0, Vector3(-100.0, 0.0, 0.0), Vector3(-100.0, 2.0, 0.0))
+	game.add_flag(1, Vector3(100.0, 0.0, 0.0), Vector3(100.0, 2.0, 0.0))
+	holder.add_child(game)
+	var input := LocalInput.new()
+	holder.add_child(input)
+	var who := game.add_soldier(0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.2, 0.0)), input.source)
+	var touch := TouchControls.new()
+	touch.soldier = who
+	checks.check(not touch.button_shown(TouchControls.PASS_BUTTON) and touch.button_shown(0), "the touch PASS button is hidden without the flag")
+	for i in 5:
+		await physics_frame
+	var flag := game.flags[1]
+	game._take_flag(flag, who)
+	checks.check(touch.button_shown(TouchControls.PASS_BUTTON) and PlayerCommand.PASS & TouchControls.PULSES != 0, "and shows while carrying it")
+	touch.free()
+	var press := InputEventAction.new()
+	press.action = &"pass"
+	press.pressed = true
+	Input.parse_input_event(press)
+	var release := press.duplicate() as InputEventAction
+	release.pressed = false
+	Input.parse_input_event(release)
+	for i in 30:
+		await physics_frame
+		if flag.passer_id == who.entity_id:
+			break
+	checks.check(flag.mode == Flag.Mode.DROPPED and flag.passer_id == who.entity_id, "pressing Pass throws the flag in a local match")
+	checks.check(MatchProtocol.command(PlayerCommand.from_dict({"buttons": PlayerCommand.PASS}).to_dict()).has(PlayerCommand.PASS),
+		"the protocol keeps the Pass button")
+	holder.queue_free()
+	await process_frame
 
 
 func _check_sites(game: Match, arena: GameMap) -> void:

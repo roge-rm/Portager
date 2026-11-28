@@ -12,6 +12,28 @@ const POLE := 4.0
 const CLOTH := Vector2(2.0, 1.2)
 ## Mass in kg added to whoever carries it, unless the match is Classic flag.
 const CARGO_MASS := MovementTuning.CARGO_MASS
+## A pass: launch speed in m/s, how far above the aim it leaves in radians,
+## and the share of the thrower's velocity it keeps. Tuned so a pass aimed
+## level or a little up lands 25 to 40 m away.
+const PASS_SPEED := 21.0
+const PASS_LIFT := 0.4
+const PASS_INHERIT := 0.5
+## Seconds a thrown flag can be caught by the thrower's team, and how close
+## to a body counts, in metres.
+const CATCH_WINDOW := 3.0
+const CATCH_RANGE := 2.5
+## Seconds after a throw before the thrower can catch it again.
+const RECATCH_LOCK := 1.0
+## A teammate this close in front of you, in metres, gets it handed straight over.
+const SWAP_RANGE := 3.0
+## Ticks after a pass in which a capture by its catcher credits the passer.
+const ASSIST_TICKS := 20 * 60
+## Gravity and damping a thrown flag flies with, for working out where a
+## pass lands: the project's gravity and its own damping plus the default.
+const FLIGHT_GRAVITY := 9.8
+const FLIGHT_DAMP := 0.25
+## Height of its middle above the thrower's feet as it leaves.
+const RELEASE_HEIGHT := POLE * 0.5 + 0.1
 
 var entity_id := 0
 var team := 0
@@ -21,10 +43,19 @@ var carrier_id := 0
 var return_in := 0.0
 ## Where its stand holds it.
 var home := Vector3.ZERO
+## Who threw it and seconds since, while it's a pass in flight, else 0.
+var passer_id := 0
+var flight_age := 0.0
+## The last pass: who threw it, who caught it, and the tick a capture by the
+## catcher stops crediting the passer. 0 and -1 with none.
+var assist_by := 0
+var assist_to := 0
+var assist_until := -1
 var observer: Soldier
 
 ## The position at the start of the tick, for bot threads. See Soldier.at().
 var _seen_pos := Vector3.ZERO
+var _seen_vel := Vector3.ZERO
 var _beam: MeshInstance3D
 var _beam_material: StandardMaterial3D
 
@@ -121,10 +152,10 @@ func _update_beam() -> void:
 	_beam.global_transform = Transform3D(Basis.from_scale(Vector3(radius, height, radius)), base + Vector3.UP * (height * 0.5 - 1.0))
 
 
-## Where the match holds it to the soldier carrying it: on their back.
-## Copies the position for bot threads. Main thread only.
+## Copies the position and velocity for bot threads. Main thread only.
 func take_snapshot() -> void:
 	_seen_pos = global_position
+	_seen_vel = Vector3.ZERO if freeze else linear_velocity
 
 
 ## The position, from the snapshot in the bot phase. Off it, main thread only.
@@ -135,6 +166,15 @@ func at() -> Vector3:
 	return global_position
 
 
+## The velocity, from the snapshot in the bot phase, like at().
+func vel() -> Vector3:
+	if Soldier.use_snapshot:
+		return _seen_vel
+	assert(OS.get_thread_caller_id() == OS.get_main_thread_id(), "a node read off the main thread")
+	return Vector3.ZERO if freeze else linear_velocity
+
+
+## Where the match holds it to the soldier carrying it: on their back.
 func hold_on(who: Soldier) -> void:
 	var basis := Basis(Vector3.UP, who.yaw)
 	global_transform = Transform3D(basis, who.global_position + Vector3.UP * (POLE * 0.5 - 0.3) + basis * Vector3(0.0, 0.0, 0.45))
@@ -144,6 +184,9 @@ func send_home() -> void:
 	mode = Mode.HOME
 	carrier_id = 0
 	return_in = 0.0
+	passer_id = 0
+	flight_age = 0.0
+	clear_assist()
 	_freeze_at(Transform3D(Basis.IDENTITY, home))
 
 
@@ -160,9 +203,79 @@ func drop(velocity: Vector3, spin: Vector3, time: float) -> void:
 	mode = Mode.DROPPED
 	carrier_id = 0
 	return_in = time
+	passer_id = 0
+	flight_age = 0.0
+	clear_assist()
 	freeze = false
 	linear_velocity = velocity
 	angular_velocity = spin
+
+
+## Lets go of it as a pass from `where`, catchable for CATCH_WINDOW.
+func throw(where: Transform3D, velocity: Vector3, spin: Vector3, time: float, by: int) -> void:
+	global_transform = where
+	drop(velocity, spin, time)
+	passer_id = by
+	flight_age = 0.0
+
+
+## True while it's a pass its thrower's team can still catch.
+func in_flight() -> bool:
+	return mode == Mode.DROPPED and passer_id != 0 and flight_age < CATCH_WINDOW
+
+
+func clear_assist() -> void:
+	assist_by = 0
+	assist_to = 0
+	assist_until = -1
+
+
+## The velocity a pass leaves with for a look and the thrower's velocity.
+static func pass_velocity(yaw: float, pitch: float, carrier_velocity: Vector3) -> Vector3:
+	var lift := clampf(pitch + PASS_LIFT, -1.2, 1.3)
+	return Basis.from_euler(Vector3(lift, yaw, 0.0)) * Vector3.FORWARD * PASS_SPEED + carrier_velocity * PASS_INHERIT
+
+
+## Where a flag leaving `from` at `velocity` comes down through height
+## floor_y, stepping its flight at 30 Hz for up to 4 s.
+static func fall_point(from: Vector3, velocity: Vector3, floor_y: float) -> Vector3:
+	var at := from
+	var v := velocity
+	var dt := 1.0 / 30.0
+	for _step in 120:
+		v.y -= FLIGHT_GRAVITY * dt
+		v *= maxf(1.0 - FLIGHT_DAMP * dt, 0.0)
+		var next := at + v * dt
+		if next.y <= floor_y and v.y < 0.0:
+			var share := (at.y - floor_y) / maxf(at.y - next.y, 0.001)
+			return at.lerp(next, clampf(share, 0.0, 1.0))
+		at = next
+	return at
+
+
+## The yaw and pitch that pass from a thrower's feet at `from` to land near
+## `to`, aimed at its middle height. A plain search over pitch, then yaw
+## nudged for the sideways speed it inherits.
+static func pass_aim(from: Vector3, to: Vector3, carrier_velocity: Vector3) -> Vector2:
+	var start := from + Vector3.UP * RELEASE_HEIGHT
+	var floor_y := to.y + 1.0
+	var flat := Vector2(to.x - from.x, to.z - from.z)
+	var yaw := atan2(-flat.x, -flat.y)
+	var best_pitch := 0.0
+	for _attempt in 2:
+		var best_miss := INF
+		for k in 33:
+			var pitch := -0.6 + k * 0.05
+			var landing := fall_point(start, pass_velocity(yaw, pitch, carrier_velocity), floor_y)
+			var miss := Vector2(landing.x - to.x, landing.z - to.z).length()
+			if miss < best_miss:
+				best_miss = miss
+				best_pitch = pitch
+		var landing := fall_point(start, pass_velocity(yaw, best_pitch, carrier_velocity), floor_y)
+		var went := Vector2(landing.x - from.x, landing.z - from.z)
+		if went.length() > 1.0 and flat.length() > 1.0:
+			yaw += wrapf(flat.angle() - went.angle(), -PI, PI) * -1.0
+	return Vector2(wrapf(yaw, -PI, PI), best_pitch)
 
 
 ## It collides with the world, base assets and the other team's force
@@ -180,6 +293,11 @@ func get_state() -> Dictionary:
 		"carrier": carrier_id,
 		"return_in": return_in,
 		"home": home,
+		"passer": passer_id,
+		"flight_age": flight_age,
+		"assist_by": assist_by,
+		"assist_to": assist_to,
+		"assist_until": assist_until,
 		"position": global_position,
 		"rotation": global_transform.basis.get_rotation_quaternion(),
 		"velocity": linear_velocity,
@@ -195,6 +313,11 @@ func set_state(state: Dictionary) -> void:
 	carrier_id = state.carrier
 	return_in = state.return_in
 	home = state.home
+	passer_id = state.get("passer", 0)
+	flight_age = state.get("flight_age", 0.0)
+	assist_by = state.get("assist_by", 0)
+	assist_to = state.get("assist_to", 0)
+	assist_until = state.get("assist_until", -1)
 	_set_mask()
 	var where := Transform3D(Basis(state.rotation as Quaternion), state.position)
 	if mode == Mode.DROPPED:

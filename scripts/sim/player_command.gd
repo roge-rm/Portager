@@ -19,6 +19,9 @@ const PREV_WEAPON := 128
 const GRENADE := 256
 const MINE := 512
 const BOARD := 1024
+## Pressed to pass the flag you carry: thrown where you aim, or handed to a
+## teammate right in front of you. One pass per press.
+const PASS := 2048
 
 ## x is right and y is forward, length at most 1.
 var move := Vector2.ZERO

@@ -39,11 +39,12 @@ var _mouse_look := Vector2.ZERO
 var _next_presses := 0
 var _prev_presses := 0
 var _slot_wanted := -1
-## A grenade throw or mine pressed since the last command, sent for one tick.
+## A grenade throw, mine or pass pressed since the last command, sent for one tick.
 ## Taken from events rather than held state, so the D-pad picking from the
 ## open order menu doesn't also throw.
 var _grenade_pending := false
 var _mine_pending := false
+var _pass_pending := false
 ## An order picked from the menu, sent in the next command.
 var _order := 0
 var _order_arg := 0
@@ -172,6 +173,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_grenade_pending = true
 	elif event.is_action_pressed("mine"):
 		_mine_pending = true
+	elif event.is_action_pressed("pass"):
+		_pass_pending = true
 	if event.is_action_pressed("pause"):
 		get_viewport().set_input_as_handled()
 		pause_requested.emit()
@@ -235,6 +238,7 @@ func make_command(delta: float) -> PlayerCommand:
 		_slot_wanted = -1
 		_grenade_pending = false
 		_mine_pending = false
+		_pass_pending = false
 		if touch != null:
 			touch.take_pulses()
 		return command
@@ -263,6 +267,9 @@ func make_command(delta: float) -> PlayerCommand:
 	if _mine_pending:
 		command.buttons |= PlayerCommand.MINE
 		_mine_pending = false
+	if _pass_pending:
+		command.buttons |= PlayerCommand.PASS
+		_pass_pending = false
 	command.move = Input.get_vector("move_left", "move_right", "move_back", "move_forward")
 	for pair: Array in [["fire", PlayerCommand.FIRE], ["jump", PlayerCommand.JUMP], ["jet", PlayerCommand.JET], ["use", PlayerCommand.USE], ["deploy", PlayerCommand.DEPLOY], ["board", PlayerCommand.BOARD], ["ski", PlayerCommand.SKI]]:
 		if Input.is_action_pressed(pair[0]):
