@@ -92,6 +92,7 @@ static func _hull(kind: int, far := false) -> ArrayMesh:
 		Vehicle.Kind.GUNSHIP: parts = _needlewing(far)
 		Vehicle.Kind.BOMBER: parts = _kite(far)
 		Vehicle.Kind.TRANSPORT: parts = _ferry(far)
+		Vehicle.Kind.SKIFF: parts = _skiff(far)
 		_: parts = _crawler(far)
 	return Cel.merged(parts)
 
@@ -192,6 +193,48 @@ static func _ferry(far: bool) -> Array:
 			for k in 3:
 				parts.append([Cel.box(Vector3(0.05, 0.15, 0.30)), Transform3D(Basis.IDENTITY, Vector3(side * 1.40, 0.58, -0.19 + k * 0.54)), ENGINE])
 			parts.append([Cel.box(Vector3(0.15, 0.16, 0.024)), Transform3D(Basis.IDENTITY, Vector3(side * 0.98, 0.12, 2.87)), PALE])
+	return parts
+
+
+## A flat punt on a dark skirt, the driver behind a low screen at the bow,
+## the rear seat on a ring and two fans in ducts at the stern.
+static func _skiff(far: bool) -> Array:
+	var parts := []
+	_skin(parts, [
+		Vector4(0.7, 0.13, -2.25, 0),
+		Vector4(1.36, 0.17, -1.45, 0),
+		Vector4(1.36, 0.17, 1.95, 0),
+		Vector4(1.2, 0.14, 2.3, 0),
+	], DARK.lightened(0.07), Vector3.DOWN * 0.36)
+	_skin(parts, [
+		Vector4(0.5, 0.12, -2.28, 0),
+		Vector4(1.12, 0.27, -1.5, 0),
+		Vector4(1.25, 0.29, 0.6, 0),
+		Vector4(1.16, 0.25, 2.2, 0),
+	], PLATE, Vector3.DOWN * 0.05)
+	_skin(parts, [
+		Vector4(0.36, 0.05, -2.05, 0),
+		Vector4(0.86, 0.09, -1.4, 0),
+		Vector4(0.9, 0.07, -1.0, 0),
+	], TEAM, Vector3.UP * 0.22)
+	_skin(parts, [
+		Vector4(0.3, 0.04, -1.28, 0),
+		Vector4(0.62, 0.15, -1.08, 0),
+		Vector4(0.56, 0.11, -0.86, 0),
+	], GLASS, Vector3.UP * 0.38)
+	_box(parts, Vector3(0.62, 0.3, 0.5), Vector3(0, 0.33, -0.62), DARK)
+	_box(parts, Vector3(0.5, 0.5, 0.5), Vector3(0, 0.42, 1.14), DARK)
+	parts.append([Cel.bevel_cylinder(0.52, 0.1, 0.02, 10), Transform3D(Basis.IDENTITY, Vector3(0, 0.7, 1.16)), ENGINE])
+	for side: float in [-1, 1]:
+		_box(parts, Vector3(0.16, 0.12, 3.3), Vector3(side * 1.12, 0.27, 0.25), TEAM)
+		var fan := Vector3(side * 0.72, 0.5, 2.04)
+		parts.append([Cel.bevel_cylinder(0.37, 0.3, 0.03, 10), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), fan), ENGINE])
+		_box(parts, Vector3(0.06, 0.5, 0.38), fan + Vector3(0, 0.0, 0.34), TEAM)
+		_box(parts, Vector3(0.18, 0.2, 0.3), Vector3(side * 0.72, 0.2, 1.97), PLATE)
+		if not far:
+			parts.append([Cel.bevel_cylinder(0.1, 0.32, 0.02, 8), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), fan), DARK])
+			parts.append([Cel.box(Vector3(0.22, 0.09, 0.025)), Transform3D(Basis.IDENTITY, Vector3(side * 0.98, 0.1, 2.36)), PALE])
+			parts.append([Cel.box(Vector3(0.05, 0.12, 0.45)), Transform3D(Basis.IDENTITY, Vector3(side * 1.37, -0.33, -0.5)), ENGINE])
 	return parts
 
 

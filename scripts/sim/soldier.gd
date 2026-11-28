@@ -750,8 +750,9 @@ func _along_ground(v: Vector3) -> Vector3:
 	return v
 
 
-## The best draft from any living teammate on the match's list, 0 to 1. A pure
-## function of positions and velocities, so the order doesn't matter.
+## The best draft from any living teammate or team Shoal Skiff on the match's
+## lists, 0 to 1. A pure function of positions and velocities, so the order
+## doesn't matter.
 func draft_amount() -> float:
 	if game == null or dead or vehicle_id != 0:
 		return 0.0
@@ -759,6 +760,8 @@ func draft_amount() -> float:
 	for other: Node in game.entities.values():
 		if other != self and other is Soldier:
 			best = maxf(best, draft_from(other))
+	for hull: Vehicle in game.fleet.hulls.values():
+		best = maxf(best, draft_from_hull(hull))
 	return best
 
 
@@ -767,16 +770,29 @@ func draft_amount() -> float:
 func draft_from(leader: Soldier) -> float:
 	if leader.team != team or leader.dead or leader.vehicle_id != 0:
 		return 0.0
+	return _draft_behind(leader.global_position, leader.velocity)
+
+
+## The same behind a team Skiff, with the gap measured from its stern at the
+## ground.
+func draft_from_hull(hull: Vehicle) -> float:
+	if hull.team != team or not hull.hovers():
+		return 0.0
+	var stern := hull.global_transform * Vector3(0.0, 0.0, Vehicle.SIZE[hull.kind].z * 0.5)
+	return _draft_behind(stern - Vector3.UP * Vehicle.ride_height(hull.kind), hull.velocity)
+
+
+func _draft_behind(lead_at: Vector3, lead_velocity: Vector3) -> float:
 	var t := tuning
-	var gap_vec := leader.global_position - global_position
+	var gap_vec := lead_at - global_position
 	var gap := gap_vec.length()
 	if gap > t.draft_max_gap or gap < 0.01:
 		return 0.0
-	var lead_speed := leader.velocity.length()
+	var lead_speed := lead_velocity.length()
 	var my_speed := velocity.length()
 	if lead_speed <= t.draft_min_speed or my_speed < 0.01:
 		return 0.0
-	var lead_dir := leader.velocity / lead_speed
+	var lead_dir := lead_velocity / lead_speed
 	var cone := deg_to_rad(t.draft_cone)
 	var behind := smoothstep(cos(cone), cos(cone * 0.5), (gap_vec / gap).dot(lead_dir))
 	var heading := smoothstep(cos(cone * 1.5), cos(cone * 0.75), (velocity / my_speed).dot(lead_dir))

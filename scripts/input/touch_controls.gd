@@ -56,7 +56,8 @@ const GRENADE_BUTTON := 7
 const MINE_BUTTON := 8
 const BOARD_BUTTON := 9
 ## PASS shares BOARD's place: it only shows while you carry the flag on
-## foot, when BOARD never does. Driving a tow it lets go, in PACK's place.
+## foot, when BOARD never does. Driving a tow it lets go, and in a Skiff's
+## rear seat it passes a caught flag, both in PACK's place.
 const PASS_BUTTON := 10
 ## BUTTONS indexes a touch can slide between, once it started on JET or JUMP.
 const SLIDE_GROUP := [0, 1, 2]
@@ -178,16 +179,13 @@ func button_centre(k: int) -> Vector2:
 		return orders_rect().get_center()
 	var s := design_unit()
 	var from_corner: Vector2 = BUTTONS[k][2]
-	if k == PASS_BUTTON and _driving():
-		# Letting go of a tow sits in PACK's place, which a driver never has.
+	if k == PASS_BUTTON and soldier != null and soldier.vehicle_id != 0:
+		# Letting go of a tow or passing from a seat sits in PACK's place,
+		# which nobody aboard has.
 		from_corner = BUTTONS[PACK_BUTTON][2]
 	var from_left: bool = BUTTONS[k][4] != Settings.touch_swap
 	var x := from_corner.x * s if from_left else size.x - from_corner.x * s
 	return Vector2(x, size.y - from_corner.y * s)
-
-
-func _driving() -> bool:
-	return soldier != null and soldier.game != null and soldier.vehicle_id != 0 and soldier.vehicle_seat == 0
 
 
 ## For ORDERS, half its width.
@@ -278,8 +276,10 @@ func button_shown(k: int) -> bool:
 		return k != BOARD_BUTTON and k != PASS_BUTTON
 	var hull: Vehicle = soldier.game.fleet.hulls.get(soldier.vehicle_id)
 	if k == PASS_BUTTON:
+		if hull != null and soldier.vehicle_seat > 0:
+			return soldier.game.catches_aboard(soldier) and soldier.game.carried_flag(soldier.entity_id) != null
 		if hull != null:
-			return soldier.vehicle_seat == 0 and soldier.game.towed_by(hull.entity_id) != null
+			return soldier.game.towed_by(hull.entity_id) != null
 		return not soldier.dead and soldier.game.carried_flag(soldier.entity_id) != null
 	if hull == null:
 		return k != BOARD_BUTTON or soldier.game.fleet.nearby(soldier) != null
@@ -446,7 +446,7 @@ func _draw() -> void:
 					1: label = "UP"
 					2: label = "DOWN"
 					BOARD_BUTTON: label = "EXIT"
-					PASS_BUTTON: label = "RELEASE"
+					PASS_BUTTON: label = "RELEASE" if soldier.vehicle_seat == 0 else "PASS"
 			match k:
 				WEAPON_BUTTON:
 					label = Weapon.all[soldier.weapon_slot()].short_name

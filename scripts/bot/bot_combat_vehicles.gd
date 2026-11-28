@@ -240,6 +240,9 @@ func _clear_ground(hull: Vehicle, boss: TeamCommander, yaw: float, length: float
 		if game.terrain != null:
 			for share: float in [0.35, 0.75, 1.0]:
 				var sample := start + forward * (length * share)
+				# A Skiff rides over water whatever the bed is like.
+				if hull.hovers() and game.world_state.water_level_at(sample) > game.terrain.height_at(sample.x, sample.z) + Vehicle.FORD_DEPTH:
+					continue
 				var normal := game.terrain.normal_at(sample.x, sample.z)
 				if normal.y < (0.77 if hull.kind == Vehicle.Kind.TANK else 0.68):
 					return 0

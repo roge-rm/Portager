@@ -579,7 +579,8 @@ func spec_problems() -> Array[String]:
 ## What's wrong with the spec's pads: each team has a Sled within
 ## MapSpec.SLED_REACH of its stand, no pad is in a blocker or within
 ## MapSpec.STAND_CLEAR of a stand, aircraft stand on open ground with a clear
-## climb, and ground pads stand above the high-water line.
+## climb, and ground pads stand above the high-water line, or the low-water
+## line for the Shoal Skiff.
 func pad_problems() -> Array[String]:
 	var problems: Array[String] = []
 	var list := spec.pad_list()
@@ -609,6 +610,10 @@ func pad_problems() -> Array[String]:
 				open = open and surface_at(spot.x, spot.y) < y + 10.0
 			if not open:
 				problems.append("%s has no clear climb" % label)
+		elif pad.kind == Vehicle.Kind.SKIFF:
+			# The Skiff can sit at the waterline, but on dry ground at low tide.
+			if y < spec.low_water_at(at) + 0.5:
+				problems.append("%s is below the low-water line" % label)
 		elif y < spec.high_water_at(at) + 0.5:
 			problems.append("%s is below the high-water line" % label)
 	return problems

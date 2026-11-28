@@ -896,6 +896,15 @@ func _touching(who: Soldier, point: Vector3, reach: float) -> bool:
 	return not who.dead and who.vehicle_id == 0 and who.distance_to_body(point) <= reach
 
 
+## True for a soldier in a Shoal Skiff's rear seat, who can catch and pass
+## a flag without getting out.
+func catches_aboard(who: Soldier) -> bool:
+	if who.vehicle_id == 0 or who.vehicle_seat < 1:
+		return false
+	var hull: Vehicle = fleet.hulls.get(who.vehicle_id)
+	return hull != null and hull.kind == Vehicle.Kind.SKIFF
+
+
 func _at_capture_stand(who: Soldier) -> bool:
 	return stands.has(who.team) and _touching(who, stands[who.team], settings.stand_touch_range)
 
@@ -985,7 +994,14 @@ func _step_flags(delta: float) -> void:
 			reach = maxf(reach, Flag.CATCH_RANGE)
 		for id: int in ids:
 			var who := soldier(id)
-			if who == null or not _touching(who, flag.global_position, reach):
+			if who == null:
+				continue
+			# A Skiff's rear seat only catches passes.
+			if flying and not who.dead and catches_aboard(who) and id != flag.passer_id and who.team != flag.team \
+					and (catchers == -2 or who.team == catchers) and who.distance_to_body(flag.global_position) <= reach:
+				_catch_flag(flag, who)
+				break
+			if not _touching(who, flag.global_position, reach):
 				continue
 			if flying and id == flag.passer_id and flag.flight_age < Flag.RECATCH_LOCK:
 				continue
@@ -1048,9 +1064,9 @@ func _take_flag(flag: Flag, who: Soldier) -> void:
 ## the carrier looks.
 func pass_flag(who: Soldier) -> void:
 	var flag := carried_flag(who.entity_id)
-	if over or flag == null or who.dead or who.vehicle_id != 0:
+	if over or flag == null or who.dead or (who.vehicle_id != 0 and not catches_aboard(who)):
 		return
-	var mate := _swap_mate(who)
+	var mate := _swap_mate(who) if who.vehicle_id == 0 else null
 	if mate != null:
 		flag.carrier_id = mate.entity_id
 		flag.hold_on(mate)
@@ -1120,7 +1136,7 @@ func _towing() -> bool:
 
 ## True if a hull kind can hook a flag, or Haul's pod if pod.
 static func can_tow(kind: int, pod: bool) -> bool:
-	return kind == Vehicle.Kind.BIKE or kind == Vehicle.Kind.TRANSPORT or (pod and kind == Vehicle.Kind.TANK)
+	return kind in [Vehicle.Kind.BIKE, Vehicle.Kind.TRANSPORT, Vehicle.Kind.SKIFF] or (pod and kind == Vehicle.Kind.TANK)
 
 
 ## The flag a hull is towing, or null.
@@ -1132,10 +1148,10 @@ func towed_by(hull_id: int) -> Flag:
 	return null
 
 
-## The driver of an enemy Tern Sled or Morrow Ferry that comes within
-## Flag.HOOK_RANGE of a dropped flag hooks it, a pass in flight included. A
-## Basalt Crawler hooks Haul's pod but not a flag. A carrier can't board, so a
-## carrier puts it on the hook by passing to a hull.
+## The driver of an enemy Tern Sled, Morrow Ferry or Shoal Skiff that comes
+## within Flag.HOOK_RANGE of a dropped flag hooks it, a pass in flight
+## included. A Basalt Crawler hooks Haul's pod but not a flag. A carrier can't
+## board, so a carrier puts it on the hook by passing to a hull.
 func _try_hook(flag: Flag) -> void:
 	if flag.hook_lock > 0.0 or fleet.hulls.is_empty():
 		return
@@ -1147,6 +1163,9 @@ func _try_hook(flag: Flag) -> void:
 		if not Match.can_tow(hull.kind, flag.is_pod()):
 			continue
 		if hull.team == flag.team or hull.crew[0] == 0 or towed_by(id) != null:
+			continue
+		# A pass thrown from a Skiff's rear seat doesn't go on its own hook.
+		if flag.passer_id != 0 and hull.crew.has(flag.passer_id):
 			continue
 		if hull.distance_to_body(at) <= Flag.HOOK_RANGE:
 			flag.hook(id)
@@ -1164,7 +1183,11 @@ func _step_tow(flag: Flag, delta: float) -> void:
 	flag.tow_damage = maxf(flag.tow_damage - Flag.KNOCK_DRAIN * delta, 0.0)
 	var hitch := Flag.hitch(hull)
 	var was := flag.global_transform
-	flag.swing(hitch, hull.velocity, _ground_height.bind(maxf(hitch.y, was.origin.y) + 4.0), delta)
+	var ground := _ground_height.bind(maxf(hitch.y, was.origin.y) + 4.0)
+	if hull.hovers():
+		# Behind a Skiff it skims over the water.
+		ground = func(x: float, z: float) -> float: return maxf(_ground_height(x, z, maxf(hitch.y, was.origin.y) + 4.0), world_state.water_level_at(Vector3(x, 0.0, z)))
+	flag.swing(hitch, hull.velocity, ground, delta)
 	if _tow_snagged(was.origin, flag.global_position, hull.team):
 		# Caught on something: it comes off where it last was clear.
 		flag.global_transform = was

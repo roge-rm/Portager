@@ -4,10 +4,10 @@ extends RigidBody3D
 ## A team's flag, or Haul's neutral cargo pod (team NEUTRAL). At home it sits
 ## on its stand or pod site, carried it follows the soldier holding it, and
 ## dropped it's a physics body that keeps the carrier's velocity and tumbles
-## to rest. Towed it swings on a cable behind a Tern Sled or Morrow Ferry. A
-## pod is GONE for a while after a haul, then comes back home. The match
-## decides which state it's in, only on physics ticks, and moves it while it's
-## home, carried or towed.
+## to rest. Towed it swings on a cable behind a Tern Sled, Morrow Ferry or
+## Shoal Skiff. A pod is GONE for a while after a haul, then comes back home.
+## The match decides which state it's in, only on physics ticks, and moves it
+## while it's home, carried or towed.
 
 enum Mode { HOME, CARRIED, DROPPED, TOWED, GONE }
 

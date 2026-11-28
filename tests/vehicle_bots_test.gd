@@ -33,6 +33,8 @@ func _setup() -> void:
 
 func _run() -> void:
 	await _check_tow()
+	await _check_skiff_tow()
+	await _check_skiff_carry()
 	await _check_haul_tow()
 	await _check_haul_strike()
 	await _check_crew_reservations()
@@ -145,6 +147,97 @@ func _check_tow() -> void:
 	checks.check(towed_by_bot, "a bot drives the sled over their flag and hooks it")
 	checks.check(nearer_home, "the bot tows it back towards our stand")
 	checks.check(taken_off, "a teammate takes it off the hook")
+	game.free()
+	floor.free()
+
+
+## Flat ground with flags, a route lattice and six team 0 bots at their base,
+## with deep water across x from -70 to 10.
+func _skiff_setup(seed_value: int) -> void:
+	floor = TestWorld.flat_ground(root)
+	game = Match.new(seed_value)
+	var spec := MapSpec.new()
+	spec.add_tide(1.2, 1.2, 60.0, 0.0, Rect2(-70.0, -500.0, 80.0, 1000.0))
+	game.world_state.setup(spec.features, seed_value)
+	root.add_child(game)
+	game.add_flag(0, Vector3(-105, 0.5, 0), Vector3(-105, 0.5, 0))
+	game.add_flag(1, Vector3(155, 0.5, 0), Vector3(155, 0.5, 0))
+	var graph := RouteGraph.new()
+	for x in range(-160, 161, 20):
+		for z in range(-40, 41, 20):
+			graph.add_point(Vector3(x, 0.05, z))
+	graph.auto_link(31.0, func(_x: float, _z: float) -> float: return 0.0, func(_x: float, _z: float) -> bool: return false)
+	director = BotDirector.new(game, graph)
+	for k in 6:
+		director.add_bot(0, Transform3D(Basis.IDENTITY, Vector3(-150.0 - k * 3.0, 0.05, 20.0 + k * 3.0)))
+
+
+## Their flag lies across deep water: the commander sends the Skiff, not
+## the Sled, which can't cross, and a bot tows it back over the water.
+func _check_skiff_tow() -> void:
+	_skiff_setup(45)
+	var sled_pad := game.fleet.add_pad(0, Vehicle.Kind.BIKE, Vector3(-135, 0, 30), PI * 0.5)
+	var skiff_pad := game.fleet.add_pad(0, Vehicle.Kind.SKIFF, Vector3(-135, 0, -10), PI * 0.5)
+	await physics_frame
+	var flag: Flag = game.flags[1]
+	flag.global_transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(50, 0.25, 20))
+	flag.drop(Vector3.ZERO, Vector3.ZERO, 90.0)
+	var sent := false
+	var sled_sent := false
+	var crewed := 0
+	var towed := false
+	var back_over := false
+	for i in 60 * 50:
+		await physics_frame
+		for hull: Vehicle in game.fleet.hulls.values():
+			if director.vehicle_orders.mission_kind(hull) == "tow":
+				sent = sent or hull.pad_id == skiff_pad.entity_id
+				sled_sent = sled_sent or hull.pad_id == sled_pad.entity_id
+			if hull.pad_id == skiff_pad.entity_id:
+				crewed = maxi(crewed, hull.crew.size() - hull.crew.count(0))
+		if flag.mode == Flag.Mode.TOWED:
+			var skiff: Vehicle = game.fleet.hulls.get(flag.tow_id)
+			towed = towed or (skiff != null and skiff.pad_id == skiff_pad.entity_id and director.brain_of(skiff.crew[0]) != null)
+			back_over = towed and flag.global_position.x < -75.0
+			if back_over:
+				break
+	checks.check(sent and not sled_sent, "with water in the way the commander sends the Skiff to tow, not the Sled")
+	checks.check(crewed >= 1, "bots crew the Skiff (%d aboard at most)" % crewed)
+	checks.check(towed, "a bot drives the Skiff over the water and hooks their flag")
+	checks.check(back_over, "and tows it back across the water")
+	game.free()
+	floor.free()
+
+
+## A bot in a Skiff's rear seat holding a caught flag: the bot driver runs it
+## home and the catcher gets out near the stand and scores on foot.
+func _check_skiff_carry() -> void:
+	_skiff_setup(49)
+	var pad := game.fleet.add_pad(0, Vehicle.Kind.SKIFF, Vector3(40, 0, 30), PI * 0.5)
+	await physics_frame
+	await physics_frame
+	var skiff: Vehicle = game.fleet.hulls.get(pad.hull_id)
+	if skiff == null:
+		checks.check(false, "the Skiff spawns")
+		return
+	var brains := director.brains
+	var driver := brains[0].soldier
+	var rear := brains[1].soldier
+	for seat in 2:
+		var who := driver if seat == 0 else rear
+		skiff.crew[seat] = who.entity_id
+		who.mount(skiff.entity_id, seat)
+	game._catch_flag(game.flags[1], rear)
+	var got_out := false
+	var scored := false
+	for i in 60 * 40:
+		await physics_frame
+		got_out = got_out or (rear.vehicle_id == 0 and game.carried_flag(rear.entity_id) != null and rear.at().distance_to(game.stands[0]) < 40.0)
+		if game.scores[0] > 0:
+			scored = true
+			break
+	checks.check(got_out, "the bot driver takes the caught flag home and the catcher gets out near the stand")
+	checks.check(scored, "the catcher scores with it on foot")
 	game.free()
 	floor.free()
 

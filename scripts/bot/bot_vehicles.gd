@@ -18,6 +18,8 @@ const TOW_STOP := 9.0
 ## and how far ahead of a moving target in seconds it aims.
 const STRIKE_PAD_REACH := 120.0
 const STRIKE_LEAD := 2.0
+## Samples along the way to a tow, looking for water a Sled can't cross.
+const WET_SAMPLES := 12
 
 enum Departure { WAIT, LAUNCH, ABORT }
 
@@ -155,10 +157,18 @@ func _assign_team(boss: TeamCommander) -> void:
 	var carrier := boss.vehicle_carrier()
 	if carrier != null and budget > 0:
 		budget -= _start_mission(boss, Vehicle.Kind.GUNSHIP, "intercept", carrier.at(), carrier.entity_id, 1, 1, INTERCEPT_PAD_REACH)
-	# The commander calls a tow for their loose flag: a sled goes to hook it.
+	# The commander calls a tow for their loose flag: a sled goes to hook it,
+	# or a Skiff with a rear seat when there's deep water on the way.
 	var tow := boss.tow_call()
 	if tow.is_finite() and budget > 0 and not _towing(boss.team):
-		var crewed := _start_mission(boss, Vehicle.Kind.BIKE, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
+		var crewed := 0
+		var skiff := _at_pad(boss.game, boss.team, Vehicle.Kind.SKIFF)
+		if skiff != null and _wet_between(boss.game, skiff.position, tow):
+			crewed = _start_mission(boss, Vehicle.Kind.SKIFF, "tow", tow, 0, 1, mini(2, budget), TOW_PAD_REACH)
+		if crewed == 0:
+			crewed = _start_mission(boss, Vehicle.Kind.BIKE, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
+		if crewed == 0:
+			crewed = _start_mission(boss, Vehicle.Kind.SKIFF, "tow", tow, 0, 1, mini(2, budget), TOW_PAD_REACH)
 		# A Crawler can hook Haul's pod when no Sled is free.
 		if crewed == 0 and boss.game.haul():
 			crewed = _start_mission(boss, Vehicle.Kind.TANK, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
@@ -185,14 +195,41 @@ func _assign_team(boss: TeamCommander) -> void:
 	var threats := boss.threats(145.0)
 	if not threats.is_empty():
 		var contact: Array = threats[0]
-		budget -= _start_mission(boss, Vehicle.Kind.TANK, "support", contact[1], contact[0], 1, 1, 95.0)
+		var crewed := _start_mission(boss, Vehicle.Kind.TANK, "support", contact[1], contact[0], 1, 1, 95.0)
+		# Where a Skiff stands in for the Crawler it goes with a rear gunner.
+		if crewed == 0:
+			crewed = _start_mission(boss, Vehicle.Kind.SKIFF, "support", contact[1], contact[0], 1, mini(2, budget), 95.0)
+		budget -= crewed
 	if budget <= 0 or runner == null or enemy_flag == null or enemy_flag.mode != Flag.Mode.HOME:
 		return
 	var turret := boss.game.asset(boss._flag_turret())
 	if turret != null and not turret.destroyed:
 		budget -= _start_mission(boss, Vehicle.Kind.BOMBER, "support", turret.pivot(), turret.entity_id, 1, 2, 95.0)
-	if budget > 0:
-		_start_mission(boss, Vehicle.Kind.BIKE, "support", boss.vehicle_destination(Vehicle.Kind.BIKE), runner.entity_id, 1, 1, 70.0)
+	if budget > 0 and _start_mission(boss, Vehicle.Kind.BIKE, "support", boss.vehicle_destination(Vehicle.Kind.BIKE), runner.entity_id, 1, 1, 70.0) == 0:
+		_start_mission(boss, Vehicle.Kind.SKIFF, "support", boss.vehicle_destination(Vehicle.Kind.SKIFF), runner.entity_id, 1, mini(2, budget), 70.0)
+
+
+## True if the straight way between two spots crosses water deeper than a
+## ground hull can ford right now.
+func _wet_between(game: Match, from: Vector3, to: Vector3) -> bool:
+	if game.world_state.tide_cm == WorldState.DRY_CM:
+		return false
+	for k in range(1, WET_SAMPLES):
+		var at := from.lerp(to, float(k) / WET_SAMPLES)
+		at.y = game.fleet.ground_at(Vector3(at.x, maxf(from.y, to.y) + 40.0, at.z))
+		if game.world_state.water_depth_at(at) > Vehicle.FORD_DEPTH:
+			return true
+	return false
+
+
+## The soldier in a Skiff's rear seat carrying a caught flag, or null.
+func _rear_carrier(game: Match, hull: Vehicle) -> Soldier:
+	if hull.kind != Vehicle.Kind.SKIFF:
+		return null
+	for seat in range(1, hull.crew.size()):
+		if hull.crew[seat] != 0 and game.carried_flag(hull.crew[seat]) != null:
+			return game.soldier(hull.crew[seat])
+	return null
 
 
 func _towing(team: int) -> bool:
@@ -461,6 +498,16 @@ func rider_command(brain: BotBrain) -> PlayerCommand:
 					var mission: Dictionary = missions[hull.entity_id]
 					delivered[who.entity_id] = {"hull": hull.entity_id, "target": mission.target, "objective": mission.objective, "until": game.tick + FOOT_SUPPORT_TICKS}
 			return command
+	# A Skiff whose rear seat caught a pass runs it home, and the catcher gets
+	# out short of the stand to take it in on foot.
+	if _rear_carrier(game, hull) != null:
+		if who.vehicle_seat == 0:
+			_carry_home_pilot(hull, command, boss)
+		elif game.carried_flag(who.entity_id) != null:
+			var home := BotCombatVehicles.flat(game.score_point(hull.team) - hull.position)
+			if hull.crew[0] == 0 or (home.length() < TOW_STOP + 8.0 and hull.velocity.length() <= Vehicle.BOARD_SPEED):
+				_exit(command, game.tick)
+		return command
 	if foot_order and hull.kind != Vehicle.Kind.TRANSPORT:
 		command.yaw = hull.yaw
 		if who.vehicle_seat == 0 and hull.flies() and hull.position.y - game.fleet.ground_at(hull.position) > 3.5:
@@ -550,6 +597,18 @@ func _tow_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander) -> v
 	var to := BotCombatVehicles.flat(flag.at() - hull.position)
 	# Aimed past it so it doesn't brake short, and slower close in to turn tight.
 	BotCombatVehicles.course(hull, command, to, to.length() + 20.0, 0.6 if to.length() < 30.0 else 1.0)
+
+
+## Drives a Skiff with a caught flag in its rear seat to stop short of where
+## our carrier scores.
+func _carry_home_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander) -> void:
+	var home := boss.game.score_point(hull.team)
+	if not home.is_finite():
+		return
+	var to := BotCombatVehicles.flat(home - hull.position)
+	BotCombatVehicles.course(hull, command, to, to.length() - TOW_STOP, 0.9)
+	if to.length() <= TOW_STOP:
+		command.move = Vector2.ZERO
 
 
 func _target(boss: TeamCommander, from: Vector3, reach: float) -> Soldier:

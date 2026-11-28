@@ -301,6 +301,7 @@ func _run() -> void:
 	mate_input.command.buttons = 0
 	checks.check(flag.mode != Flag.Mode.TOWED and ferry.position.y > ceiling + 8.0, "once it lets go the ferry climbs past the cap (%.1f m)" % ferry.position.y)
 	await _crawler()
+	await _skiff()
 	checks.finish(self)
 
 
@@ -319,6 +320,38 @@ func _crawler() -> void:
 	await hook_behind(crawler)
 	checks.check(driver.vehicle_id == crawler.entity_id and flag.mode == Flag.Mode.DROPPED, "a crawler driven over a dropped flag doesn't hook it")
 	checks.check(Match.can_tow(Vehicle.Kind.TANK, true) and not Match.can_tow(Vehicle.Kind.TANK, false), "a crawler can tow the pod but not a flag")
+
+
+## A Shoal Skiff hooks a flag and tows it out over deep water, where the
+## flag skims along the top.
+func _skiff() -> void:
+	var spec := MapSpec.new()
+	spec.add_tide(1.0, 1.0, 60.0, 0.0, Rect2(-500.0, 150.0, 1000.0, 300.0))
+	game.world_state.setup(spec.features, 31)
+	var pad := game.fleet.add_pad(0, Vehicle.Kind.SKIFF, Vector3(-70, 0, 60), 0.0)
+	await ticks(3)
+	var skiff: Vehicle = game.fleet.hulls.get(pad.hull_id)
+	checks.check(skiff != null, "a skiff spawns")
+	if skiff == null:
+		return
+	if driver.vehicle_id != 0:
+		await tap(driver_input, PlayerCommand.BOARD)
+	await board(skiff, driver, driver_input)
+	driver_input.command.yaw = PI
+	park(skiff, Vector3(-70, 0, 110), PI)
+	await hook_behind(skiff)
+	checks.check(flag.mode == Flag.Mode.TOWED and flag.tow_id == skiff.entity_id, "a skiff hooks a dropped flag")
+	checks.check(VehicleFleet.tow_load(skiff) == Flag.CARGO_MASS, "it feels the flag like a Sled does")
+	driver_input.command.move = Vector2(0, 1)
+	var lowest := INF
+	for i in 220:
+		await ticks(1)
+		if skiff.position.z > 165.0 and flag.mode == Flag.Mode.TOWED:
+			lowest = minf(lowest, flag.global_position.y)
+	driver_input.command.move = Vector2.ZERO
+	checks.check(skiff.position.z > 175.0 and flag.mode == Flag.Mode.TOWED, "it tows the flag out over deep water (to z %.0f)" % skiff.position.z)
+	checks.check(lowest > 1.0 and lowest < 3.0, "the flag skims on the water (lowest %.2f m, water at 1 m)" % lowest)
+	game.world_state.setup([], 31)
 
 
 func _shoot(shooter: Soldier, from: Vector3, velocity: Vector3) -> void:

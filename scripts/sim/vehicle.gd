@@ -1,23 +1,23 @@
 class_name Vehicle
 extends CharacterBody3D
 
-enum Kind { BIKE, GUNSHIP, BOMBER, TRANSPORT, TANK }
+enum Kind { BIKE, GUNSHIP, BOMBER, TRANSPORT, TANK, SKIFF }
 
-const NAMES: Array[String] = ["Tern Sled", "Needlewing", "Cinder Kite", "Morrow Ferry", "Basalt Crawler"]
-const MAX_HEALTH: Array[float] = [135.0, 280.0, 325.0, 420.0, 550.0]
-const SEATS: Array[int] = [1, 2, 2, 4, 2]
+const NAMES: Array[String] = ["Tern Sled", "Needlewing", "Cinder Kite", "Morrow Ferry", "Basalt Crawler", "Shoal Skiff"]
+const MAX_HEALTH: Array[float] = [135.0, 280.0, 325.0, 420.0, 550.0, 230.0]
+const SEATS: Array[int] = [1, 2, 2, 4, 2, 2]
 const SIZE: Array[Vector3] = [
 	Vector3(1.8, 0.95, 3.5), Vector3(4.1, 1.5, 4.8), Vector3(5.4, 1.55, 5.3),
-	Vector3(4.8, 2.1, 6.4), Vector3(3.8, 1.7, 4.9),
+	Vector3(4.8, 2.1, 6.4), Vector3(3.8, 1.7, 4.9), Vector3(2.7, 1.1, 4.6),
 ]
-const SPEED: Array[float] = [52.0, 62.0, 52.0, 44.0, 29.0]
-const ACCEL: Array[float] = [22.0, 30.0, 22.0, 19.0, 14.0]
-const TURN: Array[float] = [3.0, 2.2, 1.55, 1.6, 2.0]
-const MASS: Array[float] = [190.0, 550.0, 770.0, 1000.0, 1300.0]
-const WEAPONS: Array[int] = [-1, Weapon.TURRET, Weapon.MORTAR, -1, Weapon.DISC]
+const SPEED: Array[float] = [52.0, 62.0, 52.0, 44.0, 29.0, 46.0]
+const ACCEL: Array[float] = [22.0, 30.0, 22.0, 19.0, 14.0, 15.0]
+const TURN: Array[float] = [3.0, 2.2, 1.55, 1.6, 2.0, 2.5]
+const MASS: Array[float] = [190.0, 550.0, 770.0, 1000.0, 1300.0, 380.0]
+const WEAPONS: Array[int] = [-1, Weapon.TURRET, Weapon.MORTAR, -1, Weapon.DISC, -1]
 const MUZZLE: Array[Vector3] = [
 	Vector3.ZERO, Vector3(0, 0.8, -1.1), Vector3(0, -0.65, -0.3),
-	Vector3.ZERO, Vector3(0, 1.1, -0.55),
+	Vector3.ZERO, Vector3(0, 1.1, -0.55), Vector3.ZERO,
 ]
 const ALTITUDE_LIMIT := 115.0
 const CLIMB_SPEED := 15.0
@@ -28,15 +28,20 @@ const HULL_LAYER := 64
 const AIR_DRIFT := 0.5
 ## Ground vehicles can't drive into water deeper than this, in metres.
 const FORD_DEPTH := 0.6
+## The Skiff rides this far over the ground or water under its hull, and
+## drifts with this share of the wind's speed while it's driven.
+const HOVER_GAP := 0.5
+const HOVER_DRIFT := 0.35
 ## Seconds a pad waits to make a new hull of each kind.
-const RESPAWN: Array[float] = [12.0, 25.0, 40.0, 25.0, 40.0]
+const RESPAWN: Array[float] = [12.0, 25.0, 40.0, 25.0, 40.0, 20.0]
 
 var entity_id := 0
 var team := 0
 var kind := Kind.BIKE
 var pad_id := 0
 ## Driver is seat zero. The gunship's second seat takes over the gun, and the
-## Kite's second seat is a tail gunner with their own weapon.
+## Kite's and Skiff's second seats use their own weapon. The Skiff's rear seat
+## can also catch a pass.
 var crew: Array[int] = []
 var health := 0.0
 var yaw := 0.0
@@ -64,6 +69,8 @@ func _ready() -> void:
 
 
 static func ride_height(of_kind: int) -> float:
+	if of_kind == Kind.SKIFF:
+		return SIZE[of_kind].y * 0.5 + HOVER_GAP
 	return SIZE[of_kind].y * 0.5 + (0.75 if of_kind == Kind.BIKE else 0.12)
 
 
@@ -78,6 +85,11 @@ func set_team(value: int) -> void:
 
 func flies() -> bool:
 	return kind in [Kind.GUNSHIP, Kind.BOMBER, Kind.TRANSPORT]
+
+
+## True for the Skiff, which rides over water as well as ground.
+func hovers() -> bool:
+	return kind == Kind.SKIFF
 
 
 func weapon_seat() -> int:
@@ -100,6 +112,9 @@ func seat_eye(seat: int) -> Vector3:
 	var offset := Vector3(0.0, SIZE[kind].y * 0.52, -SIZE[kind].z * 0.2)
 	if seat > 0 and kind == Kind.BOMBER:
 		return global_transform * Vector3(0.0, SIZE[kind].y * 0.62, SIZE[kind].z * 0.44)
+	if seat > 0 and kind == Kind.SKIFF:
+		# Up on a ring, so the gunner sees over the fans.
+		return global_transform * Vector3(0.0, SIZE[kind].y * 1.05, SIZE[kind].z * 0.27)
 	if seat > 0:
 		offset.x = 0.0 if kind == Kind.GUNSHIP else (1.0 if seat % 2 else -1.0) * SIZE[kind].x * 0.43
 		offset.z = SIZE[kind].z * (0.2 if seat < 3 else 0.38)
@@ -128,21 +143,24 @@ func push(impulse: Vector3) -> void:
 
 
 ## load is extra mass in kg, like a towed flag. It takes a little off top
-## speed and acceleration. An aircraft drifts with the wind (m/s), and a
-## ground vehicle can't move along wall, a flat unit direction into deep
-## water, or zero for none. An aircraft can't climb past ceiling metres above
-## floor_y, and sinks back to it if it's higher.
+## speed and acceleration. An aircraft or a driven Skiff drifts with the wind
+## (m/s), and a ground vehicle can't move along wall, a flat unit direction
+## into deep water, or zero for none. floor_y is the ground, or the water for
+## the Skiff. An aircraft can't climb past ceiling metres above floor_y, and
+## sinks back to it if it's higher.
 func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0, wind := Vector3.ZERO, wall := Vector3.ZERO, ceiling := ALTITUDE_LIMIT) -> Vector3:
 	var heft := sqrt(MASS[kind] / (MASS[kind] + load))
 	var goal := Vector3.ZERO
 	if command != null:
 		yaw = rotate_toward(yaw, command.yaw, TURN[kind] * delta)
 		var normal := command.move.limit_length()
-		var across := 0.7 if flies() else (0.35 if kind == Kind.BIKE else 0.0)
+		var across := 0.7 if flies() else (0.35 if kind == Kind.BIKE else (0.45 if hovers() else 0.0))
 		goal = Basis(Vector3.UP, yaw) * Vector3(normal.x * across, 0.0, -normal.y)
 		goal *= SPEED[kind] * heft * (0.4 if normal.y < 0.0 else 1.0)
 		if flies():
 			goal += wind * AIR_DRIFT
+		elif hovers():
+			goal += wind * HOVER_DRIFT
 	rotation.y = yaw
 	var ground_band := ride_height(kind)
 	var lift := clampf((floor_y + ground_band - position.y) * 9.0, -12.0, 20.0)

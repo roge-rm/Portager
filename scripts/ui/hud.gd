@@ -760,7 +760,11 @@ func _draw_status(u: float, avoid: Array[Rect2]) -> float:
 		var at := Vector2(size.x * 0.5, size.y - 19.0 * u)
 		var seat := "Pilot" if hull.flies() else "Driver"
 		if soldier.vehicle_seat > 0:
-			seat = "Gunner" if hull.kind == Vehicle.Kind.GUNSHIP else ("Tail gunner" if hull.kind == Vehicle.Kind.BOMBER else "Passenger")
+			match hull.kind:
+				Vehicle.Kind.GUNSHIP: seat = "Gunner"
+				Vehicle.Kind.BOMBER: seat = "Tail gunner"
+				Vehicle.Kind.SKIFF: seat = "Rear seat"
+				_: seat = "Passenger"
 		var readout := "%s · %s · %d m/s · %d%% hull" % [
 			Vehicle.NAMES[hull.kind], seat, roundi(hull.velocity.length()), ceili(hull.health / Vehicle.MAX_HEALTH[hull.kind] * 100.0),
 		]

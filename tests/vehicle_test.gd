@@ -55,8 +55,8 @@ func board(craft: Vehicle, who: Soldier, input: TestWorld.Scripted) -> void:
 
 func _run() -> void:
 	await ticks(4)
-	checks.check(game.fleet.hulls.size() == 5, "all five kinds spawn on powered pads")
-	if game.fleet.hulls.size() != 5:
+	checks.check(game.fleet.hulls.size() == Vehicle.NAMES.size(), "every kind spawns on a powered pad")
+	if game.fleet.hulls.size() != Vehicle.NAMES.size():
 		checks.finish(self)
 		return
 	var bike := hull(Vehicle.Kind.BIKE)
@@ -170,7 +170,7 @@ func _run() -> void:
 	checks.check(gunner_fired[0], "the tail gunner fires their own weapon")
 	await tap(rider_input, PlayerCommand.BOARD)
 	await tap(pilot_input, PlayerCommand.BOARD)
-	checks.check(Array(Vehicle.RESPAWN) == [12.0, 25.0, 40.0, 25.0, 40.0], "pads wait 12 s for a Sled, 25 s for a Needlewing or Ferry and 40 s for a Kite or Crawler")
+	checks.check(Array(Vehicle.RESPAWN) == [12.0, 25.0, 40.0, 25.0, 40.0, 20.0], "pads wait 12 s for a Sled, 20 s for a Skiff, 25 s for a Needlewing or Ferry and 40 s for a Kite or Crawler")
 
 	var tank := hull(Vehicle.Kind.TANK)
 	await board(tank, pilot, pilot_input)

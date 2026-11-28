@@ -130,19 +130,23 @@ func step(delta: float) -> void:
 			damage(hull, hull.health, 0, -1, Weapon.DISC)
 			continue
 		if hull.empty() and hull.velocity.length_squared() < 0.001 and hull.kick.length_squared() < 0.001 and hull.position.distance_to(pad.position) < 4.0:
-			continue
+			# A parked Skiff still rises and settles with the tide.
+			if not hull.hovers() or absf(floor_at(hull, hull.position) + Vehicle.ride_height(hull.kind) - hull.position.y) < 0.02:
+				continue
 		var pilot: PlayerCommand = _commands.get(hull.crew[0])
 		var probe := hull.position
 		if not hull.flies() and pilot != null and pilot.move.length_squared() > 0.01:
 			var to := Basis(Vector3.UP, hull.yaw) * Vector3(pilot.move.x, 0.0, -pilot.move.y)
 			probe += to.normalized() * Vehicle.SIZE[hull.kind].z * 0.49
-		var floor_y := maxf(ground_at(hull.position), ground_at(probe)) if probe != hull.position else ground_at(probe)
+		var floor_y := maxf(floor_at(hull, hull.position), floor_at(hull, probe)) if probe != hull.position else floor_at(hull, probe)
 		var start := hull.global_position
 		var towed := game.towed_by(id)
-		var load := tow_load(hull) if not game.settings.classic_flag and towed != null else 0.0
+		var load := 0.0
+		if not game.settings.classic_flag:
+			load = tow_load(hull) if towed != null else (Flag.CARGO_MASS if _carries_flag(hull) else 0.0)
 		var ceiling := tow_ceiling(hull.kind) if towed != null and hull.flies() else Vehicle.ALTITUDE_LIMIT
-		var wind := game.world_state.wind_at(hull.position) if hull.flies() else Vector3.ZERO
-		var wall := Vector3.ZERO if hull.flies() else _deep_water_ahead(hull, pilot)
+		var wind := game.world_state.wind_at(hull.position) if hull.flies() or hull.hovers() else Vector3.ZERO
+		var wall := Vector3.ZERO if hull.flies() or hull.hovers() else _deep_water_ahead(hull, pilot)
 		var incoming := hull.drive(pilot, floor_y, delta, load, wind, wall, ceiling)
 		if not game.over:
 			if pilot != null and incoming.length_squared() > IMPACT_SPEED * IMPACT_SPEED:
@@ -158,12 +162,14 @@ func step(delta: float) -> void:
 			_sync_rider(hull, rider, seat)
 			if input == null:
 				continue
-			if seat == 0:
-				# The driver lets a towed flag go with Pass.
-				var pressed := input.has(PlayerCommand.PASS) and not rider.pass_held
-				rider.pass_held = input.has(PlayerCommand.PASS)
-				if pressed:
-					game.release_tow(hull.entity_id)
+			# The driver lets a towed flag go with Pass, and a Skiff's rear seat
+			# passes a flag it caught.
+			var pressed := input.has(PlayerCommand.PASS) and not rider.pass_held
+			rider.pass_held = input.has(PlayerCommand.PASS)
+			if pressed and seat == 0:
+				game.release_tow(hull.entity_id)
+			elif pressed:
+				game.pass_flag(rider)
 			rider.simulate_rider(input, delta, hull.uses_personal_weapon(seat))
 			if seat == hull.weapon_seat() and Vehicle.WEAPONS[hull.kind] >= 0:
 				hull.aim(input, delta)
@@ -186,6 +192,15 @@ func step(delta: float) -> void:
 ## hitch a cable length up.
 static func tow_ceiling(kind: int) -> float:
 	return Flag.TOW_LENGTH + Vehicle.SIZE[kind].y * 0.5
+
+
+## True if someone aboard carries a flag or the pod, a Skiff's rear seat
+## after a catch.
+func _carries_flag(hull: Vehicle) -> bool:
+	for seat in range(1, hull.crew.size()):
+		if hull.crew[seat] != 0 and game.carried_flag(hull.crew[seat]) != null:
+			return true
+	return false
 
 
 ## The extra mass in kg a towed flag or pod puts on a hull.
@@ -215,6 +230,15 @@ func _deep_water_ahead(hull: Vehicle, pilot: PlayerCommand) -> Vector3:
 		return Vector3.ZERO
 	var here := world.water_level_at(hull.position) - ground_at(hull.position)
 	return way if deep >= here - 0.05 else Vector3.ZERO
+
+
+## What a hull rides on at a spot: the ground, or for the Skiff the water
+## if it's higher.
+func floor_at(hull: Vehicle, at: Vector3) -> float:
+	var ground := ground_at(at)
+	if hull.hovers():
+		return maxf(ground, game.world_state.water_level_at(at))
+	return ground
 
 
 func ground_at(at: Vector3) -> float:
@@ -317,6 +341,8 @@ func _spawn(pad: VehiclePad) -> void:
 	var size := Vehicle.SIZE[pad.kind]
 	var basis := Basis(Vector3.UP, pad.yaw)
 	var floor_y := maxf(pad.position.y, ground_at(pad.position))
+	if pad.kind == Vehicle.Kind.SKIFF:
+		floor_y = maxf(floor_y, game.world_state.water_level_at(pad.position))
 	for side: float in [-1, 1]:
 		for end: float in [-1, 1]:
 			var corner := pad.position + basis * Vector3(side * size.x * 0.49, 0, end * size.z * 0.49)

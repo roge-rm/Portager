@@ -189,7 +189,8 @@ func pad_list() -> Array[Dictionary]:
 
 ## The default lineup by size. Small maps get a Sled, Needlewing and
 ## Crawler, medium ones all five, and large ones all five and a forward Sled
-## at each team's relay point. The base Sled sits between the pad site and
+## at each team's relay point. On a map with a tide or wind a Shoal Skiff
+## takes the Crawler's place. The base Sled sits between the pad site and
 ## the flag stand, within SLED_REACH of the stand, with the rest in a row
 ## across z at the pad site. A neutral Sled goes beside the first pod site.
 func default_pads() -> Array[Dictionary]:
@@ -197,6 +198,8 @@ func default_pads() -> Array[Dictionary]:
 	var others: Array[int] = [Vehicle.Kind.GUNSHIP, Vehicle.Kind.TANK]
 	if map_size() != SMALL:
 		others = [Vehicle.Kind.TANK, Vehicle.Kind.GUNSHIP, Vehicle.Kind.BOMBER, Vehicle.Kind.TRANSPORT]
+	if skiff_map():
+		others[others.find(Vehicle.Kind.TANK)] = Vehicle.Kind.SKIFF
 	var slots: Array[float] = [-PAD_SPACING, PAD_SPACING, -PAD_SPACING * 2.0, PAD_SPACING * 2.0]
 	for team in 2:
 		var facing := -PI * 0.5 if team == 0 else PI * 0.5
@@ -245,6 +248,27 @@ func relay_point(team: int) -> Vector2:
 			gap = p.distance_to(goal)
 			best = p
 	return best
+
+
+## True for a map with a tide or wind, which offers the Shoal Skiff in place
+## of the Basalt Crawler.
+func skiff_map() -> bool:
+	for feature in features:
+		if feature.kind == TIDE or feature.kind == WIND:
+			return true
+	return false
+
+
+## The lowest any tide over a spot gets, or -INF if none reaches it.
+func low_water_at(at: Vector2) -> float:
+	var level := -INF
+	for feature in features:
+		if feature.kind != TIDE:
+			continue
+		if feature.has("area") and not (feature.area as Rect2).has_point(at):
+			continue
+		level = maxf(level, float(feature.low))
+	return level
 
 
 ## The highest any tide over a spot gets, or -INF if none reaches it.

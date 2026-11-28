@@ -41,6 +41,7 @@ func _run() -> void:
 	var medium := small_spec()
 	medium.base_x = 380.0
 	_check_lineup(medium, MapSpec.MEDIUM, 5)
+	_check_skiff_lineup()
 	_check_pad_rules()
 	for kind in [MapSpec.RIDGES, MapSpec.CREST, MapSpec.CHANNEL, MapSpec.MESA, MapSpec.BASIN, MapSpec.CLIFF]:
 		checks.check(not small.spec.layers_of(kind).is_empty(), "the small spec has a %s layer" % kind)
@@ -106,8 +107,29 @@ func _check_lineup(spec: MapSpec, size: String, per_team: int) -> void:
 	checks.check(good, "a %s map gets %d pads a team and a neutral Sled" % [size, per_team])
 
 
+## On a tide or wind map the Shoal Skiff takes the Crawler's pad.
+func _check_skiff_lineup() -> void:
+	for kind in [MapSpec.TIDE, MapSpec.WIND]:
+		var spec := small_spec()
+		spec.base_x = 380.0
+		if kind == MapSpec.TIDE:
+			spec.add_tide(-5.0, 2.0, 200.0)
+		else:
+			spec.add_wind(90.0, 30.0, Vector2(4.0, 10.0), 20.0)
+		var list := spec.pad_list()
+		var skiffs := list.filter(func(pad: Dictionary) -> bool: return pad.kind == Vehicle.Kind.SKIFF)
+		var crawlers := list.filter(func(pad: Dictionary) -> bool: return pad.kind == Vehicle.Kind.TANK)
+		checks.check(skiffs.size() == 2 and crawlers.is_empty(), "a %s map gets a Shoal Skiff a team in place of the Crawler" % kind)
+	var gannet := GameMap.make("gannet_reach")
+	var dry := GameMap.make("white_signal")
+	checks.check(gannet.skiff_map() and not dry.skiff_map(), "Gannet Reach's tide puts a Skiff in its pad row")
+	gannet.free()
+	dry.free()
+
+
 ## The pad rules catch a Sled too far from the stand, a pad by the stand, an
-## aircraft pad under a mesa's side and a ground pad below high water.
+## aircraft pad under a mesa's side and a ground pad below high water, and
+## let a Skiff sit below high water but not below low water.
 func _check_pad_rules() -> void:
 	var spec := small_spec()
 	spec.add_tide(-20.0, 60.0, 300.0, 0.0, Rect2(-20.0, -140.0, 40.0, 40.0))
@@ -116,6 +138,7 @@ func _check_pad_rules() -> void:
 	spec.add_pad(Vehicle.Kind.TANK, 1, spec.base_place(1, 10.0, 0.0), PI * 0.5)
 	spec.add_pad(Vehicle.Kind.GUNSHIP, 0, Vector2(-90.0, 86.0), 0.0)
 	spec.add_pad(Vehicle.Kind.TANK, 0, Vector2(0.0, -120.0), 0.0)
+	spec.add_pad(Vehicle.Kind.SKIFF, 0, Vector2(0.0, -108.0), 0.0)
 	var map := MapBuilder.new(spec, null, false)
 	var problems := map.pad_problems()
 	var found := func(words: String) -> bool: return problems.any(func(problem: String) -> bool: return words in problem)
@@ -124,6 +147,8 @@ func _check_pad_rules() -> void:
 	checks.check(found.call("Needlewing pad at (-90, 86) has no clear climb"), "the pad rules want aircraft on open ground")
 	checks.check(found.call("Basalt Crawler pad at (0, -120) is below the high-water line"), "the pad rules keep ground pads above high water")
 	checks.check(not found.call("team 1 has no Sled"), "a Sled 40 m from the stand passes")
+	checks.check(not found.call("Shoal Skiff"), "a Skiff pad may sit below high water")
+	checks.check(spec.low_water_at(Vector2(0.0, -120.0)) == -20.0 and spec.low_water_at(Vector2.ZERO) == -INF, "low water is read from the tide over a spot")
 	if problems.size() != 4:
 		for problem in problems:
 			print("        " + problem)

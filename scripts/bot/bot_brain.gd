@@ -1141,7 +1141,7 @@ func _pass_flag(command: PlayerCommand) -> void:
 	if target == 0:
 		return
 	var mate := game.soldier(target)
-	if mate == null or mate.dead or mate.team != soldier.team or mate.vehicle_id != 0:
+	if mate == null or mate.dead or mate.team != soldier.team or (mate.vehicle_id != 0 and not game.catches_aboard(mate)):
 		pass_to = 0
 		return
 	var from := soldier.at()
@@ -1195,7 +1195,8 @@ func open_mate() -> int:
 	ids.sort()
 	for id: int in ids:
 		var mate := game.soldier(id)
-		if mate == null or mate == soldier or mate.team != team or mate.dead or mate.vehicle_id != 0:
+		# A Skiff's rear seat can catch too.
+		if mate == null or mate == soldier or mate.team != team or mate.dead or (mate.vehicle_id != 0 and not game.catches_aboard(mate)):
 			continue
 		var at := mate.at()
 		var flat := Vector2(at.x - pos.x, at.z - pos.z).length()

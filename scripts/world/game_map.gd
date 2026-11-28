@@ -351,10 +351,12 @@ func add_base_power(game: Match, team: int) -> void:
 		game.add_field(team, at, FIELD_SIZE)
 
 
-## The base's vehicle pads, clear of the flag deck.
+## The base's vehicle pads, clear of the flag deck. A map with a tide or
+## wind has a Shoal Skiff in the Crawler's place.
 func add_vehicle_pads(game: Match, team: int) -> void:
 	var anchors := route_graph.interest_points(RouteGraph.VEHICLE_PAD, team)
-	var lineup := [Vehicle.Kind.BIKE, Vehicle.Kind.TANK, Vehicle.Kind.GUNSHIP, Vehicle.Kind.BOMBER, Vehicle.Kind.TRANSPORT]
+	var ground := Vehicle.Kind.SKIFF if skiff_map() else Vehicle.Kind.TANK
+	var lineup := [Vehicle.Kind.BIKE, ground, Vehicle.Kind.GUNSHIP, Vehicle.Kind.BOMBER, Vehicle.Kind.TRANSPORT]
 	var sides: Array[Vector2] = [Vector2(-13, -24), Vector2(-13, 24), Vector2(6, -27), Vector2(6, 27), Vector2(-13, 57)]
 	for i in lineup.size():
 		var x := base_x(team) + front(team) * sides[i].x
@@ -364,6 +366,14 @@ func add_vehicle_pads(game: Match, team: int) -> void:
 			z = (i - 2) * 13.0
 		var pad := _vehicle_pad_at(team, lineup[i], Vector2(x, z))
 		game.fleet.add_pad(team, lineup[i], pad_spot(lineup[i], pad, asset_facing(team)), asset_facing(team))
+
+
+## True if the map has a tide or wind.
+func skiff_map() -> bool:
+	for feature in features:
+		if feature.kind == MapSpec.TIDE or feature.kind == MapSpec.WIND:
+			return true
+	return false
 
 
 ## Haul's neutral pad: an unpowered Sled beside the pod site, which either
