@@ -14,6 +14,8 @@ After the results, the server moves to the next arena. By default it starts on `
 
 Set `MODE=hold` for Capture and Hold. All maps support this mode. The round runs for `MINUTES`, and the team with the most points wins. Set `MIDFIELD_RESUPPLY=1` to add the ammo pad on Nightline Foundry and Gannet Reach. In Capture and Hold on Nightline Foundry, the team holding B can use the pad when the point is clear of enemies.
 
+Carrying a flag adds weight, which slows jetting and climbing and speeds up downhill skiing, most for light armour. Set `CLASSIC_FLAG=1` to turn that off.
+
 ## Ports
 
 | Default | Use |

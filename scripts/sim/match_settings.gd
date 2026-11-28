@@ -17,3 +17,5 @@ var flag_return_time := 30.0
 var flag_home_touch_range := 2.2
 var flag_touch_range := 1.6
 var stand_touch_range := 2.2
+## A carried flag adds no weight, as in plain Tribes CTF.
+var classic_flag := false

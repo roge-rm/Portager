@@ -445,6 +445,7 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 		still.pitch = pitch
 		command = still
 	var t := tuning
+	var weight := cargo_load()
 	yaw = wrapf(command.yaw, -PI, PI)
 	pitch = clampf(command.pitch, -PITCH_LIMIT, PITCH_LIMIT)
 	rotation = Vector3(0.0, yaw, 0.0)
@@ -460,17 +461,18 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 	jetting = command.has(PlayerCommand.JET) and energy > 0.0
 	skiing = grounded and ski_held and not jetting
 	if skiing:
-		_ski(wish_dir, delta)
+		_ski(wish_dir, delta, weight)
 		if jump_pressed:
 			velocity = velocity.slide(floor_normal) + Vector3.UP * t.jump_speed
 			grounded = false
 	elif grounded and dead:
 		horizontal = horizontal.limit_length(BODY_SKID_SPEED).move_toward(Vector3.ZERO, BODY_SKID_BRAKE * delta)
 	elif grounded and not jetting:
-		var target := wish * t.run_speed
+		var run_speed := t.run_speed * (1.0 - t.cargo_run_loss * weight)
+		var target := wish * run_speed
 		var along := horizontal.dot(wish_dir)
-		if along > t.run_speed:
-			target = wish_dir * maxf(along - t.overspeed_decay * delta, t.run_speed)
+		if along > run_speed:
+			target = wish_dir * maxf(along - t.overspeed_decay * delta, run_speed)
 		var rate := t.ground_accel if wish_dir != Vector3.ZERO else t.ground_friction
 		horizontal = horizontal.move_toward(target, rate * delta)
 		if jump_pressed:
@@ -493,7 +495,7 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 		energy = maxf(energy - t.energy_drain * delta, 0.0)
 		since_jet = 0.0
 		if v_y < t.jet_max_rise:
-			v_y = minf(v_y + t.jet_up_accel * delta, t.jet_max_rise)
+			v_y = minf(v_y + t.jet_up_accel * (1.0 - t.cargo_jet_loss * weight) * delta, t.jet_max_rise)
 		grounded = false
 	else:
 		since_jet += delta
@@ -665,13 +667,27 @@ func switch_pack(on: bool) -> void:
 		game.pack_switched.emit(entity_id, on)
 
 
+## How heavy the flag you carry is for you: its mass over yours, squared. 0
+## with no flag or in a Classic flag match.
+func cargo_load() -> float:
+	if game == null or game.settings.classic_flag or dead:
+		return 0.0
+	if game.carried_flag(entity_id) == null:
+		return 0.0
+	var share := Flag.CARGO_MASS / tuning.mass
+	return share * share
+
+
 ## Skiing on the ground: speed along the slope only, gravity along the slope
 ## speeds you up or slows you down, little friction, and pushing only steers.
-func _ski(wish_dir: Vector3, delta: float) -> void:
+func _ski(wish_dir: Vector3, delta: float, weight: float) -> void:
 	var t := tuning
 	var n := floor_normal
 	var v := velocity.slide(n)
-	v += Vector3.DOWN.slide(n) * t.gravity * delta
+	var pull := Vector3.DOWN.slide(n) * t.gravity * delta
+	# Cargo adds to the slope's pull going down and against you going up.
+	pull *= 1.0 + (t.cargo_ski_down if v.dot(pull) >= 0.0 else t.cargo_ski_up) * weight
+	v += pull
 	var speed := v.length()
 	if speed > 0.0:
 		# Blend down to the slope friction by about seven degrees.

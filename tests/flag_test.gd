@@ -204,8 +204,27 @@ func _run() -> void:
 	game._return_flag(flag0, 0)
 	game.set_state(carried)
 	checks.check(flag0.mode == Flag.Mode.CARRIED and flag0.carrier_id == b.entity_id, "a carried flag restores with its carrier")
+	await _cargo_load()
 	await _respawn_waves()
 	checks.finish(self)
+
+
+func _cargo_load() -> void:
+	reset()
+	checks.check(a.cargo_load() == 0.0, "no cargo load without the flag")
+	game._take_flag(game.flags[1], a)
+	var medium := a.cargo_load()
+	checks.check(medium > 0.0 and Flag.CARGO_MASS > 0.0, "carrying the flag loads the carrier")
+	a.set_loadout(Loadout.make(SoldierBody.Armour.LIGHT, [Weapon.DISC]))
+	var light := a.cargo_load()
+	a.set_loadout(Loadout.make(SoldierBody.Armour.HEAVY, [Weapon.DISC]))
+	var heavy := a.cargo_load()
+	checks.check(light > medium and medium > heavy and heavy > 0.0, "the load is lightest on heavy armour (%.2f, %.2f, %.2f)" % [light, medium, heavy])
+	game.settings.classic_flag = true
+	checks.check(a.cargo_load() == 0.0, "Classic flag has no cargo load")
+	game.settings.classic_flag = false
+	a.set_loadout(Loadout.standard())
+	reset()
 
 
 func _respawn_waves() -> void:

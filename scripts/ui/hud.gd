@@ -702,6 +702,16 @@ func _draw_status(u: float, avoid: Array[Rect2]) -> float:
 	var middle := clampf(size.x * 0.5, low + wide * 0.5, maxf(high - wide * 0.5, low + wide * 0.5))
 	InkUi.words(self, Vector2(middle, baseline), words, InkUi.Face.BLACK, px, InkUi.CREAM, HORIZONTAL_ALIGNMENT_CENTER, maxi(3, roundi(px * 0.22)))
 	top = _draw_kit(u, middle, top - 3.0 * u)
+	if soldier.cargo_load() > 0.0:
+		# The flag's weight, in a tag beside the SKI tag's place.
+		var cargo_px := _px(12.0)
+		var cargo_words := "+%d kg" % roundi(Flag.CARGO_MASS)
+		var cargo_wide := InkUi.width(cargo_words, InkUi.Face.BLACK, cargo_px) + 12.0 * u
+		var cargo := Rect2(middle + 30.0 * u, top - 22.0 * u, cargo_wide, 16.0 * u)
+		var cargo_line := maxf(1.0, 2.0 * u)
+		draw_rect(cargo, InkUi.INK)
+		draw_rect(cargo.grow(-cargo_line), InkUi.PINK)
+		InkUi.centred(self, cargo.get_center(), cargo_words, InkUi.Face.BLACK, cargo_px, _text_on(InkUi.PINK))
 	if soldier.ski_held:
 		# Orange while skiing on the ground, ink while held in the air.
 		var line := maxf(1.0, 2.0 * u)

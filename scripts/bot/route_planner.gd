@@ -34,8 +34,10 @@ var _tuning: Array[MovementTuning] = [
 
 ## Seconds to cross a link starting at speed v0 with energy e0, and the speed
 ## and energy at its end, as (seconds, speed, energy).
-func cross(link: RouteGraph.Link, v0: float, e0: float, armour: int = SoldierBody.Armour.MEDIUM) -> Vector3:
+func cross(link: RouteGraph.Link, v0: float, e0: float, armour: int = SoldierBody.Armour.MEDIUM, weight := 0.0) -> Vector3:
 	var t := _tuning[armour]
+	var climb := link.climb * (1.0 + (t.cargo_ski_up if link.climb > 0.0 else t.cargo_ski_down) * weight)
+	var jet_cost := 1.0 / (1.0 - t.cargo_jet_loss * weight)
 	e0 = minf(e0, t.energy_max)
 	var run := t.run_speed
 	var d3 := link.distance
@@ -59,14 +61,14 @@ func cross(link: RouteGraph.Link, v0: float, e0: float, armour: int = SoldierBod
 		if need > e0:
 			wait = minf(need - e0, t.energy_max - e0) / t.energy_refill + t.refill_delay
 			e0 = minf(need, t.energy_max)
-	var v2 := v0 * v0 - 2.0 * g * link.climb * (1.0 if link.climb > 0.0 else DROP_KEEP)
+	var v2 := v0 * v0 - 2.0 * g * climb * (1.0 if climb > 0.0 else DROP_KEEP)
 	var energy := e0
 	var used := 0.0
-	if link.climb > 0.0 and v2 < CRUISE_SPEED * CRUISE_SPEED and energy > 0.0:
-		var want := (CRUISE_SPEED * CRUISE_SPEED - v2) / (2.0 * g) * RouteGraph.ENERGY_PER_METRE
+	if climb > 0.0 and v2 < CRUISE_SPEED * CRUISE_SPEED and energy > 0.0:
+		var want := (CRUISE_SPEED * CRUISE_SPEED - v2) / (2.0 * g) * RouteGraph.ENERGY_PER_METRE * jet_cost
 		used = minf(want, energy)
 		energy -= used
-		v2 += used / RouteGraph.ENERGY_PER_METRE * 2.0 * g
+		v2 += used / jet_cost / RouteGraph.ENERGY_PER_METRE * 2.0 * g
 	var v1 := clampf(sqrt(maxf(v2, 0.0)), run, t.max_speed * 0.75)
 	var seconds := wait + d3 / maxf((maxf(v0, run) + v1) * 0.5, run)
 	if used == 0.0:
@@ -84,6 +86,8 @@ class Search:
 	var speed := 0.0
 	var energy := 0.0
 	var armour: int = SoldierBody.Armour.MEDIUM
+	## The load of a carried flag on the bot, from Soldier.cargo_load().
+	var weight := 0.0
 	var avoid := {}
 	var heading := Vector2.ZERO
 	## Teams whose force fields are shut to this search, as bits (1 << team).
@@ -109,7 +113,7 @@ class Search:
 	## The search as plain data for a saved state, without the graph.
 	func to_state() -> Dictionary:
 		return {
-			"start": start, "goal": goal, "speed": speed, "energy": energy, "armour": armour,
+			"start": start, "goal": goal, "speed": speed, "energy": energy, "armour": armour, "weight": weight,
 			"avoid": avoid.duplicate(), "heading": heading, "shut": shut, "key": key.duplicate(),
 			"expanded": expanded, "done": done, "result": PackedInt32Array(result),
 			"cost": cost.duplicate(), "speeds": speeds.duplicate(), "energies": energies.duplicate(),
@@ -126,6 +130,7 @@ class Search:
 		search.avoid = state.avoid.duplicate()
 		search.shut = state.get("shut", 0)
 		search.armour = state.get("armour", SoldierBody.Armour.MEDIUM)
+		search.weight = state.get("weight", 0.0)
 		search.key = state.key.duplicate()
 		search.result.assign(Array(state.result))
 		for field: String in ["cost", "speeds", "energies", "came", "closed", "heap_key", "heap_at"]:
@@ -137,20 +142,21 @@ class Search:
 ## there's no way. avoid maps links to extra seconds, heading is the flat
 ## direction the bot is moving in, if it's moving, and shut holds the teams
 ## whose force fields it can't pass, as bits (1 << team).
-func plan(graph: RouteGraph, start: int, goal: int, speed: float, energy: float, avoid := {}, heading := Vector2.ZERO, shut := 0, armour: int = SoldierBody.Armour.MEDIUM) -> Array[int]:
-	var search := begin(graph, start, goal, speed, energy, avoid, heading, shut, armour)
+func plan(graph: RouteGraph, start: int, goal: int, speed: float, energy: float, avoid := {}, heading := Vector2.ZERO, shut := 0, armour: int = SoldierBody.Armour.MEDIUM, weight := 0.0) -> Array[int]:
+	var search := begin(graph, start, goal, speed, energy, avoid, heading, shut, armour, weight)
 	step(search, -1)
 	return search.result
 
 
 ## A search for plan() to run with step().
-func begin(graph: RouteGraph, start: int, goal: int, speed: float, energy: float, avoid := {}, heading := Vector2.ZERO, shut := 0, armour: int = SoldierBody.Armour.MEDIUM) -> Search:
+func begin(graph: RouteGraph, start: int, goal: int, speed: float, energy: float, avoid := {}, heading := Vector2.ZERO, shut := 0, armour: int = SoldierBody.Armour.MEDIUM, weight := 0.0) -> Search:
 	var search := Search.new()
 	search.graph = graph
 	search.start = start
 	search.goal = goal
 	search.speed = speed
 	search.armour = armour
+	search.weight = weight
 	search.energy = minf(energy, _tuning[armour].energy_max)
 	search.avoid = avoid
 	search.heading = heading
@@ -228,6 +234,9 @@ func step(search: Search, budget: int) -> bool:
 	var refill_delay := t.refill_delay
 	var energy_max := t.energy_max
 	var top := t.max_speed * 0.75
+	var climb_up := 1.0 + t.cargo_ski_up * search.weight
+	var climb_down := 1.0 + t.cargo_ski_down * search.weight
+	var jet_cost := 1.0 / (1.0 - t.cargo_jet_loss * search.weight)
 	while true:
 		if heap_n == 0:
 			finished = true
@@ -309,14 +318,15 @@ func step(search: Search, budget: int) -> bool:
 					crossed = Vector3(TOO_STEEP, run, 0.0)
 				else:
 					var climb := slot_climb[s]
+					climb *= climb_up if climb > 0.0 else climb_down
 					var v2 := v_in * v_in - 2.0 * gravity * climb * (1.0 if climb > 0.0 else DROP_KEEP)
 					var left := e_in
 					var used := 0.0
 					if climb > 0.0 and v2 < CRUISE_SPEED * CRUISE_SPEED and left > 0.0:
-						var want := (CRUISE_SPEED * CRUISE_SPEED - v2) / (2.0 * gravity) * RouteGraph.ENERGY_PER_METRE
+						var want := (CRUISE_SPEED * CRUISE_SPEED - v2) / (2.0 * gravity) * RouteGraph.ENERGY_PER_METRE * jet_cost
 						used = minf(want, left)
 						left -= used
-						v2 += used / RouteGraph.ENERGY_PER_METRE * 2.0 * gravity
+						v2 += used / jet_cost / RouteGraph.ENERGY_PER_METRE * 2.0 * gravity
 					var v1 := clampf(sqrt(maxf(v2, 0.0)), run, top)
 					var seconds := wait + slot_distance[s] / maxf((maxf(v_in, run) + v1) * 0.5, run)
 					if used == 0.0:

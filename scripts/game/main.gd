@@ -55,7 +55,8 @@ func _ready() -> void:
 	var captures := setup.capture_limit if connection == null else connection.captures
 	var hold: bool = setup.hold if connection == null else not connection.initial.get("hold_points", []).is_empty()
 	var resupply := setup.resupply if connection == null else false
-	game = ArenaMatch.make(self, map, minutes, captures, 1, 8, hold, resupply)
+	var classic_flag: bool = setup.classic_flag if connection == null else connection.classic_flag
+	game = ArenaMatch.make(self, map, minutes, captures, 1, 8, hold, resupply, classic_flag)
 	game.match_over.connect(_on_match_over)
 	input = LocalInput.new()
 	add_child(input)

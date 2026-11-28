@@ -38,6 +38,7 @@ func _initialize() -> void:
 	var bumps := TestWorld.mesh_surface(root, _bump_height, -100.0, 800.0, 4.0)
 	bumps.position.z = 3000.0
 	game = Match.new(3)
+	game.add_flag(1, Vector3(0.0, 0.0, 5000.0), Vector3(0.0, 2.0, 5000.0))
 	root.add_child(game)
 	soldier = game.add_soldier(0, Transform3D(Basis.IDENTITY, on_slope(30.0) + Vector3.UP * 0.3), input)
 	_run.call_deferred()
@@ -175,7 +176,52 @@ func _run() -> void:
 	await ticks(60)
 	var surface := on_slope(soldier.global_position.x).y
 	checks.check(soldier.global_position.y > surface - 0.05, "diving into the slope stays on top (%.2f m above)" % (soldier.global_position.y - surface))
+	await _check_cargo()
 	checks.finish(self)
+
+
+## Downhill speed, uphill speed and the jet's net lift for an armour, empty
+## or with the enemy flag on its back.
+func _cargo_run(armour: int, carrying: bool) -> Vector3:
+	var flag := game.flags[1]
+	flag.send_home()
+	soldier.set_loadout(Loadout.make(armour, [Weapon.DISC]))
+	if carrying:
+		game._take_flag(flag, soldier)
+	input.command.yaw = PI * 0.5
+	input.command.buttons = PlayerCommand.SKI
+	soldier.set_state(_state_with(on_slope(30.0) + Vector3.UP * 0.05, Vector3.ZERO))
+	await ticks(120)
+	var down := soldier.velocity.length()
+	var uphill := Vector3(-cos(deg_to_rad(ANGLE)), sin(deg_to_rad(ANGLE)), 0.0) * 25.0
+	soldier.set_state(_state_with(on_slope(150.0) + Vector3.UP * 0.05, uphill))
+	await ticks(60)
+	var up := soldier.velocity.length()
+	input.command.buttons = PlayerCommand.JET
+	soldier.set_state(_state_with(Vector3(0.0, 500.0, 2000.0), Vector3.ZERO))
+	await ticks(30)
+	var lift := soldier.velocity.y / 0.5
+	input.command.buttons = 0
+	flag.send_home()
+	return Vector3(down, up, lift)
+
+
+func _check_cargo() -> void:
+	var light_empty := await _cargo_run(SoldierBody.Armour.LIGHT, false)
+	var light_load := await _cargo_run(SoldierBody.Armour.LIGHT, true)
+	var heavy_empty := await _cargo_run(SoldierBody.Armour.HEAVY, false)
+	var heavy_load := await _cargo_run(SoldierBody.Armour.HEAVY, true)
+	game.settings.classic_flag = true
+	var light_classic := await _cargo_run(SoldierBody.Armour.LIGHT, true)
+	game.settings.classic_flag = false
+	checks.check(light_load.y < light_empty.y - 1.0, "a carrying light climbs slower than an empty one (%.1f against %.1f m/s)" % [light_load.y, light_empty.y])
+	checks.check(light_load.z < light_empty.z * 0.75 and light_load.z > light_empty.z * 0.65, "a carrying light has about 30%% less net jet lift (%.1f against %.1f m/s²)" % [light_load.z, light_empty.z])
+	var light_lost := light_empty.z - light_load.z
+	var heavy_lost := heavy_empty.z - heavy_load.z
+	checks.check(heavy_lost < light_lost * 0.5 and heavy_load.z > heavy_empty.z * 0.8, "a carrying heavy loses less jet lift than a light (%.2f against %.2f m/s²)" % [heavy_lost, light_lost])
+	checks.check(light_empty.y - light_load.y > heavy_empty.y - heavy_load.y, "and less climbing speed (heavy %.1f to %.1f, down %.1f to %.1f m/s)" % [heavy_empty.y, heavy_load.y, heavy_empty.x, heavy_load.x])
+	checks.check(light_load.x > light_empty.x and light_load.x < light_empty.x * 1.08, "skiing downhill is a little faster carrying (%.1f against %.1f m/s)" % [light_load.x, light_empty.x])
+	checks.check(light_classic.distance_to(light_empty) < 0.1, "Classic flag removes the weight (%s against %s)" % [light_classic, light_empty])
 
 
 func _check_flat_braking() -> void:

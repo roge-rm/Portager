@@ -1279,7 +1279,7 @@ func _replan() -> void:
 	# In the bot phase the search takes its first points after work(), from
 	# the tick's shared pool; outside it, at once.
 	var first := 0 if Soldier.use_snapshot else BotDirector.SEARCH_FIRST
-	_search = director.begin_plan(start, goal_point, soldier.vel(), soldier.energy, avoid_links, first, director.shut_for(soldier.team), soldier.loadout.armour)
+	_search = director.begin_plan(start, goal_point, soldier.vel(), soldier.energy, avoid_links, first, director.shut_for(soldier.team), soldier.loadout.armour, soldier.cargo_load())
 	if not Soldier.use_snapshot:
 		director.owe_points(_search.expanded)
 	_search_tick = game.tick

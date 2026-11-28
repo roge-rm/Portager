@@ -43,6 +43,14 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _runner_armour() -> void:
+	var L := SoldierBody.Armour.LIGHT
+	var M := SoldierBody.Armour.MEDIUM
+	var H := SoldierBody.Armour.HEAVY
+	checks.check(TeamCommander.runner_rank(L, 0.0) < TeamCommander.runner_rank(M, 0.0) and TeamCommander.runner_rank(M, 0.0) < TeamCommander.runner_rank(H, 0.0), "on a flat or downhill haul the lighter armour runs the flag")
+	checks.check(TeamCommander.runner_rank(H, 60.0) < TeamCommander.runner_rank(L, 60.0), "on a long climb home the heavy armour runs the flag")
+
+
 func ticks(n: int) -> void:
 	for i in n:
 		await physics_frame
@@ -50,6 +58,7 @@ func ticks(n: int) -> void:
 
 func _run() -> void:
 	_plan_counts()
+	_runner_armour()
 	_read_person()
 	map = OchreFold.new()
 	root.add_child(map)

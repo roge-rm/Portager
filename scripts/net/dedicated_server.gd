@@ -28,6 +28,7 @@ var minutes := 20
 var captures := 5
 var hold := false
 var resupply := false
+var classic_flag := false
 var game_port := MatchProtocol.GAME_PORT
 var discovery_port := MatchProtocol.DISCOVERY_PORT
 var web_port := MatchProtocol.WEB_PORT
@@ -56,6 +57,7 @@ func _ready() -> void:
 	rotation = ServerRotation.new(OS.get_environment("PORTAGER_ROTATION"), map_name, hold)
 	_apply_rotation(rotation.current())
 	resupply = OS.get_environment("PORTAGER_MIDFIELD_RESUPPLY") == "1"
+	classic_flag = OS.get_environment("PORTAGER_CLASSIC_FLAG") == "1"
 	teams = _setting("TEAM_SIZE", 8, 1, MatchProtocol.MAX_TEAM_SIZE)
 	minutes = _setting("MINUTES", 20, 1, 60)
 	captures = _setting("CAPTURES", 5, 1, 20)
@@ -109,7 +111,7 @@ func _new_round() -> void:
 		rotation.align(map_name, hold)
 	map = GameMap.make(map_name)
 	add_child(map)
-	game = ArenaMatch.make(self, map, minutes, captures, epoch, maxi(8, teams), hold, resupply)
+	game = ArenaMatch.make(self, map, minutes, captures, epoch, maxi(8, teams), hold, resupply, classic_flag)
 	game.running = false
 	director = BotDirector.new(game, map.route_graph)
 	for team in 2:
@@ -288,7 +290,7 @@ func _welcome(id: int) -> void:
 	var state := _state()
 	state["bot_names"] = director.callsigns
 	_send(id, {"kind": "welcome", "round": epoch, "map": map_name, "minutes": minutes,
-		"captures": captures, "player": assignments[id].soldier.entity_id, "name": server_name,
+		"captures": captures, "classic_flag": classic_flag, "player": assignments[id].soldier.entity_id, "name": server_name,
 		"state": _team_snapshot(state, assignments[id].soldier.team)}, 0, true)
 
 

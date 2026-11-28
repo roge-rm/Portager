@@ -477,6 +477,23 @@ static func plan_counts(size: int, situation: Dictionary) -> Dictionary:
 	return c
 
 
+## How much a soldier in this armour suits running the flag home up a haul that
+## climbs this many metres: lower is better. Light and medium are quicker on
+## the flat, and the weight costs them more the more the haul climbs.
+static func runner_rank(armour: int, climb: float) -> float:
+	var t := MovementTuning.for_armour(armour)
+	var share := Flag.CARGO_MASS / t.mass
+	var slow: float = [0.0, 0.15, 0.3][clampi(armour, 0, 2)]
+	return slow + share * share * maxf(climb, 0.0) / 30.0
+
+
+## Metres the way home climbs from their stand to ours, 0 with no weight.
+func _haul_climb() -> float:
+	if game.settings.classic_flag or not game.stands.has(team) or not game.stands.has(1 - team):
+		return 0.0
+	return game.stands[team].y - game.stands[1 - team].y
+
+
 func _situation() -> Dictionary:
 	var own: Flag = game.flags.get(team)
 	var theirs: Flag = game.flags.get(1 - team)
@@ -824,6 +841,11 @@ func _assign(force: bool) -> void:
 				var b_reserved := _has_vehicle_work(b.soldier.entity_id)
 				if a_reserved != b_reserved:
 					return not a_reserved
+			var haul := _haul_climb()
+			var a_rank := runner_rank(a.soldier.loadout.armour, haul)
+			var b_rank := runner_rank(b.soldier.loadout.armour, haul)
+			if not is_equal_approx(a_rank, b_rank):
+				return a_rank < b_rank
 		return a.soldier.entity_id < b.soldier.entity_id)
 	for brain: BotBrain in ordered:
 		var role: int = next[brain]

@@ -15,6 +15,7 @@ const MAP_TITLES: Array[String] = [
 var setup: MatchSetup
 var _rows: VBoxContainer
 var _supply_row: Control
+var _flag_row: Control
 var _captures_row: Control
 
 
@@ -73,6 +74,7 @@ func _row(words: String, choices: Array[String], index: int, key: String, values
 func _update_mode_rows() -> void:
 	_supply_row.visible = setup.map in GameMap.RESUPPLY_ARENAS
 	_captures_row.visible = not setup.hold
+	_flag_row.visible = not setup.hold
 
 
 static func _numbers(top: int) -> Array[String]:
@@ -112,4 +114,5 @@ func _build() -> void:
 	for n in MatchSetup.CAPTURE_LIMITS:
 		captures.append(str(n))
 	_captures_row = _row("Captures to win", captures, MenuKit.nearest(MatchSetup.CAPTURE_LIMITS, setup.capture_limit), "capture_limit", MatchSetup.CAPTURE_LIMITS)
+	_flag_row = _row("Classic flag", ["Off", "On"], int(setup.classic_flag), "classic_flag", [false, true])
 	_update_mode_rows()

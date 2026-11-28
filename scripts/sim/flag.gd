@@ -10,6 +10,8 @@ enum Mode { HOME, CARRIED, DROPPED }
 
 const POLE := 4.0
 const CLOTH := Vector2(2.0, 1.2)
+## Mass in kg added to whoever carries it, unless the match is Classic flag.
+const CARGO_MASS := MovementTuning.CARGO_MASS
 
 var entity_id := 0
 var team := 0

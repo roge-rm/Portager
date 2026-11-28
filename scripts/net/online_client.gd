@@ -16,6 +16,7 @@ var initial: Dictionary = {}
 var map_name := ""
 var minutes := 20
 var captures := 5
+var classic_flag := false
 var player_id := 0
 var latest: Dictionary = {}
 var latest_ack := 0
@@ -69,6 +70,7 @@ func _receive(_id: int, packet: PackedByteArray) -> void:
 			map_name = message.map
 			minutes = int(message.get("minutes", 20))
 			captures = int(message.get("captures", 5))
+			classic_flag = message.get("classic_flag") == true
 			initial = state
 			latest.clear()
 			commands.clear()

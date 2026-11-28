@@ -73,6 +73,19 @@ extends Resource
 ## Seconds after letting go of the jet before energy starts to refill.
 @export var refill_delay := 0.8
 
+@export_group("Cargo")
+## Mass of a carried flag in kg. The load on a soldier is this over their mass,
+## squared, so heavy armour feels it least.
+const CARGO_MASS := 40.0
+## Share of jet thrust lost at a load of 1.
+@export var cargo_jet_loss := 0.3
+## Share of run speed lost at a load of 1.
+@export var cargo_run_loss := 0.15
+## Extra slope gravity going downhill while skiing, at a load of 1.
+@export var cargo_ski_down := 0.12
+## Extra slope gravity against you going uphill while skiing, at a load of 1.
+@export var cargo_ski_up := 0.5
+
 @export_group("Body")
 @export var height := 1.8
 @export var radius := 0.4
