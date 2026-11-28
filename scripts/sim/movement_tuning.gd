@@ -44,6 +44,18 @@ extends Resource
 @export var wear_friction_cut := 0.5
 @export var wear_full := 0.5
 
+@export_group("Water and wind")
+## Water deeper than wade_depth over your feet slows you, all the way from
+## wade_full, in metres. At full depth running loses water_run_loss of its
+## speed and skiing loses water_ski_brake m/s every second.
+@export var wade_depth := 0.3
+@export var wade_full := 1.2
+@export var water_run_loss := 0.55
+@export var water_ski_brake := 40.0
+## While jetting the wind pushes you by wind_jet_push of its speed every
+## second, in m/s² per m/s of wind.
+@export var wind_jet_push := 0.3
+
 @export_group("Drag")
 ## Speed with no drag. Above it drag is drag * (speed - drag_free_speed)²,
 ## which would top out at 80 m/s on a 30° slope and past it falling, so the
@@ -140,4 +152,5 @@ static func for_armour(armour: int) -> MovementTuning:
 			t.jet_up_accel = 26.0
 			t.jet_side_speed = 11.0
 			t.energy_refill = 20.0
+			t.wind_jet_push = 0.2
 	return t

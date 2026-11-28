@@ -11,6 +11,11 @@ const SEA := Color("47768b")
 func _init() -> void:
 	super("Gannet Reach", 382.0, HEADLAND_HEIGHT, 90.0, 295, _colours(), Vector2(485, 245),
 		["cliff path", "causeway", "tidal flats"])
+	# The tide fills the creek across the tidal flats and wets the low
+	# flats at its top, while the causeway and cliff path stay dry.
+	var spec := MapSpec.new()
+	spec.add_tide(-5.0, 2.6, 240.0, 0.1, Rect2(), SEA)
+	features = spec.features
 
 
 static func _colours() -> Palette:

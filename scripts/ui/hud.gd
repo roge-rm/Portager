@@ -38,6 +38,8 @@ const COMPASS_NAMES: Array[String] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"
 const BOLT_ROOM := 16.0
 ## Seconds your generator's marker shows after it's hit.
 const GENERATOR_HIT_TIME := 4.0
+## A storm mark shows this many seconds before one.
+const STORM_WARNING := 30.0
 
 var soldier: Soldier
 var device := LocalInput.Device.KEYBOARD
@@ -83,6 +85,10 @@ var _energy_show := 0.0
 var _health_full_for := 0.0
 var _energy_full_for := 0.0
 var _compass := Rect2()
+## Seconds until a storm, from WorldState.storm_in(), and the tick it was
+## worked out at.
+var _storm_in := -1.0
+var _storm_tick := -1
 ## The touch controls' rects for this frame, from _touch_rects().
 var _avoid: Array[Rect2] = []
 var _marker_banners: Array[Rect2] = []
@@ -695,7 +701,32 @@ func _draw_compass(u: float, width: float, y: float) -> float:
 		var at := Vector2(mid + rel / span * reach, y + height * 0.5)
 		_diamond(at, height * 0.44, point.colour())
 		InkUi.centred(self, at, point.letter, InkUi.Face.BLACK, _px(9.0), InkUi.INK)
+	_draw_storm_mark(u, Vector2(rect.end.x + 16.0 * u, y + height * 0.5))
 	return tip.y
+
+
+## A cloud beside the compass: grey and pulsing while a storm is under
+## STORM_WARNING seconds away, cream with rain under it while one is on.
+func _draw_storm_mark(u: float, at: Vector2) -> void:
+	var world := game.world_state
+	if world.tick != _storm_tick:
+		_storm_tick = world.tick
+		_storm_in = world.storm_in(STORM_WARNING)
+	if _storm_in < 0.0:
+		return
+	var on := _storm_in == 0.0
+	var alpha := 1.0 if on else 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)
+	var line := maxf(1.5, 1.5 * u)
+	var puffs: Array[Vector3] = [Vector3(-5.0, 1.0, 3.6), Vector3(0.0, -1.5, 4.8), Vector3(5.0, 1.0, 3.6)]
+	var fill := Color(InkUi.CREAM, alpha) if on else Color(InkUi.BROWN_GREY, alpha)
+	for puff in puffs:
+		draw_circle(at + Vector2(puff.x, puff.y) * u, (puff.z + 1.2) * u, Color(InkUi.INK, alpha))
+	for puff in puffs:
+		draw_circle(at + Vector2(puff.x, puff.y) * u, puff.z * u, fill)
+	if on:
+		for k in 3:
+			var top := at + Vector2((k - 1) * 4.5 + 1.0, 6.5) * u
+			InkUi.stroke(self, top, top + Vector2(-2.0, 5.0) * u, Color(InkUi.CREAM, alpha), line)
 
 
 ## Health and energy as thin arcs either side of the crosshair, health on the

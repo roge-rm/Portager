@@ -13,6 +13,10 @@ const MARK := Color("cf9458")
 func _init() -> void:
 	super("White Signal", 318.0, 56.0, 102.0, 726, _colours(), Vector2(418.0, 253.0),
 		["north cornice", "signal tunnel", "south snowfield"])
+	# A storm closes in for a minute and a half in each five.
+	var spec := MapSpec.new()
+	spec.add_storm(1200.0, 150.0, 300.0, 90.0, 20.0)
+	features = spec.features
 
 
 static func _colours() -> Palette:

@@ -59,6 +59,9 @@ var speed := 0.0
 var gravity := 0.0
 ## Share of speed lost per second.
 var drag := 0.0
+## How hard the wind pushes a shot: m/s² per m/s of wind, 0 for shots too
+## fast to feel it.
+var wind := 0.0
 ## Share of the shooter's velocity added to the projectile's.
 var inherit := 0.0
 ## Seconds before the projectile is gone if it hits nothing.
@@ -146,6 +149,7 @@ static func make_all() -> Array[Weapon]:
 	grenades.speed = 40.0
 	grenades.gravity = 20.0
 	grenades.inherit = 0.5
+	grenades.wind = 0.3
 	grenades.bounces = -1
 	grenades.bounce_keep = 0.5
 	grenades.fuse = 2.0
@@ -166,6 +170,7 @@ static func make_all() -> Array[Weapon]:
 	mortar.speed = 35.0
 	mortar.gravity = 18.0
 	mortar.inherit = 0.5
+	mortar.wind = 0.35
 	mortar.bounces = -1
 	mortar.bounce_keep = 0.5
 	mortar.fuse = 3.0
@@ -187,6 +192,7 @@ static func make_all() -> Array[Weapon]:
 	plasma.self_damage_share = 0.5
 	plasma.speed = 55.0
 	plasma.inherit = 0.5
+	plasma.wind = 0.25
 	plasma.lifetime = 4.0
 	plasma.fire_interval = 0.5
 	plasma.ammo = 30
@@ -233,6 +239,7 @@ static func make_all() -> Array[Weapon]:
 	hand_grenade.speed = 20.0
 	hand_grenade.gravity = 20.0
 	hand_grenade.inherit = 0.5
+	hand_grenade.wind = 0.3
 	hand_grenade.bounces = -1
 	hand_grenade.bounce_keep = 0.5
 	hand_grenade.fuse = 2.5

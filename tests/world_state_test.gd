@@ -5,6 +5,7 @@ extends SceneTree
 ## the defaults, wear adds up, caps and fades, a match's get_state() and
 ## set_state() carry it all, and snapshot deltas are empty when nothing
 ## changed and bring a client to the server's state, lost snapshots and all.
+## The timeline isn't sent: a client works it out from the seed and tick.
 ##   tools/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path . -s tests/world_state_test.gd
 
 const GRID_CORNER := Vector2(-768.0, -768.0)
@@ -238,5 +239,10 @@ func _check_snapshots(spec: MapSpec) -> void:
 	steady.step(60 * 30)
 	steady.step(60 * 30 + WorldState.WINDOW + 4)
 	var quiet := steady.snapshot()
-	print("  a snapshot with only the timeline moving is %d bytes (%s)" % [var_to_bytes(quiet).size(), quiet.keys()])
-	checks.check(var_to_bytes(quiet).size() < 80 and not quiet.has("c"), "a snapshot without wear carries only the timeline values that changed")
+	checks.check(quiet.is_empty(), "a snapshot with only the timeline moving is empty")
+	var joined := _world(spec, 2)
+	joined.set_state(steady.get_state(), steady.tick)
+	joined.set_state({}, steady.tick + 600)
+	steady.step(steady.tick + 600)
+	checks.check([joined.tide_cm, joined.wind_dm, joined.sight] == [steady.tide_cm, steady.wind_dm, steady.sight],
+		"a client works the tide, wind and visibility out from the seed and the tick")

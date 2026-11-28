@@ -10,10 +10,7 @@ static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed
 	game.start_clock()
 	game.terrain = map.terrain
 	game.arena = map
-	var features: Array[Dictionary] = []
-	if map is MapBuilder:
-		features = (map as MapBuilder).spec.features
-	game.world_state.setup(features, seed)
+	game.world_state.setup(map.features, seed)
 	if map.terrain != null:
 		game.world_state.setup_grid(map.terrain.origin, map.terrain.size())
 	var sites: Array[Vector2] = []

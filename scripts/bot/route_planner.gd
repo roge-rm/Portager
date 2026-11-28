@@ -36,6 +36,10 @@ var _tuning: Array[MovementTuning] = [
 ## Per graph point, how worn the ground there is (0 to 1), or empty for
 ## none. BotDirector refreshes it on fixed ticks, outside the bot phase.
 var worn := PackedFloat32Array()
+## Per graph point, 1 where water over it is too deep to cross, or empty for
+## none. Routes don't go through flooded points, though one can end at one.
+## BotDirector refreshes it with worn.
+var flooded := PackedByteArray()
 
 
 ## Seconds to cross a link starting at speed v0 with energy e0, and the speed
@@ -245,6 +249,8 @@ func step(search: Search, budget: int) -> bool:
 	var jet_cost := 1.0 / (1.0 - t.cargo_jet_loss * search.weight)
 	var worn_points := worn if worn.size() == points.size() else PackedFloat32Array()
 	var use_worn := not worn_points.is_empty()
+	var flooded_points := flooded if flooded.size() == points.size() else PackedByteArray()
+	var use_flooded := not flooded_points.is_empty()
 	while true:
 		if heap_n == 0:
 			finished = true
@@ -293,6 +299,8 @@ func step(search: Search, budget: int) -> bool:
 			if closed[to] != 0:
 				continue
 			if shut != 0 and slot_field[s] >= 0 and (shut & (1 << slot_field[s])) != 0:
+				continue
+			if use_flooded and flooded_points[to] != 0 and to != goal:
 				continue
 			# Turning loses the speed across the new way, and turning back
 			# all but stops you.

@@ -125,7 +125,9 @@ func step(delta: float) -> void:
 		var floor_y := maxf(ground_at(hull.position), ground_at(probe)) if probe != hull.position else ground_at(probe)
 		var start := hull.global_position
 		var load := Flag.CARGO_MASS if not game.settings.classic_flag and game.towed_by(id) != null else 0.0
-		var incoming := hull.drive(pilot, floor_y, delta, load)
+		var wind := game.world_state.wind_at(hull.position) if hull.flies() else Vector3.ZERO
+		var wall := Vector3.ZERO if hull.flies() else _deep_water_ahead(hull, pilot)
+		var incoming := hull.drive(pilot, floor_y, delta, load, wind, wall)
 		if not game.over:
 			if pilot != null and incoming.length_squared() > IMPACT_SPEED * IMPACT_SPEED:
 				_ram_soldiers(hull, start, incoming)
@@ -162,6 +164,28 @@ func step(delta: float) -> void:
 		pad.remaining = maxf(0.0, pad.remaining - delta)
 		if pad.remaining <= 0.0:
 			_spawn(pad)
+
+
+## The flat way a ground vehicle is heading, by its speed or else its
+## driver's push, if water ahead is deeper than Vehicle.FORD_DEPTH and no
+## shallower than under it, so it can always back out. Zero otherwise.
+func _deep_water_ahead(hull: Vehicle, pilot: PlayerCommand) -> Vector3:
+	var world := game.world_state
+	if world.tide_cm == WorldState.DRY_CM:
+		return Vector3.ZERO
+	var way := Vector3(hull.velocity.x, 0.0, hull.velocity.z)
+	if way.length_squared() < 0.25:
+		if pilot == null or pilot.move.length_squared() < 0.01:
+			return Vector3.ZERO
+		way = Basis(Vector3.UP, hull.yaw) * Vector3(pilot.move.x, 0.0, -pilot.move.y)
+	way = way.normalized()
+	var ahead := hull.position + way * (Vehicle.SIZE[hull.kind].z * 0.5 + 2.0)
+	var level := world.water_level_at(ahead)
+	var deep := level - ground_at(ahead)
+	if deep <= Vehicle.FORD_DEPTH:
+		return Vector3.ZERO
+	var here := world.water_level_at(hull.position) - ground_at(hull.position)
+	return way if deep >= here - 0.05 else Vector3.ZERO
 
 
 func ground_at(at: Vector3) -> float:

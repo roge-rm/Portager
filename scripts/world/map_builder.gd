@@ -39,6 +39,7 @@ var _cliff_list: Array[Vector4] = []
 ## with_graph false leaves out the route graph, for a backdrop with no bots.
 func _init(map_spec: MapSpec, colours: Palette = null, with_graph := true) -> void:
 	spec = map_spec
+	features = spec.features
 	name = spec.title.replace(" ", "")
 	title = spec.title
 	var started := Time.get_ticks_usec()

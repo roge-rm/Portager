@@ -14,6 +14,10 @@ const BRIDGE_MARK := Color("ecb98e")
 func _init() -> void:
 	super("Glass Ravine", 324.0, 39.0, 87.0, 138, _colours(), Vector2(424.0, 206.0),
 		["north ledge", "ravine floor", "south ledge"])
+	# Wind across the ravine towards the south ledge, swinging and gusting.
+	var spec := MapSpec.new()
+	spec.add_wind(90.0, 40.0, Vector2(3.0, 11.0), 12.0)
+	features = spec.features
 
 
 static func _colours() -> Palette:

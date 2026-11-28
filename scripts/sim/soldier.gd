@@ -453,6 +453,7 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 		command = still
 	var t := tuning
 	var weight := cargo_load()
+	var wade := wading()
 	yaw = wrapf(command.yaw, -PI, PI)
 	pitch = clampf(command.pitch, -PITCH_LIMIT, PITCH_LIMIT)
 	rotation = Vector3(0.0, yaw, 0.0)
@@ -468,14 +469,14 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 	jetting = command.has(PlayerCommand.JET) and energy > 0.0
 	skiing = grounded and ski_held and not jetting
 	if skiing:
-		_ski(wish_dir, delta, weight)
+		_ski(wish_dir, delta, weight, wade)
 		if jump_pressed:
 			velocity = velocity.slide(floor_normal) + Vector3.UP * t.jump_speed
 			grounded = false
 	elif grounded and dead:
 		horizontal = horizontal.limit_length(BODY_SKID_SPEED).move_toward(Vector3.ZERO, BODY_SKID_BRAKE * delta)
 	elif grounded and not jetting:
-		var run_speed := t.run_speed * (1.0 - t.cargo_run_loss * weight)
+		var run_speed := t.run_speed * (1.0 - t.cargo_run_loss * weight) * (1.0 - t.water_run_loss * wade)
 		var target := wish * run_speed
 		var along := horizontal.dot(wish_dir)
 		if along > run_speed:
@@ -501,6 +502,8 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 	if jetting:
 		energy = maxf(energy - t.energy_drain * delta, 0.0)
 		since_jet = 0.0
+		if game != null:
+			horizontal += game.world_state.wind_at(global_position) * t.wind_jet_push * delta
 		if v_y < t.jet_max_rise:
 			v_y = minf(v_y + t.jet_up_accel * (1.0 - t.cargo_jet_loss * weight) * delta, t.jet_max_rise)
 		grounded = false
@@ -696,7 +699,7 @@ func cargo_load() -> float:
 
 ## Skiing on the ground: speed along the slope only, gravity along the slope
 ## speeds you up or slows you down, little friction, and pushing only steers.
-func _ski(wish_dir: Vector3, delta: float, weight: float) -> void:
+func _ski(wish_dir: Vector3, delta: float, weight: float, wade := 0.0) -> void:
 	var t := tuning
 	var n := floor_normal
 	var v := velocity.slide(n)
@@ -710,12 +713,22 @@ func _ski(wish_dir: Vector3, delta: float, weight: float) -> void:
 		var grade := Vector2(n.x, n.z).length()
 		var friction := lerpf(t.ski_flat_friction, t.ski_friction, smoothstep(0.0, 0.12, grade))
 		friction *= 1.0 - t.wear_friction_cut * worn_line()
+		friction += t.water_ski_brake * wade
 		v *= maxf(speed - friction * delta, 0.0) / speed
 	if wish_dir != Vector3.ZERO:
 		var dir := wish_dir.slide(n).normalized()
 		var add := clampf(t.ski_steer_speed - v.dot(dir), 0.0, t.ski_steer_accel * delta)
 		v += dir * add
 	velocity = v - n * t.ski_press
+
+
+## How deep in water you are, 0 to 1: none above t.wade_depth, full from
+## t.wade_full over your feet.
+func wading() -> float:
+	if game == null:
+		return 0.0
+	var depth := game.world_state.water_depth_at(global_position)
+	return 0.0 if depth <= 0.0 else smoothstep(tuning.wade_depth, tuning.wade_full, depth)
 
 
 ## How worn the ground under you is, 0 to 1, full from t.wear_full.

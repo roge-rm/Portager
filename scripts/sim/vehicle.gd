@@ -24,6 +24,10 @@ const CLIMB_SPEED := 15.0
 const SINK_SPEED := 11.0
 const BOARD_SPEED := 5.5
 const HULL_LAYER := 64
+## Aircraft drift with this share of the wind's speed.
+const AIR_DRIFT := 0.5
+## Ground vehicles can't drive into water deeper than this, in metres.
+const FORD_DEPTH := 0.6
 
 var entity_id := 0
 var team := 0
@@ -98,8 +102,10 @@ func push(impulse: Vector3) -> void:
 
 
 ## load is extra mass in kg, like a towed flag. It takes a little off top
-## speed and acceleration.
-func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0) -> Vector3:
+## speed and acceleration. An aircraft drifts with the wind (m/s), and a
+## ground vehicle can't move along wall, a flat unit direction into deep
+## water, or zero for none.
+func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0, wind := Vector3.ZERO, wall := Vector3.ZERO) -> Vector3:
 	var heft := sqrt(MASS[kind] / (MASS[kind] + load))
 	var goal := Vector3.ZERO
 	if command != null:
@@ -108,6 +114,8 @@ func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0) ->
 		var across := 0.7 if flies() else (0.35 if kind == Kind.BIKE else 0.0)
 		goal = Basis(Vector3.UP, yaw) * Vector3(normal.x * across, 0.0, -normal.y)
 		goal *= SPEED[kind] * heft * (0.4 if normal.y < 0.0 else 1.0)
+		if flies():
+			goal += wind * AIR_DRIFT
 	rotation.y = yaw
 	var ground_band := ride_height(kind)
 	var lift := clampf((floor_y + ground_band - position.y) * 9.0, -12.0, 20.0)
@@ -118,6 +126,8 @@ func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0) ->
 		elif command.has(PlayerCommand.JET):
 			lift = clampf((floor_y + ALTITUDE_LIMIT - position.y) * 2.0, 0.0, CLIMB_SPEED)
 	var flat := Vector3(velocity.x, 0, velocity.z).move_toward(goal, ACCEL[kind] * heft * delta)
+	if wall != Vector3.ZERO:
+		flat -= wall * maxf(0.0, flat.dot(wall))
 	velocity = flat + Vector3.UP * move_toward(velocity.y, lift, 36.0 * delta)
 	velocity += kick * delta * 4.0
 	kick = kick.move_toward(Vector3.ZERO, delta * 7.0)

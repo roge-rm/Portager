@@ -32,6 +32,8 @@ const SEARCH_POINTS_PER_TICK := 250
 const SOUND_TIME := 1.0
 ## Ticks between reading worn ski lines into the planner, five seconds.
 const WORN_TICKS := 300
+## Water deeper than this over a route point, in metres, keeps routes out.
+const FLOOD_DEPTH := 0.75
 ## Bot skill for each level, beginner to expert, and the levels' names.
 const SKILLS: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
 const SKILL_NAMES: Array[String] = ["beginner", "easy", "normal", "hard", "expert"]
@@ -244,6 +246,8 @@ func run_bots(delta: float) -> void:
 	_delta = delta
 	if game.tick % WORN_TICKS == 0:
 		_refresh_worn()
+	if game.tick % WORN_TICKS == 0 or game.tick == 1:
+		_refresh_flooded()
 	var prof_t := Time.get_ticks_usec() if Prof.on else 0
 	for other in soldiers():
 		other.take_snapshot()
@@ -546,6 +550,26 @@ func _refresh_worn() -> void:
 		_plans.clear()
 
 
+## Marks graph points under water deeper than FLOOD_DEPTH for the planner,
+## and forgets kept routes if that changed.
+func _refresh_flooded() -> void:
+	var world := game.world_state
+	var flooded := PackedByteArray()
+	if world.tide_cm != WorldState.DRY_CM and graph != null:
+		var points := graph.points
+		flooded.resize(points.size())
+		var any := false
+		for k in points.size():
+			if world.water_depth_at(points[k]) > FLOOD_DEPTH:
+				flooded[k] = 1
+				any = true
+		if not any:
+			flooded = PackedByteArray()
+	if flooded != planner.flooded:
+		planner.flooded = flooded
+		_plans.clear()
+
+
 ## Starts planning a route over the graph, taking up to first points of the
 ## search now. Safe from bot threads: it only reads the route store. Speed, energy and heading are rounded so routes can be
 ## kept and shared between bots; a route got from the store is the same one
@@ -793,6 +817,7 @@ func get_state() -> Dictionary:
 		"points_owed": _points_owed,
 		"plans": _plans.duplicate(true),
 		"worn": planner.worn.duplicate(),
+		"flooded": planner.flooded.duplicate(),
 		"brains": brain_states,
 		"commanded_tick": _commanded_tick,
 		"vehicle_orders": vehicle_orders.get_state(),
@@ -811,6 +836,8 @@ func set_state(state: Dictionary) -> void:
 	_plans = state.get("plans", {}).duplicate(true)
 	var worn: Variant = state.get("worn")
 	planner.worn = worn.duplicate() if worn is PackedFloat32Array else PackedFloat32Array()
+	var flooded: Variant = state.get("flooded")
+	planner.flooded = flooded.duplicate() if flooded is PackedByteArray else PackedByteArray()
 	_commanded_tick = state.commanded_tick
 	vehicle_orders.set_state(state.get("vehicle_orders", {}))
 	for pair: Array in state.commanders:

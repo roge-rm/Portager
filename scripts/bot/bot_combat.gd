@@ -489,6 +489,8 @@ func apply(brain: BotBrain, command: PlayerCommand, delta: float) -> void:
 	var fall := s.tuning.gravity if seen and not other.grounded and not other.jetting else 0.0
 	var aim_at := lead(eye, s.vel(), at, velocity, fall, w)
 	aim_at = at + (aim_at - at) * lead_share if lead_share != 1.0 else aim_at
+	if w.wind > 0.0:
+		aim_at = into_wind(eye, aim_at, game.world_state.wind_at(eye), w)
 	var below := atan2(eye.y - aim_at.y, Vector2(aim_at.x - eye.x, aim_at.z - eye.z).length())
 	if w.slot == Weapon.DISC and other.grounded and below > FEET_ANGLE:
 		# The ground at the feet, for the splash.
@@ -654,6 +656,15 @@ static func flight_time(to: Vector3, w: Weapon) -> float:
 		return to.length() / w.speed
 	var x := Vector2(to.x, to.z).length()
 	return x / maxf(w.speed * cos(lob_pitch(to, w)), 1.0)
+
+
+## Where to aim a shot the wind pushes so it lands on "at": upwind by the
+## drift over its flight time.
+static func into_wind(eye: Vector3, at: Vector3, wind: Vector3, w: Weapon) -> Vector3:
+	if wind == Vector3.ZERO:
+		return at
+	var t := flight_time(at - eye, w)
+	return at - wind * w.wind * 0.5 * t * t
 
 
 ## Where to aim so a shot from eye meets a target at "at" moving with

@@ -83,6 +83,7 @@ func _ready() -> void:
 	add_child(view)
 	if map.terrain != null and map.terrain.material != null:
 		add_child(WearView.new(game.world_state, map.terrain.material))
+	add_child(FeatureView.new(game.world_state, map))
 	effects = Effects.new()
 	add_child(effects)
 	effects.watch(game)

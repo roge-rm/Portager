@@ -203,10 +203,13 @@ func add_mesa_rocks(per_mesa: int, size: Vector2) -> void:
 ## A tide between low and high metres, one cycle every period seconds.
 ## spread from 0 to 1 is how much lower than high a cycle's top can be.
 ## area limits the water to a part of the map; an empty one covers it all.
-func add_tide(low: float, high: float, period: float, spread := 0.0, area := Rect2()) -> void:
+## colour is the water's, or the default sea colour when left out.
+func add_tide(low: float, high: float, period: float, spread := 0.0, area := Rect2(), colour := Color(0, 0, 0, 0)) -> void:
 	var feature := {"kind": TIDE, "low": low, "high": high, "period": period, "spread": spread}
 	if area.has_area():
 		feature["area"] = area
+	if colour.a > 0.0:
+		feature["colour"] = colour
 	features.append(feature)
 
 

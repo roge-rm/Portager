@@ -40,6 +40,8 @@ const ROOM_GUARD := 6.0
 const FIELD_SIZE := Vector3(3.0, 1.0, 3.0)
 ## The map main.gd loads when nothing else is asked for.
 const DEFAULT := "ochre_fold"
+## The colour a storm turns the fog towards.
+const STORM_FOG := Color("8a9298")
 ## Arenas with a neutral midfield ammo station.
 const RESUPPLY_ARENAS: Array[String] = ["nightline_foundry", "gannet_reach"]
 const NAMES: Array[String] = [
@@ -74,6 +76,13 @@ var terrain: Terrain
 var obstacles: Array[Vector3] = []
 ## The bots' route graph, made with the map.
 var route_graph: RouteGraph
+## Tide, wind and storm timelines for the match's WorldState, made with
+## MapSpec.add_tide() and the rest. Empty for none.
+var features: Array[Dictionary] = []
+## How far you can see, from the setting, and the storm's limit on it, in
+## metres. Drawing only.
+var view_metres := 1200.0
+var storm_sight := INF
 ## Seconds the map took to build, and the route graph's share of it.
 var build_seconds := 0.0
 var graph_seconds := 0.0
@@ -421,10 +430,30 @@ func route_sampling() -> Dictionary:
 ## Sets how far you can see, in metres: the fog thickens so it's nearly
 ## solid there, and chunked ground isn't drawn past it.
 func set_view_distance(metres: float) -> void:
-	if atmosphere != null:
-		atmosphere.environment.fog_density = maxf(palette.fog_density, 3.0 / metres)
+	view_metres = metres
+	_apply_fog()
 	if terrain != null:
 		terrain.set_view_distance(metres)
+
+
+## Closes the fog in to a storm's sight in metres, or clears it with INF.
+## The ground is still drawn as far as the view distance.
+func set_storm_sight(metres: float) -> void:
+	if metres == storm_sight:
+		return
+	storm_sight = metres
+	_apply_fog()
+
+
+func _apply_fog() -> void:
+	if atmosphere == null:
+		return
+	var environment := atmosphere.environment
+	environment.fog_density = maxf(palette.fog_density, 3.0 / minf(view_metres, storm_sight))
+	# A storm greys the fog as it thickens.
+	var storm := 0.0 if not is_finite(storm_sight) else clampf(1.0 - storm_sight / view_metres, 0.0, 1.0)
+	environment.fog_light_color = palette.fog_colour.lerp(STORM_FOG, storm * 0.7)
+	environment.fog_sky_affect = storm * 0.85
 
 
 ## True inside a rock, pillar, tower or anything else you can't walk through,

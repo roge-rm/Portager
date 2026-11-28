@@ -6,7 +6,8 @@ extends RefCounted
 ## timelines from a map spec's features, worked out from the sim tick alone,
 ## so the same seed and tick always give the same values. Values are kept
 ## rounded (centimetres, tenths of a m/s, whole metres) so both ends hold
-## exactly the same numbers and a snapshot only carries ones that changed.
+## exactly the same numbers. A client works them out from the tick and the
+## map's features too, so only the seed and the wear go over the network.
 
 ## Sim ticks per second.
 const TICK_RATE := 60
@@ -38,14 +39,10 @@ var seed_value := 0
 var tick := 0
 var features: Array[Dictionary] = []
 
-## The synced values, rounded.
+## The timeline values now, rounded.
 var tide_cm := DRY_CM
 var wind_dm := Vector2i.ZERO
 var sight := CLEAR_SIGHT
-## The tick each of those last changed.
-var tide_changed := 0
-var wind_changed := 0
-var sight_changed := 0
 
 ## Wear grid: side cells along each side from origin (x, z), each cell's wear
 ## when last written and the tick it was written. A cell loses 1 wear each
@@ -71,7 +68,7 @@ var touched_all := false
 func setup(spec_features: Array[Dictionary], world_seed: int) -> void:
 	features = spec_features.duplicate(true)
 	seed_value = world_seed
-	_sample_into(tick, true)
+	_sample_into(tick)
 
 
 ## Lays the wear grid over a square of the given size from its -x, -z corner.
@@ -90,7 +87,7 @@ func setup_grid(corner: Vector2, size: float) -> void:
 ## Moves the timeline to a sim tick. Match calls it once a tick.
 func step(sim_tick: int) -> void:
 	tick = sim_tick
-	_sample_into(tick, false)
+	_sample_into(tick)
 	if tick % 8 == 0 and not recent.is_empty():
 		for index: int in recent.keys():
 			if recent[index] <= tick - WINDOW:
@@ -98,6 +95,33 @@ func step(sim_tick: int) -> void:
 
 
 # Read accessors for soldiers, projectiles and vehicles.
+
+## How deep the water is over a spot at height y, in metres, 0 when dry.
+func water_depth_at(at: Vector3) -> float:
+	return maxf(0.0, water_level_at(at) - at.y)
+
+
+## True if the map has a feature of a kind (MapSpec.TIDE, WIND or STORM).
+func has_feature(kind: String) -> bool:
+	for feature in features:
+		if feature.get("kind", "") == kind:
+			return true
+	return false
+
+
+## Seconds until the next storm starts closing in, looking up to ahead
+## seconds on, 0 while one is on and -1 for none in that time. Checks every
+## second along the timeline.
+func storm_in(ahead: float) -> float:
+	if sight < CLEAR_SIGHT:
+		return 0.0
+	if not has_feature(MapSpec.STORM):
+		return -1.0
+	for k in range(1, ceili(ahead) + 1):
+		if sample(tick + k * TICK_RATE).sight < CLEAR_SIGHT:
+			return float(k)
+	return -1.0
+
 
 ## The water surface height at a spot, or DRY_CM / 100 metres where there's
 ## no water.
@@ -202,17 +226,11 @@ func sample(at_tick: int) -> Dictionary:
 	}
 
 
-func _sample_into(at_tick: int, force: bool) -> void:
+func _sample_into(at_tick: int) -> void:
 	var now := sample(at_tick)
-	if force or now.tide != tide_cm:
-		tide_cm = now.tide
-		tide_changed = at_tick
-	if force or now.wind != wind_dm:
-		wind_dm = now.wind
-		wind_changed = at_tick
-	if force or now.sight != sight:
-		sight = now.sight
-		sight_changed = at_tick
+	tide_cm = now.tide
+	wind_dm = now.wind
+	sight = now.sight
 
 
 ## A number from 0 to 1 for a feature, a step along its timeline and a slot,
@@ -261,10 +279,10 @@ func _storm(feature: Dictionary, k: int, seconds: float) -> float:
 	return lerpf(feature.clear, feature.fog, strength)
 
 
-## Everything, for saving or a client joining. Wear goes as each worn cell's
-## value now.
+## Everything, for saving or a client joining: the seed, the grid size and
+## each worn cell's value now. The timeline values come from the seed.
 func get_state() -> Dictionary:
-	var state := {"full": true, "seed": seed_value, "n": side, "t": tide_cm, "w": wind_dm, "s": sight}
+	var state := {"full": true, "seed": seed_value, "n": side}
 	var live := PackedInt32Array()
 	if any_wear():
 		for index in wear.size():
@@ -274,19 +292,13 @@ func get_state() -> Dictionary:
 	return state
 
 
-## What changed lately, for a snapshot: the rounded values that changed in
-## the last WINDOW ticks, wear cells written in that time and a short walk of
-## the grid ("r", the cells from x to y, all of which the client takes). Wear
-## goes as packed cells, about 2 to 3 bytes each. Empty when nothing changed.
+## What changed lately, for a snapshot: wear cells written in the last
+## WINDOW ticks and a short walk of the grid ("r", the cells from x to y, all
+## of which the client takes). Wear goes as packed cells, about 2 to 3 bytes
+## each. Empty when nothing changed.
 func snapshot() -> Dictionary:
 	var state := {}
 	var since := tick - WINDOW
-	if tide_changed > since:
-		state["t"] = tide_cm
-	if wind_changed > since:
-		state["w"] = wind_dm
-	if sight_changed > since:
-		state["s"] = sight
 	var cells := {}
 	for index: int in recent:
 		if recent[index] > since:
@@ -330,8 +342,8 @@ func pack_cells(indices: PackedInt32Array) -> PackedByteArray:
 	return out
 
 
-## Takes a full state from get_state() or a snapshot() delta at a sim tick.
-## Keys a delta leaves out keep their values.
+## Takes a full state from get_state() or a snapshot() delta at a sim tick,
+## and works the timeline values out for that tick.
 func set_state(state: Dictionary, sim_tick: int) -> void:
 	tick = sim_tick
 	if state.get("full") == true:
@@ -342,18 +354,7 @@ func set_state(state: Dictionary, sim_tick: int) -> void:
 		recent.clear()
 		last_write = -1
 		touched_all = true
-		tide_changed = tick
-		wind_changed = tick
-		sight_changed = tick
-	if state.get("t") is int:
-		tide_cm = state.t
-		tide_changed = tick
-	if state.get("w") is Vector2i:
-		wind_dm = state.w
-		wind_changed = tick
-	if state.get("s") is int:
-		sight = state.s
-		sight_changed = tick
+	_sample_into(tick)
 	if state.has("n") and state.n != side:
 		return
 	var walked: Variant = state.get("r")

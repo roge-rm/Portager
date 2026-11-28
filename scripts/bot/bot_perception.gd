@@ -61,13 +61,15 @@ func look(me: Soldier, game: Match, director: BotDirector) -> void:
 			enemies.append(other)
 	var count := enemies.size()
 	var checked := 0
+	# A storm's fog cuts how far a bot sees, as it does for a player.
+	var sight := minf(view_range, game.world_state.visibility())
 	if Prof.on:
 		Prof.add("perc.list", Time.get_ticks_usec() - prof_t)
 	for k in count:
 		var other := enemies[(cursor + k) % count]
 		var to := other.at() + Vector3.UP * 1.2 - eye.origin
 		var distance := to.length()
-		var in_view := distance < NEAR_SENSE or (distance < view_range and forward.angle_to(to) < VIEW_HALF_ANGLE)
+		var in_view := distance < NEAR_SENSE or (distance < sight and forward.angle_to(to) < VIEW_HALF_ANGLE)
 		# A soldier with a sensor jammer on isn't seen past its jam_sight.
 		if other.jamming() and distance > Pack.all[Pack.JAMMER].jam_sight:
 			in_view = false

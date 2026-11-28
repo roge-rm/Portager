@@ -1351,9 +1351,12 @@ func _step_projectiles(delta: float) -> void:
 	if projectiles.is_empty():
 		return
 	var kept: Array[Projectile] = []
+	var blowing := world_state.wind_dm != Vector2i.ZERO
 	for shot in projectiles:
 		var weapon := Weapon.all[shot.weapon]
 		shot.velocity += Vector3.DOWN * weapon.gravity * delta
+		if weapon.wind > 0.0 and blowing:
+			shot.velocity += world_state.wind_at(shot.position) * weapon.wind * delta
 		if weapon.drag > 0.0:
 			shot.velocity *= maxf(1.0 - weapon.drag * delta, 0.0)
 		var to := shot.position + shot.velocity * delta
