@@ -519,6 +519,7 @@ func _steer_tick(delta: float) -> PlayerCommand:
 		_check_goal()
 	elif goal_point >= 0 and _near(director.graph.points[goal_point]):
 		_arrived()
+	_follow_draft_spot()
 	if holding():
 		command = _hold_command()
 	elif path.is_empty() and not direct:
@@ -1252,6 +1253,9 @@ func _escort_spot(runner: Soldier) -> Vector3:
 	heading = heading.normalized() if heading.length() > 0.1 else Vector3.FORWARD
 	var side := heading.cross(Vector3.UP)
 	var spot := at + runner.vel() * 0.5
+	if runner.horizontal_speed() > runner.tuning.draft_min_speed and role_slot % 4 == 1:
+		# One escort sits in the draft spot behind a skier.
+		return at - heading * (runner.tuning.draft_near_gap + runner.tuning.draft_far_gap) * 0.5
 	match role_slot % 4:
 		0:
 			spot += heading * 25.0
@@ -1343,7 +1347,8 @@ func _hold_range() -> float:
 		Goal.TAKE_POINT, Goal.HOLD_POINT, Goal.RETAKE_POINT:
 			return HoldPoint.RADIUS * 0.55
 		Goal.ESCORT:
-			return 10.0
+			# No standing about while the runner is skiing off.
+			return -1.0 if _runner_is_fast() else 10.0
 		Goal.CAPTURE:
 			return 1.0
 		Goal.HELP:
@@ -1368,6 +1373,9 @@ func wants_run_boost(leg_distance: float, heading_error: float) -> bool:
 			and at.distance_squared_to(game.stands[1 - soldier.team]) > 100.0 * 100.0
 			and combat.target_id == 0 and not combat.hurt_recently(game.tick)
 		)
+	if goal == Goal.ESCORT and role_slot % 4 == 1 and _runner_is_fast():
+		# Jets to catch up with the draft spot.
+		return soldier.at().distance_squared_to(goal_target) > 7.0 * 7.0
 	if goal == Goal.ESCORT:
 		var boss := director.commander(soldier.team)
 		if boss == null or not boss.push_screening or role_target != boss.push_runner or boss.order_locks.has(soldier.entity_id):
@@ -1387,7 +1395,34 @@ func wants_run_boost(leg_distance: float, heading_error: float) -> bool:
 
 ## Slows to a stop at the end of the route, where a flag goal runs through.
 func slow_at_end() -> bool:
+	if goal == Goal.ESCORT and _runner_is_fast():
+		return false
 	return goal not in [Goal.TAKE_FLAG, Goal.RETURN_FLAG, Goal.CHASE, Goal.BREAKOUT, Goal.FLAG_ENTRY]
+
+
+## The soldier this bot escorts, or null.
+func _escort_runner() -> Soldier:
+	var runner := game.soldier(role_target)
+	if runner == null:
+		var theirs: Flag = game.flags.get(1 - soldier.team)
+		runner = game.soldier(theirs.carrier_id) if theirs != null and theirs.mode == Flag.Mode.CARRIED else null
+	return runner
+
+
+## True if the soldier this bot escorts is skiing fast, so its spot keeps moving.
+func _runner_is_fast() -> bool:
+	var runner := _escort_runner()
+	return runner != null and not runner.dead and runner.horizontal_speed() > runner.tuning.draft_min_speed
+
+
+## The draft spot moves with the runner, so it's followed every steer tick
+## instead of every think.
+func _follow_draft_spot() -> void:
+	if goal != Goal.ESCORT or role_slot % 4 != 1 or not _runner_is_fast():
+		return
+	var runner := _escort_runner()
+	if goal_target.distance_squared_to(runner.at()) < 60.0 * 60.0:
+		goal_target = _escort_spot(runner)
 
 
 func _check_goal() -> void:

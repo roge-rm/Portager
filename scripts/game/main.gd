@@ -68,6 +68,7 @@ func _ready() -> void:
 		replica.start(connection, game)
 		player = replica.player
 	player.display_name = "You"
+	SoldierBody.viewer = player
 	player.set_first_person(true)
 	for flag: Flag in game.flags.values():
 		flag.observer = player

@@ -11,6 +11,7 @@ Rules for every milestone:
 - Bump the protocol version in `scripts/net/match_protocol.gd` whenever the snapshot or commands change.
 - New controls get a keyboard, gamepad and touch binding, and touch must fit the Android layout.
 - Bots learn every new mechanic in the same milestone, or the next one says so.
+- No text over waypoints or objects, in the world or on the HUD. A waypoint is its icon only, and it changes shape, fill or pulse to show state.
 
 ## Part 1: Foundations and Portage (0.19)
 

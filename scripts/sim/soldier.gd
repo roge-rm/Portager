@@ -55,6 +55,9 @@ var floor_normal := Vector3.UP
 
 var health := 0.0
 var dead := false
+## Share of drag cut by a teammate's draft this tick, 0 to 1. Not synced, it
+## comes from positions and velocities.
+var drafting := 0.0
 ## Seconds left until a dead soldier respawns.
 var respawn_in := 0.0
 ## What the soldier carries now, set with set_loadout().
@@ -722,14 +725,52 @@ func _along_ground(v: Vector3) -> Vector3:
 	return v
 
 
+## The best draft from any living teammate on the match's list, 0 to 1. A pure
+## function of positions and velocities, so the order doesn't matter.
+func draft_amount() -> float:
+	if game == null or dead or vehicle_id != 0:
+		return 0.0
+	var best := 0.0
+	for other: Node in game.entities.values():
+		if other != self and other is Soldier:
+			best = maxf(best, draft_from(other))
+	return best
+
+
+## How much drag this soldier loses behind a teammate, 0 to 1: by gap, by being
+## in the cone behind them, by heading with them, and by their speed.
+func draft_from(leader: Soldier) -> float:
+	if leader.team != team or leader.dead or leader.vehicle_id != 0:
+		return 0.0
+	var t := tuning
+	var gap_vec := leader.global_position - global_position
+	var gap := gap_vec.length()
+	if gap > t.draft_max_gap or gap < 0.01:
+		return 0.0
+	var lead_speed := leader.velocity.length()
+	var my_speed := velocity.length()
+	if lead_speed <= t.draft_min_speed or my_speed < 0.01:
+		return 0.0
+	var lead_dir := leader.velocity / lead_speed
+	var cone := deg_to_rad(t.draft_cone)
+	var behind := smoothstep(cos(cone), cos(cone * 0.5), (gap_vec / gap).dot(lead_dir))
+	var heading := smoothstep(cos(cone * 1.5), cos(cone * 0.75), (velocity / my_speed).dot(lead_dir))
+	var by_gap := smoothstep(t.draft_touch_gap, t.draft_near_gap, gap) * (1.0 - smoothstep(t.draft_far_gap, t.draft_max_gap, gap))
+	var by_speed := smoothstep(t.draft_min_speed, t.draft_full_speed, lead_speed)
+	return behind * heading * by_gap * by_speed
+
+
 ## Drag that grows with the square of speed above drag_free_speed.
 func _drag(delta: float) -> void:
 	var t := tuning
+	drafting = 0.0
 	var speed := velocity.length()
 	if speed <= t.drag_free_speed:
 		return
 	var over := speed - t.drag_free_speed
-	var slowed := minf(maxf(speed - t.drag * over * over * delta, t.drag_free_speed), t.max_speed)
+	drafting = draft_amount() if skiing or not grounded else 0.0
+	var cut := 1.0 - t.draft_drag_cut * drafting
+	var slowed := minf(maxf(speed - t.drag * cut * over * over * delta, t.drag_free_speed), t.max_speed)
 	velocity *= slowed / speed
 
 

@@ -177,6 +177,7 @@ func _run() -> void:
 	var surface := on_slope(soldier.global_position.x).y
 	checks.check(soldier.global_position.y > surface - 0.05, "diving into the slope stays on top (%.2f m above)" % (soldier.global_position.y - surface))
 	await _check_cargo()
+	await _check_draft()
 	checks.finish(self)
 
 
@@ -273,3 +274,71 @@ func _state_with(position: Vector3, velocity: Vector3) -> Dictionary:
 	state.health = soldier.tuning.health_max
 	state.energy = soldier.tuning.energy_max
 	return state
+
+
+## Skiing 60 m/s along flat ground for a second, with a teammate (or an enemy)
+## pinned at a spot ahead of the skier with the same velocity. Returns the
+## speed at the end and the most draft the skier got.
+func _draft_run(leader: Soldier, ahead: Vector3, speed: float, leader_speed := 0.0) -> Vector2:
+	var start := Vector3(-400.0, 0.05, -1000.0)
+	var state := _state_with(start, Vector3.RIGHT * speed)
+	state.grounded = true
+	state.floor_normal = Vector3.UP
+	soldier.set_state(state)
+	input.command.buttons = PlayerCommand.SKI
+	var most := 0.0
+	for i in 60:
+		leader.global_position = soldier.global_position + ahead
+		leader.velocity = Vector3.RIGHT * (leader_speed if leader_speed > 0.0 else speed)
+		await physics_frame
+		most = maxf(most, soldier.drafting)
+	return Vector2(soldier.horizontal_speed(), most)
+
+
+func _check_draft() -> void:
+	var mate := game.add_soldier(0, Transform3D(Basis.IDENTITY, Vector3(0.0, 500.0, 6000.0)), TestWorld.Scripted.new())
+	var foe := game.add_soldier(1, Transform3D(Basis.IDENTITY, Vector3(0.0, 500.0, 6100.0)), TestWorld.Scripted.new())
+	var far := Vector3(0.0, 500.0, 6000.0)
+	var alone := await _draft_run(mate, far - soldier.global_position, 60.0)
+	var behind := await _draft_run(mate, Vector3(5.0, 0.0, 0.0), 60.0)
+	checks.check(behind.x > alone.x + 0.5 and behind.y > 0.9, "5 m behind a teammate at 60 m/s keeps more speed (%.1f against %.1f m/s, draft %.2f)" % [behind.x, alone.x, behind.y])
+	checks.check(alone.y == 0.0, "and alone there's no draft")
+	var again := await _draft_run(mate, Vector3(5.0, 0.0, 0.0), 60.0)
+	checks.check(again.x == behind.x and again.y == behind.y, "the same inputs give the same speed (%.4f, %.4f)" % [again.x, behind.x])
+	var wide := await _draft_run(mate, Vector3(5.0, 0.0, 8.0), 60.0)
+	checks.check(wide.y == 0.0 and absf(wide.x - alone.x) < 0.3, "outside the cone gives nothing (draft %.2f, %.4f against %.4f m/s)" % [wide.y, wide.x, alone.x])
+	var distant := await _draft_run(mate, Vector3(18.0, 0.0, 0.0), 60.0)
+	checks.check(distant.y == 0.0 and absf(distant.x - alone.x) < 0.3, "past 15 m gives nothing (draft %.2f)" % distant.y)
+	var enemy := await _draft_run(foe, Vector3(5.0, 0.0, 0.0), 60.0)
+	checks.check(enemy.y == 0.0 and absf(enemy.x - alone.x) < 0.3, "behind an enemy gives nothing (draft %.2f)" % enemy.y)
+	var slow := await _draft_run(mate, Vector3(5.0, 0.0, 0.0), 60.0, 28.0)
+	checks.check(slow.y > 0.0 and slow.y < behind.y, "a slower leader gives less (%.2f against %.2f)" % [slow.y, behind.y])
+	# Gap and angle change the draft smoothly: no step bigger than a tenth
+	# between neighbouring samples.
+	var smooth := true
+	var last := -1.0
+	for k in range(0, 41):
+		soldier.global_position = Vector3(0.0, 0.0, -1000.0)
+		soldier.velocity = Vector3.RIGHT * 50.0
+		mate.global_position = Vector3(3.0 + k * 0.4, 0.0, -1000.0)
+		mate.velocity = Vector3.RIGHT * 50.0
+		var amount := soldier.draft_amount()
+		if last >= 0.0 and absf(amount - last) > 0.1:
+			smooth = false
+		last = amount
+	checks.check(smooth and last == 0.0, "the draft fades smoothly with the gap")
+	var gap_best := 0.0
+	var off_line := 0.0
+	soldier.global_position = Vector3(0.0, 0.0, -1000.0)
+	soldier.velocity = Vector3.RIGHT * 50.0
+	mate.velocity = Vector3.RIGHT * 50.0
+	mate.global_position = Vector3(4.5, 0.0, -1000.0)
+	gap_best = soldier.draft_amount()
+	mate.global_position = Vector3(4.5, 0.0, -1000.0 + 1.2)
+	off_line = soldier.draft_amount()
+	checks.check(gap_best == 1.0 and off_line > 0.0 and off_line < gap_best, "a little off the line gives a little less (%.2f against %.2f)" % [off_line, gap_best])
+	input.command.buttons = PlayerCommand.SKI
+	game.settings.classic_flag = true
+	var classic := await _draft_run(mate, Vector3(5.0, 0.0, 0.0), 60.0)
+	game.settings.classic_flag = false
+	checks.check(absf(classic.x - behind.x) < 0.001, "Classic flag doesn't change it")

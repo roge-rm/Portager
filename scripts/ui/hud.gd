@@ -761,6 +761,15 @@ func _draw_status(u: float, avoid: Array[Rect2]) -> float:
 		draw_rect(cargo, InkUi.INK)
 		draw_rect(cargo.grow(-cargo_line), InkUi.PINK)
 		InkUi.centred(self, cargo.get_center(), cargo_words, InkUi.Face.BLACK, cargo_px, _text_on(InkUi.PINK))
+	if soldier.drafting > 0.05:
+		# Getting a teammate's draft, on the other side of the SKI tag.
+		var draft_px := _px(12.0)
+		var draft_wide := InkUi.width("DRAFT", InkUi.Face.BLACK, draft_px) + 12.0 * u
+		var draft := Rect2(middle - 30.0 * u - draft_wide, top - 22.0 * u, draft_wide, 16.0 * u)
+		var draft_line := maxf(1.0, 2.0 * u)
+		draw_rect(draft, InkUi.INK)
+		draw_rect(draft.grow(-draft_line), InkUi.AMBER)
+		InkUi.centred(self, draft.get_center(), "DRAFT", InkUi.Face.BLACK, draft_px, _text_on(InkUi.AMBER))
 	if soldier.ski_held:
 		# Orange while skiing on the ground, ink while held in the air.
 		var line := maxf(1.0, 2.0 * u)

@@ -42,6 +42,7 @@ func _run() -> void:
 	await _mine_in_path(0.0)
 	await _mine_in_path(32.0)
 	await _same_seed()
+	await _draft_escort()
 	checks.finish(self)
 
 
@@ -149,6 +150,48 @@ func _mine_in_path(speed: float) -> void:
 		if brain.goal == BotBrain.Goal.HOLD:
 			break
 	checks.check(game.mines.has(mine) and brain.goal == BotBrain.Goal.HOLD, "the bot goes round an armed enemy mine and reaches its goal (started at %.0f m/s)" % speed)
+	holder.free()
+	await ticks(2)
+
+
+## An escort sent to a skiing carrier on flat ground ends up close behind it,
+## in its draft.
+func _draft_escort() -> void:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	TestWorld.flat_ground(holder)
+	var graph := RouteGraph.new()
+	var last := graph.add_point(Vector3.ZERO)
+	for k in range(1, 200):
+		var next := graph.add_point(Vector3(k * 10.0, 0.0, 0.0))
+		graph.add_link(last, next, RouteGraph.Kind.RUN)
+		last = next
+	var game := Match.new(9)
+	game.add_flag(0, Vector3(-300.0, 0.0, 400.0), Vector3(-300.0, 2.0, 400.0))
+	game.add_flag(1, Vector3(1900.0, 0.0, 400.0), Vector3(1900.0, 2.0, 400.0))
+	holder.add_child(game)
+	var director := BotDirector.new(game, graph)
+	var skiing := TestWorld.Scripted.new()
+	skiing.command.buttons = PlayerCommand.SKI
+	var carrier := game.add_soldier(0, Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(40.0, 0.2, 0.0)), skiing)
+	var brain := director.add_bot(0, Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(31.0, 0.2, 5.0)))
+	director.commander(0)._lock(brain, BotBrain.Role.ESCORT, carrier.entity_id, -1, Orders.Kind.SET_ROLE, carrier.entity_id)
+	brain.role_slot = 1
+	await ticks(30)
+	brain.soldier.global_position = Vector3(31.0, 0.2, 5.0)
+	carrier.global_position = Vector3(40.0, 0.2, 0.0)
+	carrier.velocity = Vector3(32.0, 0.0, 0.0)
+	brain.soldier.velocity = Vector3(32.0, 0.0, 0.0)
+	var gap := 0.0
+	for i in 60 * 3:
+		brain.role_slot = 1
+		if i < 10:
+			brain.soldier.velocity.x = 32.0
+			carrier.velocity.x = 32.0
+		await physics_frame
+		gap = carrier.global_position.x - brain.soldier.global_position.x
+	var side := absf(carrier.global_position.z - brain.soldier.global_position.z)
+	checks.check(gap > 1.0 and gap < 14.0 and side < 3.0 and brain.soldier.horizontal_speed() > 20.0, "an escort skis in the draft spot behind a carrier (%.1f m behind, %.1f m off line, %.1f m/s)" % [gap, side, brain.soldier.horizontal_speed()])
 	holder.free()
 	await ticks(2)
 

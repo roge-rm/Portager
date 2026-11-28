@@ -77,6 +77,10 @@ static var _shell_shader: Shader
 static var _shells: Dictionary[String, ShaderMaterial] = {}
 
 var soldier: Soldier
+## The soldier whose screen this is, for drawing draft trails behind teammates.
+static var viewer: Soldier
+var trail: MeshInstance3D
+var _trail_material: StandardMaterial3D
 var team := 0
 var armour := Armour.MEDIUM
 ## The pack on the back, a Pack slot or Loadout.NO_PACK.
@@ -141,6 +145,7 @@ func _init() -> void:
 	sparks.position = Vector3(0.0, 0.04, 0.2)
 	sparks.material_override = Cel.glow(Color.WHITE, true)
 	sparks.visible = false
+	_make_trail()
 	shell = MeshInstance3D.new()
 	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shell.mesh = Cel.sphere(1.0, 2.0, 16)
@@ -719,6 +724,7 @@ func _process(delta: float) -> void:
 		var spinner := guns[Weapon.CHAINGUN].get_node("Spinner") as Node3D
 		spinner.rotation.z += s.spin * delta * 40.0
 	flame.visible = _jet > 0.5
+	_update_trail()
 	if _shield_flash_left > 0.0:
 		_shield_flash_left = maxf(0.0, _shield_flash_left - delta)
 		if _shield_flash_left == 0.0:
@@ -735,3 +741,52 @@ func _process(delta: float) -> void:
 		sparks.scale = Vector3(1.0, 1.0, size * _flicker.randf_range(0.6, 1.2))
 		sparks.rotation.y = _flicker.randf_range(-0.15, 0.15)
 		sparks.position.y = 0.04 - drop * 0.2
+
+
+## Two crossed faint ribbons with clear tails, laid out behind the soldier along its
+## velocity in world space.
+func _make_trail() -> void:
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-0.35, 0, 0), Vector3(0.35, 0, 0), Vector3(-0.05, 0, 1), Vector3(0.05, 0, 1), Vector3(0, -0.35, 0), Vector3(0, 0.35, 0), Vector3(0, -0.05, 1), Vector3(0, 0.05, 1)])
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.0)])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 2, 1, 1, 2, 3, 4, 6, 5, 5, 6, 7])
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_trail_material = StandardMaterial3D.new()
+	_trail_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_trail_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_trail_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_trail_material.vertex_color_use_as_albedo = true
+	_trail_material.disable_fog = true
+	trail = MeshInstance3D.new()
+	trail.mesh = mesh
+	trail.material_override = _trail_material
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	trail.top_level = true
+	trail.visible = false
+	add_child(trail)
+
+
+## Shows the trail behind a fast living teammate of the viewer, brighter while
+## the viewer is getting its draft.
+func _update_trail() -> void:
+	var s := soldier
+	var seer := viewer
+	var show := false
+	if is_instance_valid(seer) and seer != s and seer.team == s.team and not s.dead and s.vehicle_id == 0:
+		var t := s.tuning
+		var speed := s.velocity.length()
+		show = speed > t.draft_min_speed and seer.global_position.distance_to(s.global_position) < 60.0
+	trail.visible = show
+	if not show:
+		return
+	var speed := s.velocity.length()
+	var back := -s.velocity / speed
+	var across := back.cross(Vector3.UP)
+	across = across.normalized() if across.length() > 0.01 else Vector3.RIGHT
+	var up := across.cross(back)
+	var length := clampf(speed * 0.3, 6.0, 14.0)
+	trail.global_transform = Transform3D(Basis(across, up, back * length), s.global_position + Vector3.UP * 0.5)
+	var amount := seer.draft_from(s)
+	_trail_material.albedo_color = Color(1.0, 0.8, 0.45, 0.18 + 0.5 * amount)

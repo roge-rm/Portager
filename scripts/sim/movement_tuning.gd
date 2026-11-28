@@ -47,6 +47,23 @@ extends Resource
 ## Hard limit on speed, in case something adds more than drag can take off.
 @export var max_speed := 80.0
 
+@export_group("Drafting")
+## A teammate ahead of you that's slower than this gives no draft, and a full
+## draft needs draft_full_speed, in m/s.
+@export var draft_min_speed := 20.0
+@export var draft_full_speed := 35.0
+## Full draft from draft_near_gap to draft_far_gap away, fading to nothing at
+## draft_max_gap, in metres. Closer than draft_touch_gap it fades out too.
+@export var draft_touch_gap := 1.0
+@export var draft_near_gap := 3.0
+@export var draft_far_gap := 6.0
+@export var draft_max_gap := 15.0
+## Half-angle of the cone behind the leader you have to be in, in degrees. Your
+## own heading has to be within one and a half times it of theirs.
+@export var draft_cone := 20.0
+## Share of drag taken off at a full draft.
+@export var draft_drag_cut := 0.4
+
 @export_group("Air")
 ## Speed you can add in the air towards where you're steering, on top of the
 ## momentum you already have.
