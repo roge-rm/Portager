@@ -27,6 +27,9 @@ static func build(vehicle: Vehicle) -> Node3D:
 	far.custom_aabb = bounds
 	near.visibility_range_end = FAR_DISTANCE
 	far.visibility_range_begin = FAR_DISTANCE
+	if kind == Vehicle.Kind.DRAY:
+		vehicle.fold_look = _dray_folding(vehicle)
+		pose_dray(vehicle, vehicle.fold)
 	if kind not in [Vehicle.Kind.TANK, Vehicle.Kind.GUNSHIP]:
 		return null
 	var mount := Node3D.new()
@@ -93,6 +96,7 @@ static func _hull(kind: int, far := false) -> ArrayMesh:
 		Vehicle.Kind.BOMBER: parts = _kite(far)
 		Vehicle.Kind.TRANSPORT: parts = _ferry(far)
 		Vehicle.Kind.SKIFF: parts = _skiff(far)
+		Vehicle.Kind.DRAY: parts = _dray(far)
 		_: parts = _crawler(far)
 	return Cel.merged(parts)
 
@@ -236,6 +240,126 @@ static func _skiff(far: bool) -> Array:
 			parts.append([Cel.box(Vector3(0.22, 0.09, 0.025)), Transform3D(Basis.IDENTITY, Vector3(side * 0.98, 0.1, 2.36)), PALE])
 			parts.append([Cel.box(Vector3(0.05, 0.12, 0.45)), Transform3D(Basis.IDENTITY, Vector3(side * 1.37, -0.33, -0.5)), ENGINE])
 	return parts
+
+
+## A Cairn Dray's fixed parts: a squat cab on a dark frame, four big wheels
+## and an open bed behind. The bed's walls, tailgate, legs and mast are in
+## _dray_folding().
+static func _dray(far: bool) -> Array:
+	var parts := []
+	_box(parts, Vector3(2.7, 0.34, 5.3), Vector3(0, -0.5, 0.0), DARK)
+	_box(parts, Vector3(2.9, 0.14, 3.55), Vector3(0, -0.3, 0.92), PLATE)
+	_skin(parts, [
+		Vector4(1.12, 0.36, -2.68, 0),
+		Vector4(1.4, 0.62, -2.3, 0),
+		Vector4(1.42, 0.66, -1.0, 0),
+	], PLATE, Vector3.UP * 0.12)
+	_skin(parts, [
+		Vector4(0.9, 0.05, -2.45, 0),
+		Vector4(1.25, 0.12, -2.2, 0),
+		Vector4(1.25, 0.1, -1.05, 0),
+	], TEAM, Vector3.UP * 0.76)
+	_box(parts, Vector3(2.3, 0.42, 0.08), Vector3(0, 0.38, -2.42), GLASS, 0.0, 0.0)
+	_box(parts, Vector3(2.96, 0.95, 0.16), Vector3(0, 0.12, -0.92), PLATE)
+	# The gunner's ring behind the cab.
+	parts.append([Cel.bevel_cylinder(0.55, 0.1, 0.02, 10), Transform3D(Basis.IDENTITY, Vector3(0, 0.86, -0.45)), ENGINE])
+	_box(parts, Vector3(0.7, 0.36, 0.5), Vector3(0, 0.62, -0.45), DARK)
+	for side: float in [-1, 1]:
+		for end: float in [-1.75, 1.6]:
+			var hub := Vector3(side * 1.36, -0.47, end)
+			parts.append([Cel.bevel_cylinder(0.55, 0.42, 0.06, 12), Transform3D(Basis(Vector3.BACK, PI * 0.5), hub), DARK.lightened(0.06)])
+			parts.append([Cel.bevel_cylinder(0.25, 0.46, 0.03, 8), Transform3D(Basis(Vector3.BACK, PI * 0.5), hub), TEAM])
+			_box(parts, Vector3(0.5, 0.12, 1.3), Vector3(side * 1.38, 0.12, end), PLATE)
+		if not far:
+			_box(parts, Vector3(0.3, 0.14, 0.06), Vector3(side * 0.95, 0.12, -2.7), PALE)
+			_box(parts, Vector3(0.22, 0.1, 0.05), Vector3(side * 1.2, -0.42, 2.66), PALE)
+			_box(parts, Vector3(0.08, 0.2, 2.2), Vector3(side * 1.48, -0.45, 0.0), ENGINE)
+	return parts
+
+
+## The parts of a Dray that move as it unfolds, each on its own pivot:
+## the bed's side walls swing up into awnings, the tailgate drops to the
+## station pad, four legs swing out to the ground and a mast with a team
+## lamp rises out of the cab roof.
+static func _dray_folding(vehicle: Vehicle) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Folding"
+	vehicle.add_child(root)
+	if not _meshes.has("dray_gate"):
+		for side: float in [-1, 1]:
+			var wall := []
+			_box(wall, Vector3(0.1, 1.08, 3.5), Vector3(0, -0.54, 0), TEAM)
+			_box(wall, Vector3(0.05, 0.9, 3.3), Vector3(-side * 0.07, -0.54, 0), PLATE)
+			_box(wall, Vector3(0.14, 0.12, 3.56), Vector3(0, -0.04, 0), PLATE)
+			_meshes["dray_wall%d" % (0 if side < 0 else 1)] = Cel.merged(wall)
+		var gate := []
+		_box(gate, Vector3(2.7, 0.92, 0.1), Vector3(0, 0.46, 0), TEAM)
+		_box(gate, Vector3(2.4, 0.08, 0.14), Vector3(0, 0.3, -0.02), PLATE)
+		_box(gate, Vector3(2.4, 0.08, 0.14), Vector3(0, 0.62, -0.02), PLATE)
+		_meshes["dray_gate"] = Cel.merged(gate)
+		var leg := []
+		_box(leg, Vector3(0.16, 0.62, 0.16), Vector3(0, -0.31, 0), ENGINE)
+		_box(leg, Vector3(0.44, 0.07, 0.44), Vector3(0, -0.62, 0), DARK)
+		_meshes["dray_leg"] = Cel.merged(leg)
+		var mast := []
+		_box(mast, Vector3(0.18, 3.0, 0.18), Vector3(0, -1.5, 0), ENGINE)
+		_box(mast, Vector3(0.8, 0.07, 0.07), Vector3(0, -0.45, 0), TEAM)
+		_box(mast, Vector3(0.07, 0.07, 0.8), Vector3(0, -0.45, 0), TEAM)
+		_meshes["dray_mast"] = Cel.merged(mast)
+	for side: float in [-1, 1]:
+		var k := 0 if side < 0 else 1
+		var hinge := Node3D.new()
+		hinge.name = "Wall%d" % k
+		hinge.position = Vector3(side * 1.5, 0.82, 0.92)
+		root.add_child(hinge)
+		_view(hinge, _meshes["dray_wall%d" % k], vehicle.team, true)
+		for end: float in [-1, 1]:
+			var foot := Node3D.new()
+			foot.name = "Leg%d%d" % [k, 0 if end < 0 else 1]
+			foot.position = Vector3(side * 1.3, -0.5, end * 2.5)
+			root.add_child(foot)
+			_view(foot, _meshes["dray_leg"], vehicle.team, true)
+	var gate_hinge := Node3D.new()
+	gate_hinge.name = "Gate"
+	gate_hinge.position = Vector3(0, -0.28, 2.68)
+	root.add_child(gate_hinge)
+	_view(gate_hinge, _meshes["dray_gate"], vehicle.team, true)
+	var mast_slide := Node3D.new()
+	mast_slide.name = "Mast"
+	root.add_child(mast_slide)
+	_view(mast_slide, _meshes["dray_mast"], vehicle.team, true)
+	var lamp := MeshInstance3D.new()
+	lamp.name = "Lamp"
+	lamp.mesh = Cel.bevel_box(Vector3(0.42, 0.3, 0.42), 0.05)
+	lamp.material_override = Cel.glow(colour(vehicle.team))
+	root.add_child(lamp)
+	return root
+
+
+## Poses a Dray's moving parts for a fold from 0 (folded) to 1 (open): legs
+## out first, then the walls and tailgate, then the mast up.
+static func pose_dray(vehicle: Vehicle, amount: float) -> void:
+	var root := vehicle.fold_look
+	if root == null:
+		return
+	var legs := smoothstep(0.0, 0.3, amount)
+	var walls := smoothstep(0.2, 0.75, amount)
+	var gate := smoothstep(0.3, 0.7, amount)
+	var mast := smoothstep(0.55, 1.0, amount)
+	for side in 2:
+		var out := 1.0 if side == 1 else -1.0
+		(root.get_node("Wall%d" % side) as Node3D).rotation.z = out * deg_to_rad(100.0) * walls
+		for end in 2:
+			# Tucked along the frame, then swung out and down to the ground.
+			var tuck := deg_to_rad(90.0) * (1.0 if end == 0 else -1.0)
+			var leg := root.get_node("Leg%d%d" % [side, end]) as Node3D
+			leg.rotation = Vector3(lerpf(-tuck, 0.0, legs), 0.0, out * deg_to_rad(35.0) * legs)
+	(root.get_node("Gate") as Node3D).rotation.x = deg_to_rad(143.0) * gate
+	var slide := root.get_node("Mast") as Node3D
+	var top := lerpf(0.95, 3.6, mast)
+	slide.position = Vector3(0, top, -1.3)
+	slide.scale = Vector3(1.0, lerpf(0.3, 1.0, mast), 1.0)
+	(root.get_node("Lamp") as Node3D).position = Vector3(0, top + 0.12, -1.3)
 
 
 static func _crawler(far: bool) -> Array:

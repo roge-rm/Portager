@@ -18,6 +18,9 @@ signal restart_requested
 signal menu_requested
 ## The LOADOUT button under the respawn count, to pick what you respawn in.
 signal loadout_requested
+## The SPAWN button under LOADOUT while dead, to pick the base or an open
+## Cairn Dray to respawn at.
+signal spawn_requested
 
 const FEED_LINES := 5
 const FEED_TIME := 6.0
@@ -75,6 +78,7 @@ signal tactical_requested
 signal results_requested
 ## Shown under the respawn count while you're dead.
 var loadout_button: MenuKit.CoverButton
+var spawn_button: MenuKit.CoverButton
 ## Bottom of the score bar and compass, and top of the status panel, from the
 ## last frame, for the flag arrows.
 var _top_edge := 0.0
@@ -103,6 +107,10 @@ func _init(ladder_run := false) -> void:
 	loadout_button.name = "LoadoutButton"
 	loadout_button.visible = false
 	add_child(loadout_button)
+	spawn_button = MenuKit.button("Spawn: Base", spawn_requested.emit, 18, false, true)
+	spawn_button.name = "SpawnButton"
+	spawn_button.visible = false
+	add_child(spawn_button)
 	_map_button = MenuKit.button("Map", tactical_requested.emit, 22, false, true)
 	_map_button.custom_minimum_size.x = MenuKit.px(76)
 	_map_button.focus_mode = Control.FOCUS_NONE
@@ -412,7 +420,29 @@ func _process(delta: float) -> void:
 	if show_loadout:
 		loadout_button.size = loadout_button.get_combined_minimum_size()
 		loadout_button.position = Vector2((size.x - loadout_button.size.x) * 0.5, size.y * 0.38 + 30.0 * _u())
+	# Offered while dead and the team has a Dray open.
+	var show_spawn := soldier.dead and game != null and not game.over and not game.spawn_drays(soldier.team).is_empty()
+	if spawn_button.visible != show_spawn:
+		spawn_button.visible = show_spawn
+	if show_spawn:
+		var words := spawn_label().to_upper()
+		if spawn_button.words != words:
+			spawn_button.words = words
+			var wide := InkUi.width(words, InkUi.Face.BLACK, spawn_button.font_size) + MenuKit.px(32)
+			spawn_button.custom_minimum_size.x = maxf(wide, MenuKit.px(120))
+			spawn_button.queue_redraw()
+		spawn_button.size = spawn_button.get_combined_minimum_size()
+		spawn_button.position = Vector2((size.x - spawn_button.size.x) * 0.5, loadout_button.position.y + loadout_button.size.y + 10.0 * _u())
 	queue_redraw()
+
+
+## The SPAWN button's words: where you'll respawn, and its key.
+func spawn_label() -> String:
+	var at := "Dray" if game.spawn_dray(soldier.team, soldier.spawn_hull) != null else "Base"
+	match device:
+		LocalInput.Device.KEYBOARD: return "Spawn: %s [E]" % at
+		LocalInput.Device.GAMEPAD: return "Spawn: %s [X]" % at
+	return "Spawn: %s" % at
 
 
 func _hear_team_calls() -> void:
@@ -532,6 +562,7 @@ func _draw() -> void:
 		_draw_generator_marker(u)
 		_draw_flag_markers(u)
 		_draw_drop_markers(u)
+		_draw_dray_markers(u)
 		_draw_bomb_mark(u)
 		_draw_control_markers(u)
 		_draw_waypoint(u)
@@ -764,12 +795,17 @@ func _draw_status(u: float, avoid: Array[Rect2]) -> float:
 				Vehicle.Kind.GUNSHIP: seat = "Gunner"
 				Vehicle.Kind.BOMBER: seat = "Tail gunner"
 				Vehicle.Kind.SKIFF: seat = "Rear seat"
+				Vehicle.Kind.DRAY: seat = "Bed"
 				_: seat = "Passenger"
 		var readout := "%s · %s · %d m/s · %d%% hull" % [
 			Vehicle.NAMES[hull.kind], seat, roundi(hull.velocity.length()), ceili(hull.health / Vehicle.MAX_HEALTH[hull.kind] * 100.0),
 		]
+		if hull.kind == Vehicle.Kind.DRAY and hull.parked():
+			readout += " · " + ("Open" if hull.open() else ("Unfolding" if hull.opening else "Folding"))
 		InkUi.centred(self, at, readout, InkUi.Face.BLACK, _px(13), InkUi.CREAM, 3)
 		var hint := "Exit [B]" if device == LocalInput.Device.GAMEPAD else "Exit [R]"
+		if hull.kind == Vehicle.Kind.DRAY and soldier.vehicle_seat == 0:
+			hint = "%s [%s] · %s" % ["Fold" if hull.opening else "Unfold", "X" if device == LocalInput.Device.GAMEPAD else "E", hint]
 		if hull.uses_personal_weapon(soldier.vehicle_seat):
 			hint = "%s · %s" % [weapon.name, amount] if device == LocalInput.Device.TOUCH else "%s · %s · %s" % [weapon.name, amount, hint]
 		if device != LocalInput.Device.TOUCH or hull.uses_personal_weapon(soldier.vehicle_seat):
@@ -1055,6 +1091,36 @@ func _draw_drop_markers(u: float) -> void:
 		draw_arc(at, ring, 0.0, TAU, 40, Color(InkUi.INK, alpha), 5.0 * u, true)
 		draw_arc(at, ring, 0.0, TAU, 40, Color(colour, alpha), 2.5 * u, true)
 		_diamond(at, 14.0 * u, colour)
+
+
+## Each of our open Cairn Drays: a hollow team square, filled with a ring
+## while it's where you'll respawn.
+func _draw_dray_markers(u: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var bounds := Rect2(Vector2(85 * u, _top_edge + 20 * u), Vector2(size.x - 170 * u, size.y * 0.72 - _top_edge))
+	for hull in game.spawn_drays(soldier.team):
+		if hull.entity_id == soldier.vehicle_id:
+			continue
+		var point := hull.global_position + Vector3.UP * 4.5
+		if camera.is_position_behind(point):
+			continue
+		var at := camera.unproject_position(point)
+		# While dead the camera looks down at the body, so it's held at the edge.
+		if soldier.dead:
+			at = at.clamp(bounds.position, bounds.end)
+		elif not bounds.has_point(at):
+			continue
+		var colour := Palette.team(hull.team)
+		var chosen := soldier.dead and soldier.spawn_hull == hull.entity_id
+		var half := (11.0 if chosen else 8.0) * u
+		var box := Rect2(at - Vector2(half, half), Vector2(half, half) * 2.0)
+		draw_rect(box.grow(2.0 * u), InkUi.INK, false, 3.0 * u)
+		draw_rect(box, colour, chosen, 2.5 * u)
+		if chosen:
+			draw_arc(at, half * 1.9, 0.0, TAU, 32, Color(InkUi.INK, 0.8), 4.0 * u, true)
+			draw_arc(at, half * 1.9, 0.0, TAU, 32, colour, 2.0 * u, true)
 
 
 ## The Kite pilot's bomb mark: a ring on the ground round where a bomb

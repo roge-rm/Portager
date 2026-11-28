@@ -68,6 +68,14 @@ const CABLE_HIT := 0.4
 ## or a short chaingun burst does it and one round doesn't.
 const KNOCK_DAMAGE := 30.0
 const KNOCK_DRAIN := 15.0
+## In a Cairn Dray's bed the pod lies at BED_AT from the hull's middle. A
+## shot within BED_HIT metres of it counts as a hit on it, a soldier
+## BED_REACH metres further off than usual can take it, and knocked out it
+## tips over a side at BED_TIP m/s (sideways, up).
+const BED_AT := Vector3(0.0, 0.2, 0.95)
+const BED_HIT := 1.9
+const BED_REACH := 1.2
+const BED_TIP := Vector2(4.5, 4.0)
 
 var entity_id := 0
 var team := 0
@@ -187,8 +195,8 @@ func _process(_delta: float) -> void:
 func _update_cable() -> void:
 	var game := get_parent() as Match
 	var hull: Vehicle = game.fleet.hulls.get(tow_id) if game != null and mode == Mode.TOWED else null
-	_cable.visible = hull != null
-	if hull == null:
+	_cable.visible = hull != null and hull.kind != Vehicle.Kind.DRAY
+	if not _cable.visible:
 		return
 	var from := hitch(hull)
 	var to := global_position + global_basis.y * half_length()
@@ -201,10 +209,19 @@ func _update_cable() -> void:
 	_cable.global_transform = Transform3D(basis, from + span * 0.5)
 
 
-## Where a hull's tow cable is fixed: under its tail.
+## Where a hull's tow cable is fixed: under its tail, or for a Dray the
+## middle of its bed.
 static func hitch(hull: Vehicle) -> Vector3:
+	if hull.kind == Vehicle.Kind.DRAY:
+		return hull.global_transform * BED_AT
 	var size := Vehicle.SIZE[hull.kind]
 	return hull.global_transform * Vector3(0.0, -size.y * 0.5, size.z * 0.5)
+
+
+## One tick in a Dray's bed: lying along the hull and moving with it.
+func ride_bed(hull: Vehicle) -> void:
+	tow_velocity = hull.velocity
+	global_transform = Transform3D(hull.global_basis * Basis(Vector3.RIGHT, PI * 0.5), hull.global_transform * BED_AT)
 
 
 ## Puts it on a hull's hook where it is, keeping its speed.

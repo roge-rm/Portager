@@ -1,7 +1,7 @@
 class_name MatchProtocol
 extends RefCounted
 
-const VERSION := 11
+const VERSION := 12
 const MAX_TEAM_SIZE := 16
 const GAME_PORT := 27300
 const DISCOVERY_PORT := 27301
@@ -26,6 +26,8 @@ static func command(data: Variant) -> PlayerCommand:
 	for key in ["buttons", "board_id", "weapon", "order", "order_arg"]:
 		if not data.get(key) is int:
 			return null
+	if not data.get("spawn", -1) is int:
+		return null
 	var kit: Variant = data.get("loadout")
 	if not kit is Dictionary:
 		return null
@@ -48,6 +50,7 @@ static func command(data: Variant) -> PlayerCommand:
 	result.buttons &= 4095
 	result.board_id = maxi(0, result.board_id)
 	result.weapon = clampi(result.weapon, -1, 3)
+	result.spawn = maxi(-1, result.spawn)
 	if result.order not in [Orders.Kind.WAYPOINT, Orders.Kind.ACK_CALL]:
 		if result.order not in Orders.MENU and result.order not in Orders.TEAM_CALLS:
 			result.order = 0

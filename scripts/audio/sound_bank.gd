@@ -14,9 +14,9 @@ const NAMES: Array[String] = ["disc_fire", "disc_blast", "chaingun", "grenade_fi
 	"engine_sled", "engine_needlewing", "engine_kite", "engine_ferry", "engine_crawler",
 	"ski_rock", "ski_metal", "ski_salt", "step_rock", "step_metal", "step_salt",
 	"land_rock", "land_metal", "land_salt", "impact_rock", "impact_metal", "impact_dust",
-	"vehicle_board", "vehicle_eject", "hard_land", "vehicle_crash",
+	"vehicle_board", "vehicle_eject", "hard_land", "vehicle_crash", "dray_fold",
 ]
-const ENGINE_NAMES: Array[String] = ["engine_sled", "engine_needlewing", "engine_kite", "engine_ferry", "engine_crawler", "engine_skiff"]
+const ENGINE_NAMES: Array[String] = ["engine_sled", "engine_needlewing", "engine_kite", "engine_ferry", "engine_crawler", "engine_skiff", "engine_dray"]
 ## Vowel formants in Hz (first, second) for the robot voices.
 const VOWELS: Array[Vector2] = [Vector2(780, 1250), Vector2(520, 1850), Vector2(320, 2250), Vector2(520, 900), Vector2(350, 760)]
 ## Robot voice pitch in Hz per team: team 0 low and buzzy, team 1 higher and hollow.
@@ -110,6 +110,14 @@ static func build() -> void:
 	_streams["vehicle_crash"] = _wav(crash)
 	# The Skiff's fans, after the rest so their noise stays the same.
 	_streams[ENGINE_NAMES[Vehicle.Kind.SKIFF]] = _wav(_loop(_engine(rng, Vector4(118, 9, 3.1, 0.3))), true)
+	# The Dray's slow diesel and its panels swinging, after the Skiff's.
+	_streams[ENGINE_NAMES[Vehicle.Kind.DRAY]] = _wav(_loop(_engine(rng, Vector4(31, 7, 1.5, 0.6))), true)
+	var swing := _sweep(rng, 1.1, 95.0, 160.0, 0.32)
+	var latch := _contact(rng, "metal", 0.3, 0.6)
+	var shut := swing.size() - latch.size()
+	for i in latch.size():
+		swing[shut + i] += latch[i]
+	_streams["dray_fold"] = _wav(swing)
 	build_ms = (Time.get_ticks_usec() - started) / 1000.0
 
 

@@ -1,23 +1,24 @@
 class_name Vehicle
 extends CharacterBody3D
 
-enum Kind { BIKE, GUNSHIP, BOMBER, TRANSPORT, TANK, SKIFF }
+enum Kind { BIKE, GUNSHIP, BOMBER, TRANSPORT, TANK, SKIFF, DRAY }
 
-const NAMES: Array[String] = ["Tern Sled", "Needlewing", "Cinder Kite", "Morrow Ferry", "Basalt Crawler", "Shoal Skiff"]
-const MAX_HEALTH: Array[float] = [135.0, 280.0, 325.0, 420.0, 550.0, 230.0]
-const SEATS: Array[int] = [1, 2, 2, 4, 2, 2]
+const NAMES: Array[String] = ["Tern Sled", "Needlewing", "Cinder Kite", "Morrow Ferry", "Basalt Crawler", "Shoal Skiff", "Cairn Dray"]
+const MAX_HEALTH: Array[float] = [135.0, 280.0, 325.0, 420.0, 550.0, 230.0, 600.0]
+const SEATS: Array[int] = [1, 2, 2, 4, 2, 2, 2]
 const SIZE: Array[Vector3] = [
 	Vector3(1.8, 0.95, 3.5), Vector3(4.1, 1.5, 4.8), Vector3(5.4, 1.55, 5.3),
 	Vector3(4.8, 2.1, 6.4), Vector3(3.8, 1.7, 4.9), Vector3(2.7, 1.1, 4.6),
+	Vector3(3.2, 1.8, 5.4),
 ]
-const SPEED: Array[float] = [52.0, 62.0, 52.0, 44.0, 29.0, 46.0]
-const ACCEL: Array[float] = [22.0, 30.0, 22.0, 19.0, 14.0, 15.0]
-const TURN: Array[float] = [3.0, 2.2, 1.55, 1.6, 2.0, 2.5]
-const MASS: Array[float] = [190.0, 550.0, 770.0, 1000.0, 1300.0, 380.0]
-const WEAPONS: Array[int] = [-1, Weapon.TURRET, Weapon.MORTAR, -1, Weapon.DISC, -1]
+const SPEED: Array[float] = [52.0, 62.0, 52.0, 44.0, 29.0, 46.0, 21.0]
+const ACCEL: Array[float] = [22.0, 30.0, 22.0, 19.0, 14.0, 15.0, 9.0]
+const TURN: Array[float] = [3.0, 2.2, 1.55, 1.6, 2.0, 2.5, 1.3]
+const MASS: Array[float] = [190.0, 550.0, 770.0, 1000.0, 1300.0, 380.0, 1700.0]
+const WEAPONS: Array[int] = [-1, Weapon.TURRET, Weapon.MORTAR, -1, Weapon.DISC, -1, -1]
 const MUZZLE: Array[Vector3] = [
 	Vector3.ZERO, Vector3(0, 0.8, -1.1), Vector3(0, -0.65, -0.3),
-	Vector3.ZERO, Vector3(0, 1.1, -0.55), Vector3.ZERO,
+	Vector3.ZERO, Vector3(0, 1.1, -0.55), Vector3.ZERO, Vector3.ZERO,
 ]
 const ALTITUDE_LIMIT := 115.0
 const CLIMB_SPEED := 15.0
@@ -33,7 +34,16 @@ const FORD_DEPTH := 0.6
 const HOVER_GAP := 0.5
 const HOVER_DRIFT := 0.35
 ## Seconds a pad waits to make a new hull of each kind.
-const RESPAWN: Array[float] = [12.0, 25.0, 40.0, 25.0, 40.0, 20.0]
+const RESPAWN: Array[float] = [12.0, 25.0, 40.0, 25.0, 40.0, 20.0, 45.0]
+## The Dray unfolds in UNFOLD_TIME seconds and folds in FOLD_TIME. It can
+## start to unfold below PARK_SPEED m/s on ground no steeper than PARK_NORMAL
+## (normal y, about 18°) and no more than PARK_STEP metres uneven under its
+## corners and station pad, about 10° nose up.
+const UNFOLD_TIME := 4.0
+const FOLD_TIME := 2.5
+const PARK_SPEED := 0.6
+const PARK_NORMAL := 0.95
+const PARK_STEP := 1.2
 
 var entity_id := 0
 var team := 0
@@ -51,7 +61,16 @@ var cooldown := 0.0
 var unattended := 0.0
 var kick := Vector3.ZERO
 var ram_until: Dictionary[int, int] = {}
+## A Dray's fold, 0 folded and driving to 1 open as a station and spawn
+## point, heading for 1 while opening. It can't drive until it's back at 0.
+var fold := 0.0
+var opening := false
+## The station a Dray puts down when it's open, or 0.
+var station_id := 0
 var gun_mount: Node3D
+## A Dray's parts that move as it unfolds, see VehicleLook.pose_dray().
+var fold_look: Node3D
+var _shown_fold := -1.0
 
 
 func _ready() -> void:
@@ -66,6 +85,12 @@ func _ready() -> void:
 	add_child(collider)
 	gun_mount = VehicleLook.build(self)
 	_pose()
+
+
+func _process(_delta: float) -> void:
+	if fold_look != null and fold != _shown_fold:
+		_shown_fold = fold
+		VehicleLook.pose_dray(self, fold)
 
 
 static func ride_height(of_kind: int) -> float:
@@ -92,6 +117,28 @@ func hovers() -> bool:
 	return kind == Kind.SKIFF
 
 
+## True for a Dray that's unfolded or on the way, which can't drive.
+func parked() -> bool:
+	return kind == Kind.DRAY and (fold > 0.0 or opening)
+
+
+## True for a Dray open all the way: a working station and spawn point.
+func open() -> bool:
+	return kind == Kind.DRAY and fold >= 1.0 and opening
+
+
+## Moves a Dray's fold on by one tick. True the tick it opens all the way.
+func step_fold(delta: float) -> bool:
+	if kind != Kind.DRAY:
+		return false
+	var was_open := fold >= 1.0
+	if opening:
+		fold = minf(fold + delta / UNFOLD_TIME, 1.0)
+		return fold >= 1.0 and not was_open
+	fold = maxf(fold - delta / FOLD_TIME, 0.0)
+	return false
+
+
 func weapon_seat() -> int:
 	return 1 if kind == Kind.GUNSHIP and crew[1] != 0 else 0
 
@@ -112,6 +159,9 @@ func seat_eye(seat: int) -> Vector3:
 	var offset := Vector3(0.0, SIZE[kind].y * 0.52, -SIZE[kind].z * 0.2)
 	if seat > 0 and kind == Kind.BOMBER:
 		return global_transform * Vector3(0.0, SIZE[kind].y * 0.62, SIZE[kind].z * 0.44)
+	if seat > 0 and kind == Kind.DRAY:
+		# Stood up behind the cab, over the bed.
+		return global_transform * Vector3(0.0, SIZE[kind].y * 0.95, -SIZE[kind].z * 0.08)
 	if seat > 0 and kind == Kind.SKIFF:
 		# Up on a ring, so the gunner sees over the fans.
 		return global_transform * Vector3(0.0, SIZE[kind].y * 1.05, SIZE[kind].z * 0.27)
@@ -151,6 +201,8 @@ func push(impulse: Vector3) -> void:
 func drive(command: PlayerCommand, floor_y: float, delta: float, load := 0.0, wind := Vector3.ZERO, wall := Vector3.ZERO, ceiling := ALTITUDE_LIMIT) -> Vector3:
 	var heft := sqrt(MASS[kind] / (MASS[kind] + load))
 	var goal := Vector3.ZERO
+	if command != null and parked():
+		command = null
 	if command != null:
 		yaw = rotate_toward(yaw, command.yaw, TURN[kind] * delta)
 		var normal := command.move.limit_length()
@@ -204,6 +256,7 @@ func get_state() -> Dictionary:
 		"velocity": velocity, "yaw": yaw, "crew": crew.duplicate(), "health": health,
 		"gun_yaw": gun_yaw, "gun_pitch": gun_pitch, "cooldown": cooldown,
 		"unattended": unattended, "kick": kick, "ram_until": ram_until.duplicate(),
+		"fold": fold, "opening": opening, "station": station_id,
 	}
 
 
@@ -220,4 +273,7 @@ func set_state(state: Dictionary) -> void:
 	unattended = state.unattended
 	kick = state.kick
 	ram_until.assign(state.get("ram_until", {}))
+	fold = state.get("fold", 0.0)
+	opening = state.get("opening", false)
+	station_id = state.get("station", 0)
 	_pose()

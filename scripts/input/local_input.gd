@@ -51,6 +51,9 @@ var _order_arg := 0
 var _order_point := Vector2.ZERO
 ## A loadout picked on the loadout screen, sent in the next command.
 var _loadout: Dictionary = {}
+## A respawn spot picked while dead (see PlayerCommand.spawn), sent in the
+## next command.
+var _spawn := -1
 ## While true, as when the loadout screen is open, commands only keep looking
 ## where they were and carry orders and loadouts.
 var held_off := false
@@ -108,6 +111,27 @@ func queue_order(order: int, arg: int, point := Vector2.ZERO) -> void:
 ## station, otherwise at your next respawn.
 func want_loadout(loadout: Loadout) -> void:
 	_loadout = loadout.to_dict()
+
+
+## Picks the next place to respawn while dead: the base, then each of the
+## team's open Cairn Drays.
+func cycle_spawn() -> void:
+	if soldier == null or soldier.game == null or not soldier.dead:
+		return
+	var options: Array[int] = [0]
+	for hull in soldier.game.spawn_drays(soldier.team):
+		options.append(hull.entity_id)
+	var now := options.find(spawn_choice())
+	_spawn = options[(now + 1) % options.size()]
+
+
+## Where the soldier will respawn now: an open Dray's hull id, or 0 for the
+## base. A pick not sent yet counts.
+func spawn_choice() -> int:
+	if soldier == null or soldier.game == null:
+		return 0
+	var wanted := _spawn if _spawn >= 0 else soldier.spawn_hull
+	return wanted if soldier.game.spawn_dray(soldier.team, wanted) != null else 0
 
 
 ## V and the D-pad up open the menu; while it's open the number keys pick from
@@ -169,6 +193,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_slot_wanted = 3
 	elif event.is_action_pressed("loadout"):
 		loadout_requested.emit()
+	elif event.is_action_pressed("use") and soldier != null and soldier.dead:
+		cycle_spawn()
 	elif event.is_action_pressed("grenade"):
 		_grenade_pending = true
 	elif event.is_action_pressed("mine"):
@@ -232,6 +258,8 @@ func make_command(delta: float) -> PlayerCommand:
 	_order_arg = 0
 	command.loadout = _loadout
 	_loadout = {}
+	command.spawn = _spawn
+	_spawn = -1
 	if held_off:
 		_next_presses = 0
 		_prev_presses = 0

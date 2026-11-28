@@ -260,6 +260,8 @@ var kit_rng := RandomNumberGenerator.new()
 ## The tick a station detour gives up, and the tick before which it won't
 ## start another.
 var station_until := -1
+## The respawn pick worked out in before_work() while dead, for work().
+var _spawn_pick := -1
 var no_station_until := 0
 var deploy_retry := 0
 var _disc_check := false
@@ -370,6 +372,9 @@ func before_work() -> void:
 	_search_allow = 0
 	_search_new = false
 	_disc_check = false
+	_spawn_pick = -1
+	if soldier != null and game != null and soldier.dead:
+		_spawn_pick = _pick_spawn()
 	if soldier == null or game == null or soldier.dead:
 		return
 	if soldier.vehicle_id != 0:
@@ -383,6 +388,18 @@ func before_work() -> void:
 		combat.look_at_asset(self)
 	if _works_now():
 		steering.look_for_mine(self)
+
+
+## Where to respawn, as PlayerCommand.spawn: attackers and midfielders take
+## the team's first open Cairn Dray forward, the rest the base. -1 if that's
+## already the pick.
+func _pick_spawn() -> int:
+	var want := 0
+	if role in [Role.OFFENCE, Role.MIDFIELD, Role.ESCORT]:
+		var drays := game.spawn_drays(soldier.team)
+		if not drays.is_empty():
+			want = drays[0].entity_id
+	return -1 if want == soldier.spawn_hull else want
 
 
 ## True if it carries a search on this tick, after before_work().
@@ -436,6 +453,7 @@ func work(delta: float) -> void:
 		return
 	_send_loadout(command)
 	if soldier.dead:
+		command.spawn = _spawn_pick
 		was_dead = true
 		return
 	if was_dead:

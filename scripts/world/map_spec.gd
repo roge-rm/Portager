@@ -188,8 +188,8 @@ func pad_list() -> Array[Dictionary]:
 
 
 ## The default lineup by size. Small maps get a Sled, Needlewing and
-## Crawler, medium ones all five, and large ones all five and a forward Sled
-## at each team's relay point. On a map with a tide or wind a Shoal Skiff
+## Crawler, medium ones all five, and large ones all five, a Cairn Dray at the
+## end of the row and a forward Sled at each team's relay point. On a map with a tide or wind a Shoal Skiff
 ## takes the Crawler's place. The base Sled sits between the pad site and
 ## the flag stand, within SLED_REACH of the stand, with the rest in a row
 ## across z at the pad site. A neutral Sled goes beside the first pod site.
@@ -213,6 +213,7 @@ func default_pads() -> Array[Dictionary]:
 		for k in others.size():
 			made.append({"kind": others[k], "team": team, "at": anchor + Vector2(0.0, slots[k]), "facing": facing})
 		if map_size() == LARGE:
+			made.append({"kind": Vehicle.Kind.DRAY, "team": team, "at": anchor + Vector2(0.0, -PAD_SPACING * 3.0), "facing": facing})
 			made.append({"kind": Vehicle.Kind.BIKE, "team": team, "at": relay_point(team), "facing": facing})
 	var pods := site_points(RouteGraph.POD, -1)
 	if not pods.is_empty():

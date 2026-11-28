@@ -30,7 +30,7 @@ func _run() -> void:
 	_check_worn_routes(fold)
 	checks.check(fold.control_sites().size() == 3, "Ochre Fold has three hold points")
 	checks.check(Array(fold.route_graph.lane_titles) == ["south spine", "middle", "north canyon"], "Ochre Fold's lane titles run from -z to +z")
-	_check_lineup(fold.spec, MapSpec.LARGE, 6)
+	_check_lineup(fold.spec, MapSpec.LARGE, 7)
 	fold.free()
 
 	var small := MapBuilder.new(small_spec())
@@ -85,8 +85,8 @@ func _check_map(map: MapBuilder) -> void:
 
 
 ## A spec's default lineup by size: small gets a Sled, Needlewing and
-## Crawler, medium all five and large all five and a forward Sled, per team,
-## and one neutral Sled by the pod.
+## Crawler, medium all five and large all five, a Cairn Dray and a forward
+## Sled, per team, and one neutral Sled by the pod.
 func _check_lineup(spec: MapSpec, size: String, per_team: int) -> void:
 	var list := spec.pad_list()
 	checks.check(spec.map_size() == size, "%s is %s" % [spec.title if spec.base_x != 380.0 else "a 380 m spec", size])
@@ -102,6 +102,9 @@ func _check_lineup(spec: MapSpec, size: String, per_team: int) -> void:
 		if size == MapSpec.LARGE:
 			var sleds := own.filter(func(pad: Dictionary) -> bool: return pad.kind == Vehicle.Kind.BIKE)
 			good = good and sleds.size() == 2 and sleds.any(func(pad: Dictionary) -> bool: return (pad.at as Vector2).is_equal_approx(spec.relay_point(team)))
+			good = good and own.filter(func(pad: Dictionary) -> bool: return pad.kind == Vehicle.Kind.DRAY).size() == 1
+		else:
+			good = good and not own.any(func(pad: Dictionary) -> bool: return pad.kind == Vehicle.Kind.DRAY)
 	var neutral := list.filter(func(pad: Dictionary) -> bool: return pad.team < 0)
 	good = good and neutral.size() == 1 and neutral[0].kind == Vehicle.Kind.BIKE
 	checks.check(good, "a %s map gets %d pads a team and a neutral Sled" % [size, per_team])

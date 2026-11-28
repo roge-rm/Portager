@@ -134,6 +134,7 @@ func _ready() -> void:
 	loadout_screen.chosen.connect(input.want_loadout)
 	loadout_screen.closed.connect(_on_loadout_closed)
 	hud.loadout_requested.connect(open_loadout)
+	hud.spawn_requested.connect(input.cycle_spawn)
 	input.loadout_requested.connect(open_loadout)
 	game.station_entered.connect(_on_station_entered)
 

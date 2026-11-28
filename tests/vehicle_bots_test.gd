@@ -37,6 +37,8 @@ func _run() -> void:
 	await _check_skiff_carry()
 	await _check_haul_tow()
 	await _check_haul_strike()
+	await _check_dray_park()
+	await _check_dray_haul()
 	await _check_crew_reservations()
 	_setup()
 	var crew_ready := false
@@ -283,6 +285,66 @@ func _check_haul_tow() -> void:
 				break
 	checks.check(taken, "a bot boards the neutral sled in Haul and it becomes its team's")
 	checks.check(towed, "the bot tows the loose pod with it")
+	game.free()
+	floor.free()
+
+
+## The commander sends a crew to park the Dray partway up the lane, and it
+## unfolds there into a station the team can spawn at.
+func _check_dray_park() -> void:
+	floor = TestWorld.flat_ground(root)
+	game = Match.new(51)
+	root.add_child(game)
+	game.add_flag(0, Vector3(-105, 0.5, 0), Vector3(-105, 0.5, 0))
+	game.add_flag(1, Vector3(155, 0.5, 0), Vector3(155, 0.5, 0))
+	var graph := RouteGraph.new()
+	for x in range(-160, 161, 20):
+		for z in range(-40, 41, 20):
+			graph.add_point(Vector3(x, 0.05, z))
+	graph.auto_link(31.0, func(_x: float, _z: float) -> float: return 0.0, func(_x: float, _z: float) -> bool: return false)
+	director = BotDirector.new(game, graph)
+	for k in 6:
+		director.add_bot(0, Transform3D(Basis.IDENTITY, Vector3(-150.0 - k * 3.0, 0.05, 20.0 + k * 3.0)))
+	var pad := game.fleet.add_pad(0, Vehicle.Kind.DRAY, Vector3(-135, 0, 30), -PI * 0.5)
+	await physics_frame
+	var sent := false
+	var opened := false
+	var far := 0.0
+	for i in 60 * 60:
+		await physics_frame
+		var dray: Vehicle = game.fleet.hulls.get(pad.hull_id)
+		if dray == null:
+			continue
+		sent = sent or director.vehicle_orders.mission_kind(dray) == "park"
+		if dray.open():
+			opened = true
+			far = Vector2(dray.position.x - pad.position.x, dray.position.z - pad.position.z).length()
+			break
+	checks.check(sent, "the commander sends the Dray on a park mission")
+	checks.check(opened and far > 40.0, "bots drive the Dray forward and unfold it (%.0f m out)" % far)
+	checks.check(opened and game.spawn_drays(0).size() == 1, "the parked Dray is a team spawn point")
+	game.free()
+	floor.free()
+
+
+## In Haul, a bot crew loads the pod at its site into the Dray's bed.
+func _check_dray_haul() -> void:
+	var pod := _haul_setup(53)
+	var pad := game.fleet.add_pad(0, Vehicle.Kind.DRAY, Vector3(-135, 0, 30), -PI * 0.5)
+	await physics_frame
+	var sent := false
+	var loaded := false
+	for i in 60 * 60:
+		await physics_frame
+		var dray: Vehicle = game.fleet.hulls.get(pad.hull_id)
+		if dray == null:
+			continue
+		sent = sent or director.vehicle_orders.mission_kind(dray) == "tow"
+		if pod.mode == Flag.Mode.TOWED and pod.tow_id == dray.entity_id:
+			loaded = true
+			break
+	checks.check(sent, "in Haul the commander sends the Dray for the pod")
+	checks.check(loaded, "a bot crew loads the pod into the Dray's bed")
 	game.free()
 	floor.free()
 

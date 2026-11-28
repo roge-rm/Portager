@@ -68,6 +68,10 @@ var loadout := Loadout.standard()
 ## The loadout the soldier wants: put on at the next respawn, or at once on
 ## one of its team's inventory stations. A command's loadout sets it.
 var next_loadout := Loadout.standard()
+## The open Cairn Dray this soldier wants to respawn at, or 0 for the base.
+## A command's spawn sets it. Match.respawn() falls back to the base when the
+## Dray isn't open.
+var spawn_hull := 0
 ## Weapon slots carried (indexes into Weapon.all), a copy of loadout.weapons.
 var weapons: Array[int] = []
 ## The weapon in hand, an index into weapons.
@@ -377,6 +381,8 @@ func mount(id: int, seat: int) -> void:
 func simulate_rider(command: PlayerCommand, delta: float, has_personal_fire: bool) -> void:
 	if not command.loadout.is_empty():
 		next_loadout = Loadout.from_dict(command.loadout).fixed()
+	if command.spawn >= 0:
+		spawn_hull = command.spawn
 	yaw = wrapf(command.yaw, -PI, PI)
 	pitch = clampf(command.pitch, -PITCH_LIMIT, PITCH_LIMIT)
 	rotation.y = yaw
@@ -446,6 +452,8 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 	var started_on_floor := grounded
 	if not movement_only and not command.loadout.is_empty():
 		next_loadout = Loadout.from_dict(command.loadout).fixed()
+	if not movement_only and command.spawn >= 0:
+		spawn_hull = command.spawn
 	if dead:
 		var still := PlayerCommand.new()
 		still.yaw = yaw
@@ -835,6 +843,7 @@ func get_state() -> Dictionary:
 		"health": health,
 		"dead": dead,
 		"respawn_in": respawn_in,
+		"spawn_hull": spawn_hull,
 		"loadout": loadout.to_dict(),
 		"next_loadout": next_loadout.to_dict(),
 		"weapon": weapon,
@@ -884,6 +893,7 @@ func set_state(state: Dictionary) -> void:
 	health = state.health
 	dead = state.dead
 	respawn_in = state.respawn_in
+	spawn_hull = state.get("spawn_hull", 0)
 	weapon = state.weapon
 	ammo.assign(state.ammo)
 	cooldown = state.cooldown

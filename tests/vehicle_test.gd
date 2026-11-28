@@ -170,7 +170,7 @@ func _run() -> void:
 	checks.check(gunner_fired[0], "the tail gunner fires their own weapon")
 	await tap(rider_input, PlayerCommand.BOARD)
 	await tap(pilot_input, PlayerCommand.BOARD)
-	checks.check(Array(Vehicle.RESPAWN) == [12.0, 25.0, 40.0, 25.0, 40.0, 20.0], "pads wait 12 s for a Sled, 20 s for a Skiff, 25 s for a Needlewing or Ferry and 40 s for a Kite or Crawler")
+	checks.check(Array(Vehicle.RESPAWN) == [12.0, 25.0, 40.0, 25.0, 40.0, 20.0, 45.0], "pads wait 12 s for a Sled, 20 s for a Skiff, 25 s for a Needlewing or Ferry, 40 s for a Kite or Crawler and 45 s for a Dray")
 
 	var tank := hull(Vehicle.Kind.TANK)
 	await board(tank, pilot, pilot_input)

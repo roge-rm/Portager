@@ -58,6 +58,8 @@ const BOARD_BUTTON := 9
 ## PASS shares BOARD's place: it only shows while you carry the flag on
 ## foot, when BOARD never does. Driving a tow it lets go, and in a Skiff's
 ## rear seat it passes a caught flag, both in PACK's place.
+## Driving a Cairn Dray, PACK unfolds and folds it, and gives way to PASS
+## while the pod's in the bed.
 const PASS_BUTTON := 10
 ## BUTTONS indexes a touch can slide between, once it started on JET or JUMP.
 const SLIDE_GROUP := [0, 1, 2]
@@ -284,7 +286,9 @@ func button_shown(k: int) -> bool:
 	if hull == null:
 		return k != BOARD_BUTTON or soldier.game.fleet.nearby(soldier) != null
 	match k:
-		PACK_BUTTON, GRENADE_BUTTON, MINE_BUTTON:
+		PACK_BUTTON:
+			return hull.kind == Vehicle.Kind.DRAY and soldier.vehicle_seat == 0 and soldier.game.towed_by(hull.entity_id) == null
+		GRENADE_BUTTON, MINE_BUTTON:
 			return false
 		WEAPON_BUTTON:
 			return hull.uses_personal_weapon(soldier.vehicle_seat)
@@ -450,6 +454,12 @@ func _draw() -> void:
 			match k:
 				WEAPON_BUTTON:
 					label = Weapon.all[soldier.weapon_slot()].short_name
+				PACK_BUTTON when soldier.vehicle_id != 0:
+					var hull: Vehicle = soldier.game.fleet.hulls.get(soldier.vehicle_id)
+					var opening := hull != null and hull.opening
+					label = "FOLD" if opening else "DEPLOY"
+					if opening:
+						fill = InkUi.ORANGE
 				PACK_BUTTON:
 					spent = soldier.pack() == null
 					if soldier.pack() != null and soldier.pack().use == Pack.Use.DEPLOY:

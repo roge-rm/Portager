@@ -55,6 +55,8 @@ signal mine_armed(mine_id: int, at: Vector3)
 ## pack starting or stopping.
 signal pack_switched(soldier_id: int, on: bool)
 signal deploy_result(soldier_id: int, text: String)
+## A Cairn Dray started to unfold (opening) or fold up.
+signal dray_folded(hull_id: int, opening: bool)
 ## A shield pack stopped some damage, taken from energy instead.
 signal shield_hit(victim_id: int, amount: float, from: Vector3)
 ## Flag events. team is the flag's team, and soldier_id who took, dropped or
@@ -471,14 +473,16 @@ func score_point(team: int) -> Vector3:
 	return stands.get(team, Vector3.INF)
 
 
-## Puts an inventory station for a team with its pad's foot at a point.
-func add_station(team: int, at: Vector3, asset_id := 0, control_index := -1) -> InventoryStation:
+## Puts an inventory station for a team with its pad's foot at a point. An
+## open Cairn Dray's has its hull_id.
+func add_station(team: int, at: Vector3, asset_id := 0, control_index := -1, hull_id := 0) -> InventoryStation:
 	var station := InventoryStation.new()
 	station.entity_id = next_id
 	next_id += 1
 	station.team = team
 	station.asset_id = asset_id
 	station.control_index = control_index
+	station.hull_id = hull_id
 	station.position = at
 	add_child(station)
 	stations[station.entity_id] = station
@@ -486,6 +490,15 @@ func add_station(team: int, at: Vector3, asset_id := 0, control_index := -1) -> 
 		neutral_station = station
 		neutral_supply_at = at
 	return station
+
+
+func remove_station(id: int) -> void:
+	var station: InventoryStation = stations.get(id)
+	if station == null:
+		return
+	stations.erase(id)
+	remove_child(station)
+	station.queue_free()
 
 
 ## The working station a soldier is standing on, or null. Stations are off
@@ -522,6 +535,10 @@ func asset_powered(machine: BaseAsset) -> bool:
 func station_working(station: InventoryStation) -> bool:
 	if station.team == InventoryStation.NEUTRAL:
 		return station.control_index < 0 or station_team(station) >= 0
+	if station.hull_id != 0:
+		# A Dray carries its own power, like a deployed station.
+		var hull: Vehicle = fleet.hulls.get(station.hull_id)
+		return hull != null and hull.open()
 	if station.asset_id == 0:
 		return powered(station.team)
 	var machine := asset(station.asset_id)
@@ -992,6 +1009,9 @@ func _step_flags(delta: float) -> void:
 		var reach := settings.flag_home_touch_range if flag.mode == Flag.Mode.HOME else settings.flag_touch_range
 		if flying:
 			reach = maxf(reach, Flag.CATCH_RANGE)
+		elif in_bed(flag):
+			# Up in a Dray's bed it's taken from beside the cart.
+			reach += Flag.BED_REACH
 		for id: int in ids:
 			var who := soldier(id)
 			if who == null:
@@ -1014,7 +1034,7 @@ func _step_flags(delta: float) -> void:
 			elif flag.mode == Flag.Mode.DROPPED or flag.mode == Flag.Mode.TOWED:
 				_return_flag(flag, who.entity_id)
 				break
-		if flag.mode == Flag.Mode.DROPPED:
+		if flag.mode == Flag.Mode.DROPPED or (flag.mode == Flag.Mode.HOME and flag.is_pod()):
 			_try_hook(flag)
 	# A carrier touching its own stand scores if its own flag is home. The
 	# pod's carrier scores at the other team's drop.
@@ -1134,9 +1154,18 @@ func _towing() -> bool:
 	return false
 
 
-## True if a hull kind can hook a flag, or Haul's pod if pod.
+## True if a hull kind can hook a flag, or Haul's pod if pod. A Cairn Dray
+## carries the pod in its bed.
 static func can_tow(kind: int, pod: bool) -> bool:
-	return kind in [Vehicle.Kind.BIKE, Vehicle.Kind.TRANSPORT, Vehicle.Kind.SKIFF] or (pod and kind == Vehicle.Kind.TANK)
+	return kind in [Vehicle.Kind.BIKE, Vehicle.Kind.TRANSPORT, Vehicle.Kind.SKIFF] or (pod and kind in [Vehicle.Kind.TANK, Vehicle.Kind.DRAY])
+
+
+## True for a flag riding in a Cairn Dray's bed.
+func in_bed(flag: Flag) -> bool:
+	if flag.mode != Flag.Mode.TOWED:
+		return false
+	var hull: Vehicle = fleet.hulls.get(flag.tow_id)
+	return hull != null and hull.kind == Vehicle.Kind.DRAY
 
 
 ## The flag a hull is towing, or null.
@@ -1150,7 +1179,8 @@ func towed_by(hull_id: int) -> Flag:
 
 ## The driver of an enemy Tern Sled, Morrow Ferry or Shoal Skiff that comes
 ## within Flag.HOOK_RANGE of a dropped flag hooks it, a pass in flight
-## included. A Basalt Crawler hooks Haul's pod but not a flag. A carrier can't
+## included. A Basalt Crawler hooks Haul's pod but not a flag, and a folded
+## Cairn Dray loads the pod into its bed, from its site too. A carrier can't
 ## board, so a carrier puts it on the hook by passing to a hull.
 func _try_hook(flag: Flag) -> void:
 	if flag.hook_lock > 0.0 or fleet.hulls.is_empty():
@@ -1162,7 +1192,9 @@ func _try_hook(flag: Flag) -> void:
 		var hull: Vehicle = fleet.hulls[id]
 		if not Match.can_tow(hull.kind, flag.is_pod()):
 			continue
-		if hull.team == flag.team or hull.crew[0] == 0 or towed_by(id) != null:
+		if hull.team == flag.team or hull.crew[0] == 0 or towed_by(id) != null or hull.parked():
+			continue
+		if flag.mode == Flag.Mode.HOME and hull.kind != Vehicle.Kind.DRAY:
 			continue
 		# A pass thrown from a Skiff's rear seat doesn't go on its own hook.
 		if flag.passer_id != 0 and hull.crew.has(flag.passer_id):
@@ -1174,13 +1206,16 @@ func _try_hook(flag: Flag) -> void:
 
 
 ## Swings a towed flag behind its hull. It comes off if the hull is gone or
-## has no driver.
+## has no driver, though in a Dray's bed it stays put with nobody aboard.
 func _step_tow(flag: Flag, delta: float) -> void:
 	var hull: Vehicle = fleet.hulls.get(flag.tow_id)
-	if hull == null or hull.crew[0] == 0:
+	if hull == null or (hull.crew[0] == 0 and hull.kind != Vehicle.Kind.DRAY):
 		_unhook(flag)
 		return
 	flag.tow_damage = maxf(flag.tow_damage - Flag.KNOCK_DRAIN * delta, 0.0)
+	if hull.kind == Vehicle.Kind.DRAY:
+		flag.ride_bed(hull)
+		return
 	var hitch := Flag.hitch(hull)
 	var was := flag.global_transform
 	var ground := _ground_height.bind(maxf(hitch.y, was.origin.y) + 4.0)
@@ -1235,6 +1270,10 @@ func _unhook(flag: Flag) -> void:
 	var hull: Vehicle = fleet.hulls.get(flag.tow_id)
 	var by := hull.crew[0] if hull != null else 0
 	var velocity := flag.tow_velocity
+	if hull != null and hull.kind == Vehicle.Kind.DRAY:
+		# Knocked out of a Dray's bed it tips out over a side.
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		velocity += hull.global_basis * Vector3(side * Flag.BED_TIP.x, Flag.BED_TIP.y, 0.0)
 	var spin := Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
 	flag.drop(velocity, spin, settings.flag_return_time)
 	flag.hook_lock = Flag.HOOK_LOCK
@@ -1258,7 +1297,7 @@ func _hit_tow(a: Vector3, b: Vector3, reach: float, shooter_team: int, amount: f
 			continue
 		var centre := flag.global_position
 		var on_shot := Geometry3D.get_closest_point_to_segment(centre, a, b) if a != b else a
-		var gap := on_shot.distance_to(centre) - Flag.CARGO_HIT
+		var gap := on_shot.distance_to(centre) - (Flag.BED_HIT if hull.kind == Vehicle.Kind.DRAY else Flag.CARGO_HIT)
 		if gap > reach:
 			var hitch := Flag.hitch(hull)
 			if a == b:
@@ -1704,12 +1743,16 @@ func ready_to_respawn(seconds_left: float, delta: float) -> bool:
 	return tick % wave == 0 and seconds_left < delta * 0.5
 
 
-## Puts a dead soldier back at one of its team's spawn points, picked with the
-## match's random numbers.
+## Puts a dead soldier back at the open Cairn Dray they picked, or else at
+## one of its team's spawn points, picked with the match's random numbers.
 func respawn(target: Soldier) -> void:
 	var points: Array = spawns.get(target.team, [])
 	var where := Transform3D(Basis.IDENTITY, target.global_position)
-	if not points.is_empty():
+	var dray := spawn_dray(target.team, target.spawn_hull)
+	var beside := _dray_spawn(dray, target) if dray != null else Vector3.INF
+	if beside.is_finite():
+		where = Transform3D(Basis(Vector3.UP, dray.yaw), beside)
+	elif not points.is_empty():
 		var first := rng.randi_range(0, points.size() - 1)
 		where = points[first]
 		if settings.respawn_wave_ticks > 0:
@@ -1721,6 +1764,46 @@ func respawn(target: Soldier) -> void:
 		source.pitch = 0.0
 	results.hits.erase(target.entity_id)
 	respawned.emit(target.entity_id)
+
+
+## A team's open Cairn Dray by hull id, or null if it isn't one.
+func spawn_dray(team: int, hull_id: int) -> Vehicle:
+	if hull_id == 0:
+		return null
+	var hull: Vehicle = fleet.hulls.get(hull_id)
+	return hull if hull != null and hull.team == team and hull.open() else null
+
+
+## The open Cairn Drays a team can respawn at, lowest id first.
+func spawn_drays(team: int) -> Array[Vehicle]:
+	var found: Array[Vehicle] = []
+	var ids := fleet.hulls.keys()
+	ids.sort()
+	for id: int in ids:
+		var hull: Vehicle = fleet.hulls[id]
+		if hull.team == team and hull.open():
+			found.append(hull)
+	return found
+
+
+## A clear spot for a soldier's feet beside an open Dray, or INF.
+func _dray_spawn(hull: Vehicle, who: Soldier) -> Vector3:
+	var half := Vehicle.SIZE[hull.kind] * 0.5
+	var side := half.x + 1.3
+	var shape := CapsuleShape3D.new()
+	shape.radius = who.tuning.radius
+	shape.height = who.tuning.height
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.collision_mask = WORLD_LAYER | ASSET_LAYER | SOLDIER_LAYER | Vehicle.HULL_LAYER | enemy_fields(who.team)
+	query.exclude = [who.get_rid()]
+	for offset: Vector3 in [Vector3(side, 0, 0.8), Vector3(-side, 0, 0.8), Vector3(side, 0, -1.2), Vector3(-side, 0, -1.2), Vector3(side, 0, half.z + 1.0), Vector3(-side, 0, half.z + 1.0)]:
+		var at := hull.global_transform * offset
+		at.y = fleet.ground_at(at + Vector3.UP * 2.0) + 0.05
+		query.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * (who.tuning.height * 0.5 + 0.05))
+		if get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+			return at
+	return Vector3.INF
 
 
 ## Start at a random point. If both flanks are under fire, take the farthest.
@@ -1877,7 +1960,7 @@ func set_state(state: Dictionary) -> void:
 	for id: int in stations.keys():
 		var station := stations[id]
 		var saved: Dictionary = station_states.get(id, {})
-		if (station.asset_id != 0 or station.team == InventoryStation.NEUTRAL) and (saved.is_empty() or station.team != saved.team):
+		if (station.asset_id != 0 or station.hull_id != 0 or station.team == InventoryStation.NEUTRAL) and (saved.is_empty() or station.team != saved.team):
 			remove_child(station)
 			station.queue_free()
 			stations.erase(id)

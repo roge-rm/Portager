@@ -20,6 +20,17 @@ const STRIKE_PAD_REACH := 120.0
 const STRIKE_LEAD := 2.0
 ## Samples along the way to a tow, looking for water a Sled can't cross.
 const WET_SAMPLES := 12
+## How far from the Dray's pad a crew can be to take it forward, in metres,
+## the share of the way along a lane from our flag approach to theirs where
+## it parks, how close to its spot it stops, and how far round its spot it
+## looks for level ground.
+const DRAY_PAD_REACH := 160.0
+const DRAY_LANE_SHARE := 0.3
+const DRAY_STOP := 6.0
+const DRAY_SEARCH := 36.0
+## Enemies this close to an open Dray send DRAY_GUARDS bots on foot to it.
+const DRAY_GUARD_RANGE := 60.0
+const DRAY_GUARDS := 2
 
 enum Departure { WAIT, LAUNCH, ABORT }
 
@@ -95,7 +106,9 @@ func _assign(game: Match) -> void:
 		elif mission_kind(hull) == "tow":
 			var flag := game.cargo_for(hull.team)
 			var hooked := flag != null and flag.mode == Flag.Mode.TOWED and flag.tow_id == id
-			if flag == null or not (hooked or flag.mode == Flag.Mode.DROPPED):
+			# A Dray loads the pod from its site too.
+			var loads := flag != null and flag.mode == Flag.Mode.HOME and flag.is_pod() and hull.kind == Vehicle.Kind.DRAY
+			if flag == null or not (hooked or loads or flag.mode == Flag.Mode.DROPPED):
 				_cancel_mission(id)
 		elif hull.kind == Vehicle.Kind.GUNSHIP:
 			var target := _gunship_target(boss, _attacking_runner(boss))
@@ -173,6 +186,19 @@ func _assign_team(boss: TeamCommander) -> void:
 		if crewed == 0 and boss.game.haul():
 			crewed = _start_mission(boss, Vehicle.Kind.TANK, "tow", tow, 0, 1, 1, TOW_PAD_REACH)
 		budget -= crewed
+	# The Cairn Dray carries Haul's pod, or else goes forward to park on a
+	# lane as a station and spawn point.
+	if budget > 0 and not _has_mission(boss.team, "park"):
+		var pod := boss.game.pod()
+		var crewed := 0
+		if pod != null and _at_pad(boss.game, boss.team, Vehicle.Kind.DRAY) != null and (pod.mode == Flag.Mode.HOME or (pod.mode == Flag.Mode.DROPPED and pod.passer_id == 0)) and not _towing(boss.team):
+			crewed = _start_mission(boss, Vehicle.Kind.DRAY, "tow", pod.at(), 0, 1, mini(2, budget), DRAY_PAD_REACH)
+		elif living >= 4 and boss.game.spawn_drays(boss.team).is_empty() and _at_pad(boss.game, boss.team, Vehicle.Kind.DRAY) != null:
+			var spot := dray_spot(boss)
+			if spot.is_finite():
+				crewed = _start_mission(boss, Vehicle.Kind.DRAY, "park", spot, 0, 1, mini(2, budget), DRAY_PAD_REACH)
+		budget -= crewed
+	_guard_drays(boss)
 	# In Haul the Kite bombs an enemy pod carrier or tow cable.
 	if boss.game.haul() and budget > 0 and not _striking(boss.team):
 		var strike := _strike(boss)
@@ -207,6 +233,60 @@ func _assign_team(boss: TeamCommander) -> void:
 		budget -= _start_mission(boss, Vehicle.Kind.BOMBER, "support", turret.pivot(), turret.entity_id, 1, 2, 95.0)
 	if budget > 0 and _start_mission(boss, Vehicle.Kind.BIKE, "support", boss.vehicle_destination(Vehicle.Kind.BIKE), runner.entity_id, 1, 1, 70.0) == 0:
 		_start_mission(boss, Vehicle.Kind.SKIFF, "support", boss.vehicle_destination(Vehicle.Kind.SKIFF), runner.entity_id, 1, mini(2, budget), 70.0)
+
+
+## Where a team's Dray parks: DRAY_LANE_SHARE of the way along the middle
+## lane, or the nearest spot round it the Dray can unfold on. INF if none.
+func dray_spot(boss: TeamCommander) -> Vector3:
+	var game := boss.game
+	var home: Vector3 = game.stands[boss.team]
+	var away: Vector3 = game.stands[1 - boss.team]
+	if boss.lanes != null and boss.lanes.count > 0:
+		var lane := boss.lanes.count / 2
+		home = boss.lanes.approach(boss.team, lane)
+		away = boss.lanes.approach(1 - boss.team, lane)
+	var centre := home.lerp(away, DRAY_LANE_SHARE)
+	var yaw := atan2(-(away - home).x, -(away - home).z)
+	for ring in range(0, int(DRAY_SEARCH / 6.0) + 1):
+		var turns := maxi(1, ring * 6)
+		for k in turns:
+			var at := centre + Vector3(cos(TAU * k / turns), 0.0, sin(TAU * k / turns)) * ring * 6.0
+			at.y = game.fleet.ground_at(Vector3(at.x, maxf(home.y, away.y) + 80.0, at.z)) + Vehicle.ride_height(Vehicle.Kind.DRAY)
+			if game.fleet.level_for_dray(at, yaw):
+				return at
+	return Vector3.INF
+
+
+## Sends a couple of bots on foot to an open Dray that enemies are near.
+func _guard_drays(boss: TeamCommander) -> void:
+	var game := boss.game
+	for hull in game.spawn_drays(boss.team):
+		var near := Vector3.INF
+		var ids := boss.known.keys()
+		ids.sort()
+		for id: int in ids:
+			var at: Vector3 = boss.known_position(id)
+			if at.distance_to(hull.position) < DRAY_GUARD_RANGE and (not near.is_finite() or at.distance_to(hull.position) < near.distance_to(hull.position)):
+				near = at
+		if not near.is_finite():
+			continue
+		var guards: Array[BotBrain] = []
+		for brain: BotBrain in boss.brains():
+			var who := brain.soldier
+			if who.dead or who.vehicle_id != 0 or brain.role != BotBrain.Role.MIDFIELD or jobs.has(who.entity_id) or game.carried_flag(who.entity_id) != null:
+				continue
+			if delivered.has(who.entity_id) and int(delivered[who.entity_id].target) == hull.entity_id:
+				guards.append(brain)
+				continue
+			if delivered.has(who.entity_id) or who.at().distance_to(hull.position) > DRAY_PAD_REACH:
+				continue
+			guards.append(brain)
+		guards.sort_custom(func(a: BotBrain, b: BotBrain) -> bool:
+			var da := a.soldier.at().distance_squared_to(hull.position)
+			var db := b.soldier.at().distance_squared_to(hull.position)
+			return da < db or (da == db and a.soldier.entity_id < b.soldier.entity_id))
+		for k in mini(DRAY_GUARDS, guards.size()):
+			delivered[guards[k].soldier.entity_id] = {"hull": 0, "target": hull.entity_id, "objective": near, "until": game.tick + FOOT_SUPPORT_TICKS}
 
 
 ## True if the straight way between two spots crosses water deeper than a
@@ -518,7 +598,9 @@ func rider_command(brain: BotBrain) -> PlayerCommand:
 	if mission_kind(hull) == "tow" and who.vehicle_seat == 0:
 		_tow_pilot(hull, command, boss)
 		return command
-	if mission_kind(hull).is_empty() and hull.kind in [Vehicle.Kind.TANK, Vehicle.Kind.BOMBER]:
+	if hull.kind == Vehicle.Kind.DRAY and _dray_rider(hull, who, command, boss):
+		return command
+	if mission_kind(hull).is_empty() and hull.kind in [Vehicle.Kind.TANK, Vehicle.Kind.BOMBER, Vehicle.Kind.DRAY]:
 		if who.vehicle_seat == 0 and hull.flies():
 			ferry.pilot(hull, command, boss, Vector3.INF, true)
 		elif who.vehicle_seat > 0 or hull.velocity.length() <= Vehicle.BOARD_SPEED:
@@ -597,6 +679,52 @@ func _tow_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander) -> v
 	var to := BotCombatVehicles.flat(flag.at() - hull.position)
 	# Aimed past it so it doesn't brake short, and slower close in to turn tight.
 	BotCombatVehicles.course(hull, command, to, to.length() + 20.0, 0.6 if to.length() < 30.0 else 1.0)
+
+
+## A Dray's crew on its errands: true if it set the command. Parking, the
+## driver stops at the spot and unfolds, then both get out to hold round it.
+## Carrying the pod, the bed rider gets out by our drop to take it in.
+func _dray_rider(hull: Vehicle, who: Soldier, command: PlayerCommand, boss: TeamCommander) -> bool:
+	var game := boss.game
+	if hull.parked():
+		if hull.open():
+			command.yaw = hull.yaw
+			_exit(command, game.tick)
+			if command.has(PlayerCommand.BOARD) and mission_kind(hull) == "park":
+				delivered[who.entity_id] = {"hull": hull.entity_id, "target": hull.entity_id, "objective": hull.position, "until": game.tick + FOOT_SUPPORT_TICKS}
+			return true
+		# The gunner keeps shooting while it unfolds.
+		if who.vehicle_seat == 0:
+			command.yaw = hull.yaw
+			return true
+		return false
+	if mission_kind(hull) == "tow" and who.vehicle_seat > 0:
+		var pod := game.towed_by(hull.entity_id)
+		if pod != null:
+			var drop := BotCombatVehicles.flat(game.score_point(hull.team) - hull.position)
+			if hull.crew[0] == 0 or (drop.length() < TOW_STOP + 8.0 and hull.velocity.length() <= Vehicle.BOARD_SPEED):
+				_exit(command, game.tick)
+				return true
+		return false
+	if mission_kind(hull) != "park" or who.vehicle_seat != 0:
+		return false
+	var mission: Dictionary = missions[hull.entity_id]
+	var to := BotCombatVehicles.flat(mission.objective - hull.position)
+	if to.length() > DRAY_STOP:
+		BotCombatVehicles.course(hull, command, to, to.length(), 1.0 if to.length() > 30.0 else 0.5)
+		return true
+	command.yaw = hull.yaw
+	command.move = Vector2.ZERO
+	if Vector2(hull.velocity.x, hull.velocity.z).length() <= Vehicle.PARK_SPEED and game.tick % 8 == 0:
+		if game.fleet.park_problem(hull).is_empty():
+			command.buttons |= PlayerCommand.USE
+		else:
+			# Not level enough here after all: try the next spot round it.
+			mission.objective = dray_spot(boss) if mission.get("retry", 0) == 0 else mission.objective + Vector3(DRAY_STOP * 2.0, 0.0, 0.0)
+			mission.retry = int(mission.get("retry", 0)) + 1
+			if mission.retry > 4:
+				_cancel_mission(hull.entity_id)
+	return true
 
 
 ## Drives a Skiff with a caught flag in its rear seat to stop short of where

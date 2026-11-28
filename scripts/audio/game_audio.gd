@@ -123,6 +123,7 @@ func watch(match_node: Match, who: Soldier, world: GameMap = null) -> void:
 	game.mine_placed.connect(_on_mine.bind("mine_place", -4.0))
 	game.mine_armed.connect(_on_mine.bind("mine_arm", -8.0))
 	game.pack_switched.connect(_on_pack_switched)
+	game.dray_folded.connect(_on_dray_folded)
 	game.shield_hit.connect(_on_shield_hit)
 	game.flag_taken.connect(_on_flag.bind("taken"))
 	game.flag_dropped.connect(_on_flag.bind("dropped"))
@@ -233,6 +234,13 @@ func _on_fired(soldier_id: int, weapon: int) -> void:
 		play_at(FIRE_SOUNDS[weapon], at, -6.0, 1 if who == soldier else 0)
 	else:
 		play_at(FIRE_SOUNDS[weapon], at, -2.0, 2 if who == soldier else 1)
+
+
+## A Dray's panels swinging out or in, a little higher folding up.
+func _on_dray_folded(hull_id: int, opening: bool) -> void:
+	var hull: Vehicle = game.fleet.hulls.get(hull_id)
+	if hull != null:
+		play_at("dray_fold", hull.global_position, -4.0, 1, 1.0 if opening else 1.2)
 
 
 ## A click up or down for a shield or jammer going on or off. The repair

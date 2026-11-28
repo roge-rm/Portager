@@ -14,6 +14,12 @@ const RAM_REPEAT_TICKS := 18
 ## and the share of it a Crawler feels towing Haul's pod.
 const AIR_TOW_LOAD := 6.0
 const CRAWLER_TOW_LOAD := 0.1
+## The share of the pod's weight a Dray feels with it in the bed.
+const DRAY_BED_LOAD := 0.25
+## A Dray won't unfold within this many metres of a flag stand or pod drop.
+const DRAY_STAND_CLEAR := 40.0
+## Where a Dray's station pad goes: this far behind its tail, in metres.
+const DRAY_PAD_GAP := 1.5
 
 var game: Match
 var pads: Dictionary[int, VehiclePad] = {}
@@ -129,6 +135,8 @@ func step(delta: float) -> void:
 		if hull.position.y < -200.0:
 			damage(hull, hull.health, 0, -1, Weapon.DISC)
 			continue
+		if hull.step_fold(delta):
+			_open_station(hull)
 		if hull.empty() and hull.velocity.length_squared() < 0.001 and hull.kick.length_squared() < 0.001 and hull.position.distance_to(pad.position) < 4.0:
 			# A parked Skiff still rises and settles with the tide.
 			if not hull.hovers() or absf(floor_at(hull, hull.position) + Vehicle.ride_height(hull.kind) - hull.position.y) < 0.02:
@@ -162,6 +170,12 @@ func step(delta: float) -> void:
 			_sync_rider(hull, rider, seat)
 			if input == null:
 				continue
+			# A Dray's driver unfolds and folds it with Use or Deploy.
+			if seat == 0 and hull.kind == Vehicle.Kind.DRAY:
+				var want := input.has(PlayerCommand.USE) or input.has(PlayerCommand.DEPLOY)
+				if want and not rider.use_held and not game.over:
+					toggle_fold(hull, rider)
+				rider.use_held = want
 			# The driver lets a towed flag go with Pass, and a Skiff's rear seat
 			# passes a flag it caught.
 			var pressed := input.has(PlayerCommand.PASS) and not rider.pass_held
@@ -175,7 +189,7 @@ func step(delta: float) -> void:
 				hull.aim(input, delta)
 				if input.has(PlayerCommand.FIRE) and hull.cooldown <= 0.0:
 					_fire(hull, rider)
-		if hull.empty() and hull.position.distance_to(pad.position) > 8.0:
+		if hull.empty() and hull.position.distance_to(pad.position) > 8.0 and not hull.parked():
 			hull.unattended += delta
 			if hull.unattended >= RETURN_AFTER:
 				_remove_hull(hull)
@@ -207,7 +221,81 @@ func _carries_flag(hull: Vehicle) -> bool:
 static func tow_load(hull: Vehicle) -> float:
 	if hull.flies():
 		return Flag.CARGO_MASS * AIR_TOW_LOAD
+	if hull.kind == Vehicle.Kind.DRAY:
+		return Flag.CARGO_MASS * DRAY_BED_LOAD
 	return Flag.CARGO_MASS * (CRAWLER_TOW_LOAD if hull.kind == Vehicle.Kind.TANK else 1.0)
+
+
+## A Dray's driver pressed Use: it starts to unfold if it can, or folds up
+## if it's open or opening.
+func toggle_fold(hull: Vehicle, driver: Soldier) -> void:
+	if hull.opening:
+		hull.opening = false
+		_close_station(hull)
+		game.dray_folded.emit(hull.entity_id, false)
+		return
+	var problem := park_problem(hull)
+	if problem.is_empty():
+		hull.opening = true
+		game.dray_folded.emit(hull.entity_id, true)
+	else:
+		game.deploy_result.emit(driver.entity_id, problem)
+
+
+## Why a Dray can't unfold where it is, or empty if it can: it has to be
+## stopped on fairly level dry ground, with nothing in its bed and clear of
+## the flag stands and pod drops.
+func park_problem(hull: Vehicle) -> String:
+	if Vector2(hull.velocity.x, hull.velocity.z).length() > Vehicle.PARK_SPEED:
+		return "Stop to unfold"
+	if game.towed_by(hull.entity_id) != null:
+		return "Unload the bed to unfold"
+	var here := Vector2(hull.position.x, hull.position.z)
+	for spot: Vector3 in game.stands.values() + game.drops.values():
+		if here.distance_to(Vector2(spot.x, spot.z)) < DRAY_STAND_CLEAR:
+			return "Too close to a stand to unfold"
+	if not level_for_dray(hull.position, hull.yaw):
+		return "Find level ground to unfold"
+	return ""
+
+
+## True if a Dray at a spot and yaw sits on fairly level dry ground with
+## room for its station pad behind it.
+func level_for_dray(at: Vector3, yaw: float) -> bool:
+	var size := Vehicle.SIZE[Vehicle.Kind.DRAY]
+	var basis := Basis(Vector3.UP, yaw)
+	var top := at + Vector3.UP * 4.0
+	var middle := game.world_ray(top, top + Vector3.DOWN * 160.0, Match.WORLD_LAYER)
+	if middle.is_empty() or (middle.normal as Vector3).y < Vehicle.PARK_NORMAL:
+		return false
+	var low: float = middle.position.y
+	var high: float = middle.position.y
+	var tail := size.z * 0.5 + DRAY_PAD_GAP
+	for corner: Vector3 in [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3(0, 0, tail / size.z)]:
+		var y := ground_at(top + basis * (corner * size))
+		low = minf(low, y)
+		high = maxf(high, y)
+	if high - low > Vehicle.PARK_STEP:
+		return false
+	return game.world_state.water_level_at(at) < low + 0.1
+
+
+## Where an open Dray's station pad sits: on the ground behind its tail.
+func dray_pad_spot(hull: Vehicle) -> Vector3:
+	var at := hull.global_transform * Vector3(0.0, 0.0, Vehicle.SIZE[hull.kind].z * 0.5 + DRAY_PAD_GAP)
+	at.y = ground_at(at + Vector3.UP * 2.0)
+	return at
+
+
+func _open_station(hull: Vehicle) -> void:
+	if hull.station_id == 0:
+		hull.station_id = game.add_station(hull.team, dray_pad_spot(hull), 0, -1, hull.entity_id).entity_id
+
+
+func _close_station(hull: Vehicle) -> void:
+	if hull.station_id != 0:
+		game.remove_station(hull.station_id)
+		hull.station_id = 0
 
 
 ## The flat way a ground vehicle is heading, by its speed or else its
@@ -451,6 +539,7 @@ func _exit_point(hull: Vehicle, who: Soldier) -> Vector3:
 
 func _remove_hull(hull: Vehicle) -> void:
 	game.release_tow(hull.entity_id)
+	_close_station(hull)
 	var pad := pads[hull.pad_id]
 	pad.hull_id = 0
 	pad.remaining = Vehicle.RESPAWN[pad.kind]

@@ -43,6 +43,9 @@ var order_point := Vector2.ZERO
 ## A loadout the soldier wants (Loadout.to_dict()), sent for one tick when it
 ## changes, or empty. It's worn at the next respawn, or at once on a station.
 var loadout: Dictionary = {}
+## Where the soldier wants to respawn: an open Cairn Dray's hull id, 0 for
+## the base, or -1 to leave it as it is.
+var spawn := -1
 
 
 func has(button: int) -> bool:
@@ -54,7 +57,7 @@ func duplicate() -> PlayerCommand:
 
 
 func to_dict() -> Dictionary:
-	var data := { "move": move, "yaw": yaw, "pitch": pitch, "buttons": buttons, "board_id": board_id, "weapon": weapon, "order": order, "order_arg": order_arg, "loadout": loadout.duplicate(true) }
+	var data := { "move": move, "yaw": yaw, "pitch": pitch, "buttons": buttons, "board_id": board_id, "weapon": weapon, "order": order, "order_arg": order_arg, "loadout": loadout.duplicate(true), "spawn": spawn }
 	if order == Orders.Kind.WAYPOINT:
 		data["order_point"] = order_point
 	return data
@@ -72,4 +75,5 @@ static func from_dict(data: Dictionary) -> PlayerCommand:
 	command.order_arg = data.get("order_arg", 0)
 	command.order_point = data.get("order_point", Vector2.ZERO)
 	command.loadout = data.get("loadout", {}).duplicate(true)
+	command.spawn = data.get("spawn", -1)
 	return command

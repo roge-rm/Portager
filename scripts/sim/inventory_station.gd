@@ -25,6 +25,8 @@ var entity_id := 0
 var team := 0
 var asset_id := 0
 var control_index := -1
+## The open Cairn Dray it belongs to, or 0.
+var hull_id := 0
 ## Soldiers on the pad after the last tick, by id, lowest first.
 var on: Array[int] = []
 ## Soldier id to seconds until stepping on restocks it again.
@@ -70,6 +72,7 @@ func get_state() -> Dictionary:
 		"team": team,
 		"asset_id": asset_id,
 		"control_index": control_index,
+		"hull_id": hull_id,
 		"position": position,
 		"on": on.duplicate(),
 		"cooldowns": cooldowns.duplicate(),
@@ -81,6 +84,7 @@ func set_state(state: Dictionary) -> void:
 	team = state.team
 	asset_id = state.get("asset_id", 0)
 	control_index = state.get("control_index", -1)
+	hull_id = state.get("hull_id", 0)
 	position = state.position
 	on.assign(state.get("on", []))
 	cooldowns.assign(state.get("cooldowns", {}))
