@@ -76,13 +76,39 @@ These use M2.
 - Wind: a vector pushes jets, slow projectiles (mortar, grenades, plasma) and aircraft, shown by a windsock on each base and particle streaks.
 - Checks: `world_state_test`, `vehicle_test`, `weapon_test`, `route_test`.
 
+### M9a Vehicle lineup (Opus)
+- Ferry tow: while towing, the Ferry is held to about one cable length above the ground, and flying hulls feel the flag's weight more than ground ones.
+- Lineup per map: MapSpec lists its pads (kind, team or neutral, position, facing) in place of the fixed five-pad row. Defaults by size: small maps get Sled, Needlewing and Crawler; medium get all five; large get all five plus a forward Sled pad at the relay point. Non-kit maps keep today's row until they're remade.
+- Respawn per vehicle: Sled 12 s, Needlewing and Ferry 25 s, Kite and Crawler 40 s.
+- Crawler: hooks the Haul pod (not the flag) with almost no slowdown.
+- Kite: a second seat as tail gunner with their own weapon, and a ground marker where bombs will land. In Haul, bots send it at pod carriers and tow cables.
+- Haul: a neutral Sled pad near the pod, unpowered, either team can take it.
+- Pad rules for the map check (`spec_problems()`): the Sled pad within 60 m of the stand, aircraft pads on open ground with a clear climb, ground pads above the high-water line, and no pad close enough to board straight off the flag stand.
+- Checks: `vehicle_test`, `vehicle_bots_test`, `tow_test`, `haul_test`, `map_spec_test`.
+
+### M9b Shoal Skiff
+- A 2-seat hover skiff: the driver, and a rear seat with its own weapon that can catch passes. It's the only ground hull that rides over tide water. Wind pushes it, it tows, and skiers behind it get a draft.
+- Offered on tide and wind maps in place of the Crawler. It uses the existing driving controls and touch layout.
+- Model in the style of `vehicle_look.gd`. Bots drive it like the Sled, and crew it.
+- Screenshots of the model and of it on water.
+- Checks: `vehicle_test`, `vehicle_bots_test`, `tow_test`, plus a new Skiff case for water.
+
+### M9c Cairn Dray (Opus)
+- A slow ground cart: 2 seats and 600 HP. Parked, it unfolds into a forward inventory station and a team respawn point, and it folds up again to move. Deploy sits on PACK's place on touch.
+- It can carry the Haul pod in its bed, where a shot can knock it out.
+- Large maps only, one pad per team.
+- Bots: the commander sends a crew to park it at a forward spot on a lane, defends it, and uses it to carry the pod in Haul.
+- Screenshots folded and unfolded.
+- Checks: `vehicle_test`, `vehicle_bots_test`, `station_test`, `haul_test`, plus a new `dray_test.gd`.
+
 ### M10 to M12 Map remakes (Opus)
 Remake every map on the kit, designed for cargo weight, passing, towing, drafting and Haul. Each map gets:
 - at least one long downhill haul and a hard uphill return
 - a natural relay point
 - a tow lane for the Sled and Ferry
 - pod and drop sites for Haul and hold points for Capture and Hold
-- one world feature where it fits (the tide on Gannet Reach, a storm on White Signal, wind on Glass Ravine or Copper Steps)
+- one world feature where it fits
+- its vehicle pads placed by the M9a rules, with the Skiff on tide and wind maps and the Dray on large maps (the tide on Gannet Reach, a storm on White Signal, wind on Glass Ravine or Copper Steps)
 
 Do them in three batches, each with its own drills updated, routes baked and screenshots in `/srv/downloads/temp/debug/portager/maps/`:
 - M10: Ochre Fold, Saltwake Flats, Gannet Reach.

@@ -27,8 +27,8 @@ func can_send(game: Match, sender: Soldier, kind: int) -> bool:
 		Orders.Kind.REPAIR_GENERATOR:
 			return game.generator(sender.team) != null
 		Orders.Kind.PASS_TO_ME, Orders.Kind.OPEN:
-			var theirs: Flag = game.flags.get(1 - sender.team)
-			return theirs != null and theirs.mode == Flag.Mode.CARRIED and theirs.carrier_id != sender.entity_id
+			var theirs := game.cargo_for(sender.team)
+			return theirs != null and theirs.mode == Flag.Mode.CARRIED and theirs.carrier_id != sender.entity_id and game.team_of(theirs.carrier_id) == sender.team
 	return false
 
 

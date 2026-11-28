@@ -196,6 +196,16 @@ func _menu() -> void:
 	checks.check(MatchSetup.load_saved().hold, "the selected mode reloads on Test map")
 	mode.get_meta("step").call(-1)
 	checks.check(not setup.hold and captures.visible, "switching back to Capture the Flag shows the capture limit")
+	mode.get_meta("step").call(1)
+	mode.get_meta("step").call(1)
+	var flag_row := _row(menu.setup_screen, "Classic flag")
+	checks.check(setup.haul and not setup.hold and setup.mode == MatchSettings.Mode.HAUL and captures.visible and flag_row.visible
+		and (captures.get_child(0) as Label).text == "Hauls to win", "Haul shows the haul limit and Classic flag")
+	setup.duplicate().save()
+	var reloaded := MatchSetup.load_saved()
+	checks.check(reloaded.haul and not reloaded.hold, "Haul reloads")
+	mode.get_meta("step").call(1)
+	checks.check(not setup.haul and not setup.hold and (captures.get_child(0) as Label).text == "Captures to win", "the mode wraps back round to Capture the Flag")
 	var started: Array[MatchSetup] = []
 	menu.setup_screen.start_pressed.connect(func(chosen: MatchSetup) -> void: started.append(chosen))
 	menu.setup_screen.start()

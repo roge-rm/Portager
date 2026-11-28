@@ -241,7 +241,7 @@ func think(force := false) -> void:
 		_lanes()
 	_update_knowledge()
 	_read_people()
-	if not game.flags.is_empty():
+	if not game.flags.is_empty() and not game.haul():
 		_learn()
 		_plan_chase()
 		_report_carrier()
@@ -275,8 +275,8 @@ func members() -> Array[Soldier]:
 ## A gunship stays over our side until our flag is stolen. The transports
 ## aim for the flank, with room to put their squad down outside the base.
 func vehicle_carrier() -> Soldier:
-	var flag: Flag = game.flags.get(team)
-	if flag == null or flag.mode != Flag.Mode.CARRIED:
+	var flag: Flag = game.pod() if game.haul() else game.flags.get(team)
+	if flag == null or flag.mode != Flag.Mode.CARRIED or game.team_of(flag.carrier_id) != 1 - team:
 		return null
 	var carrier := game.soldier(flag.carrier_id)
 	return carrier if carrier != null and not carrier.jamming() else null
@@ -513,6 +513,8 @@ static func runner_rank(armour: int, climb: float) -> float:
 func _haul_climb() -> float:
 	if game.settings.classic_flag or not game.stands.has(team) or not game.stands.has(1 - team):
 		return 0.0
+	if game.haul():
+		return game.score_point(team).y - game.pod().home.y
 	return game.stands[team].y - game.stands[1 - team].y
 
 
@@ -535,6 +537,80 @@ func _situation() -> Dictionary:
 		"threat": game.tick < threat_until,
 		"committed": _committed(),
 	}
+
+
+## Haul's situation: { diff, late, pod_ours (we carry or tow it), pod_theirs
+## (they do), pod_loose (dropped), pod_gone (waiting to come back) }.
+func _haul_situation() -> Dictionary:
+	var pod := game.pod()
+	var holder := -1
+	if pod.mode == Flag.Mode.CARRIED:
+		holder = game.team_of(pod.carrier_id)
+	elif pod.mode == Flag.Mode.TOWED:
+		var hull: Vehicle = game.fleet.hulls.get(pod.tow_id)
+		holder = hull.team if hull != null else -1
+	return {
+		"diff": game.scores[team] - game.scores[1 - team],
+		"late": game.settings.time_limit > 0.0 and game.time_left < game.settings.time_limit * LATE,
+		"pod_ours": holder == team,
+		"pod_theirs": holder == 1 - team,
+		"pod_loose": pod.mode == Flag.Mode.DROPPED,
+		"pod_gone": pod.mode == Flag.Mode.GONE,
+	}
+
+
+## Haul's role counts for a team of size: offence goes for the pod, escorts
+## go with our carrier, defence holds our drop, chasers intercept their
+## carrier and midfield waits in the middle. Defence keeps one, two on a
+## large team, more when ahead.
+static func haul_counts(size: int, situation: Dictionary) -> Dictionary:
+	var c := {}
+	for role in BotBrain.ROLE_NAMES.size():
+		c[role] = 0
+	if size <= 0:
+		return c
+	var large := size >= LARGE_TEAM
+	var defence := (2 if large else 1) if size >= 3 else 0
+	if situation.get("diff", 0) >= 2 and size >= 6:
+		defence += 1
+	if situation.get("diff", 0) < 0 and situation.get("late", false):
+		defence = mini(defence, 1)
+	var left := size - defence
+	if situation.get("pod_ours", false):
+		# One carries, most go with it, one waits in the middle.
+		var mid := 1 if left >= 5 else 0
+		c[BotBrain.Role.OFFENCE] = 1
+		c[BotBrain.Role.ESCORT] = maxi(left - 1 - mid, 0)
+		c[BotBrain.Role.MIDFIELD] = mid
+	elif situation.get("pod_theirs", false):
+		# Everyone but the defence goes to cut off their carrier, and one
+		# stays on the pod's way back in case it's dropped.
+		var stay := 1 if left >= 4 else 0
+		c[BotBrain.Role.CHASE] = left - stay
+		c[BotBrain.Role.OFFENCE] = stay
+	else:
+		# Loose, at its site or on its way back: go for it, with a couple in
+		# the middle on a big team.
+		var mid := 2 if large else (1 if left >= 6 else 0)
+		c[BotBrain.Role.OFFENCE] = left - mid
+		c[BotBrain.Role.MIDFIELD] = mid
+	c[BotBrain.Role.DEFENCE] = defence
+	return c
+
+
+## Haul fitness, lower first: defence by distance to our drop, chasers to
+## their carrier, escorts to ours and offence to the pod.
+func _haul_fitness(at: Vector3, role: int) -> float:
+	var pod := game.pod()
+	match role:
+		BotBrain.Role.DEFENCE, BotBrain.Role.LIGHT_DEFENCE:
+			return at.distance_to(game.drops.get(team, at))
+		BotBrain.Role.CHASE, BotBrain.Role.ESCORT:
+			var carrier := game.soldier(pod.carrier_id) if pod.mode == Flag.Mode.CARRIED else null
+			return at.distance_to(carrier.at() if carrier != null else pod.at())
+		BotBrain.Role.OFFENCE, BotBrain.Role.MIDFIELD:
+			return at.distance_to(pod.home if pod.mode == Flag.Mode.GONE else pod.at())
+	return 0.0
 
 
 ## Living offence bots close to the enemy stand, or ahead of the carrier of
@@ -561,6 +637,8 @@ func _fitness(brain: BotBrain, role: int) -> float:
 	if game.flags.is_empty():
 		return penalty
 	penalty += _leaning(brain, role)
+	if game.haul():
+		return penalty + _haul_fitness(at, role)
 	match role:
 		BotBrain.Role.DEFENCE, BotBrain.Role.LIGHT_DEFENCE:
 			return penalty + at.distance_to(game.stands[team])
@@ -598,8 +676,8 @@ func _leaning(brain: BotBrain, role: int) -> float:
 ## Who escorts go with: our carrier, a person heading for their flag or the
 ## bot making the run.
 func escort_target() -> int:
-	var theirs: Flag = game.flags.get(1 - team)
-	if theirs != null and theirs.mode == Flag.Mode.CARRIED:
+	var theirs := game.cargo_for(team)
+	if theirs != null and theirs.mode == Flag.Mode.CARRIED and game.team_of(theirs.carrier_id) == team:
 		return theirs.carrier_id
 	var ids := people.keys()
 	ids.sort()
@@ -727,8 +805,13 @@ func _assign(force: bool) -> void:
 		if is_person(s.entity_id):
 			people_count += 1
 	var size := team_brains.size() + people_count
-	var situation := _situation() if not game.flags.is_empty() else {}
-	wants = plan_counts(size, situation)
+	var situation := {}
+	if game.haul():
+		situation = _haul_situation()
+		wants = haul_counts(size, situation)
+	else:
+		situation = _situation() if not game.flags.is_empty() else {}
+		wants = plan_counts(size, situation)
 	var want := wants.duplicate()
 	# People fill their own role's places first.
 	var ids := people.keys()
@@ -747,8 +830,8 @@ func _assign(force: bool) -> void:
 		if want[BotBrain.Role.OFFENCE] > 0:
 			want[BotBrain.Role.OFFENCE] -= 1
 	var carrier := 0
-	var theirs: Flag = game.flags.get(1 - team)
-	if theirs != null and theirs.mode == Flag.Mode.CARRIED:
+	var theirs := game.cargo_for(team)
+	if theirs != null and theirs.mode == Flag.Mode.CARRIED and game.team_of(theirs.carrier_id) == team:
 		carrier = theirs.carrier_id
 	var next := {}
 	var free: Array[BotBrain] = []
@@ -764,7 +847,7 @@ func _assign(force: bool) -> void:
 			next[brain] = lock.role
 			want[lock.role] = maxi(want[lock.role] - 1, 0)
 	var free_offence := mini(want[BotBrain.Role.OFFENCE], team_brains.size() - next.size())
-	var escorts := _plan_push(team_brains, situation, free_offence, size) if not game.flags.is_empty() else 0
+	var escorts := _plan_push(team_brains, situation, free_offence, size) if not game.flags.is_empty() and not game.haul() else 0
 	if escorts > 0:
 		wants[BotBrain.Role.OFFENCE] -= escorts
 		wants[BotBrain.Role.ESCORT] += escorts
@@ -841,6 +924,9 @@ func _assign(force: bool) -> void:
 	var own: Flag = game.flags.get(team)
 	if own != null and own.mode == Flag.Mode.CARRIED:
 		enemy_carrier = own.carrier_id
+	var pod := game.pod()
+	if pod != null and pod.mode == Flag.Mode.CARRIED and game.team_of(pod.carrier_id) == 1 - team:
+		enemy_carrier = pod.carrier_id
 	var slots := {}
 	# Chasers take slots nearest the carrier first, so the nearest trails it.
 	var ordered := team_brains.duplicate()
@@ -884,7 +970,7 @@ func _assign(force: bool) -> void:
 			brain.role_target = repairers[id].asset if repairers.has(id) else _own_generator()
 		elif role == BotBrain.Role.GENERATOR:
 			brain.role_target = raid_target
-		elif role == BotBrain.Role.OFFENCE and not brain.is_flag_runner():
+		elif role == BotBrain.Role.OFFENCE and not brain.is_flag_runner() and not game.haul():
 			brain.role_target = _flag_turret()
 		var lock: Dictionary = order_locks.get(id, {})
 		if not lock.is_empty() and lock.role == role and lock.target != 0:
@@ -920,6 +1006,12 @@ func _describe_plan(situation: Dictionary) -> String:
 		if wants.get(role, 0) > 0:
 			parts.append("%d %s" % [wants[role], BotBrain.ROLE_NAMES[role]])
 	var why: Array[String] = []
+	if situation.get("pod_theirs", false):
+		why.append("they have the pod")
+	if situation.get("pod_ours", false):
+		why.append("we have the pod")
+	if situation.get("pod_loose", false):
+		why.append("the pod is loose")
 	if situation.get("own_taken", false):
 		why.append("our flag taken")
 	if situation.get("we_carry", false):
@@ -1173,7 +1265,7 @@ func _assign_pickups() -> void:
 			var da := a.soldier.at().distance_to(at)
 			var db := b.soldier.at().distance_to(at)
 			return da < db or (da == db and a.soldier.entity_id < b.soldier.entity_id))
-		var count := 2 if flag_team == team else 1
+		var count := 2 if flag_team == team or flag_team == Flag.NEUTRAL else 1
 		for k in mini(count, ranked.size()):
 			pickups[ranked[k].soldier.entity_id] = flag_team
 
@@ -1182,7 +1274,7 @@ func _assign_pickups() -> void:
 ## it lies loose, not a pass in flight, with none of our bots on foot within
 ## TOW_CALL_RANGE of it.
 func tow_call() -> Vector3:
-	var theirs: Flag = game.flags.get(1 - team)
+	var theirs := game.cargo_for(team)
 	if theirs == null or theirs.mode != Flag.Mode.DROPPED or theirs.passer_id != 0:
 		return Vector3.INF
 	var at := theirs.at()
@@ -1197,7 +1289,7 @@ func tow_call() -> Vector3:
 ## about RELAY_AHEAD on and calls "I'm open" once there, and the carrier
 ## passes to it when it's in reach.
 func _plan_relay() -> void:
-	var theirs: Flag = game.flags.get(1 - team)
+	var theirs := game.cargo_for(team)
 	if relay_catcher != 0:
 		var catcher := director.brain_of(relay_catcher)
 		var runner := director.brain_of(relay_carrier)
@@ -1213,10 +1305,11 @@ func _plan_relay() -> void:
 			runner.pass_until = game.tick + BotBrain.PASS_ORDER_TICKS
 			say(relay_catcher, BotLines.Line.OPEN, "", true, str(relay_catcher))
 		return
-	if theirs == null or theirs.mode != Flag.Mode.CARRIED or game.tick < next_relay or not game.stands.has(team):
+	var home := game.score_point(team)
+	if theirs == null or theirs.mode != Flag.Mode.CARRIED or game.tick < next_relay or not home.is_finite():
 		return
 	var carrier := director.brain_of(theirs.carrier_id)
-	if carrier == null or carrier.soldier.team != team or carrier.soldier.at().distance_to(game.stands[team]) < RELAY_HOME_MIN:
+	if carrier == null or carrier.soldier.team != team or carrier.soldier.at().distance_to(home) < RELAY_HOME_MIN:
 		return
 	if carrier.soldier.horizontal_speed() > RELAY_SPEED and not carrier._wants_to_pass():
 		return
@@ -1310,7 +1403,7 @@ func _on_flag_taken(flag_team: int, soldier_id: int) -> void:
 		var speaker := director.brain_of(soldier_id)
 		if speaker == null:
 			speaker = _nearest_bot(taker.at())
-		if speaker != null:
+		if speaker != null and flag_team != Flag.NEUTRAL:
 			say(speaker.soldier.entity_id, BotLines.Line.WE_HAVE_FLAG)
 		# Their flag is taken: an order to take it is done.
 		var ids := order_locks.keys()
@@ -1543,7 +1636,7 @@ func _on_ordered(soldier_id: int, kind: int, arg: int) -> void:
 	_decide("%s orders %s" % [person.display_name, order_name])
 	match kind:
 		Orders.Kind.DEFEND_FLAG:
-			_send(game.stands[team], ORDER_DEFENDERS, BotBrain.Role.DEFENCE, 0, until, kind, soldier_id, BotLines.Line.DEFENCE_YES, [BotBrain.Role.DEFENCE])
+			_send(game.drops[team] if game.haul() else game.stands[team], ORDER_DEFENDERS, BotBrain.Role.DEFENCE, 0, until, kind, soldier_id, BotLines.Line.DEFENCE_YES, [BotBrain.Role.DEFENCE])
 		Orders.Kind.REPAIR_BASE:
 			_order_repair(soldier_id, until)
 		Orders.Kind.ESCORT_ME:
@@ -1557,12 +1650,12 @@ func _on_ordered(soldier_id: int, kind: int, arg: int) -> void:
 		Orders.Kind.ATTACK_GENERATOR:
 			_order_raid(soldier_id, until)
 		Orders.Kind.TAKE_FLAG:
-			_send(game.stands[1 - team], 1, BotBrain.Role.OFFENCE, 0, until, kind, soldier_id, BotLines.Line.TAKE_YES, [BotBrain.Role.OFFENCE])
+			_send(game.pod().at() if game.haul() else game.stands[1 - team], 1, BotBrain.Role.OFFENCE, 0, until, kind, soldier_id, BotLines.Line.TAKE_YES, [BotBrain.Role.OFFENCE])
 			urgent_until = until
 		Orders.Kind.SET_ROLE:
 			_set_role(person, Orders.arg_bot(arg), Orders.arg_role(arg))
 		Orders.Kind.PASS_TO_ME:
-			var theirs: Flag = game.flags.get(1 - team)
+			var theirs := game.cargo_for(team)
 			var carrier := director.brain_of(theirs.carrier_id) if theirs != null and theirs.mode == Flag.Mode.CARRIED else null
 			if carrier == null or person.dead or carrier.soldier.team != team:
 				return

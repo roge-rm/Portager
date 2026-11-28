@@ -36,15 +36,17 @@ func _ready() -> void:
 
 
 func open() -> void:
-	columns.assign(MatchResults.CTF_COLUMNS if game.hold_points.is_empty()
-		else [MatchResults.Stat.KILLS, MatchResults.Stat.ASSISTS, MatchResults.Stat.REPAIRS])
+	if not game.hold_points.is_empty():
+		columns.assign([MatchResults.Stat.KILLS, MatchResults.Stat.ASSISTS, MatchResults.Stat.REPAIRS])
+	else:
+		columns.assign(MatchResults.HAUL_COLUMNS if game.haul() else MatchResults.CTF_COLUMNS)
 	for child in rows.get_children():
 		rows.remove_child(child)
 		child.queue_free()
 	for team in 2:
 		var heading := MenuKit.heading("%s · %d" % [Soldier.TEAM_NAMES[team], game.scores[team]], 26)
 		rows.add_child(heading)
-		_add_row("Player", MatchResults.HEADINGS, true)
+		_add_row("Player", MatchResults.headings(game.haul()), true)
 		for who: Soldier in game.entities.values():
 			if who.team == team:
 				var label := "You" if who == viewer else who.display_name

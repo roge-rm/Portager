@@ -7,7 +7,13 @@ extends RefCounted
 const CTF_RESPAWN_WAVE_TICKS := 8 * 60
 var respawn_wave_ticks := 0
 
-## Captures that win the match straight away.
+## The three modes. Hold and Haul are told apart by the match itself: Hold
+## has hold points, Haul has the neutral pod.
+enum Mode { CTF, HOLD, HAUL }
+const MODE_KEYS: Array[String] = ["ctf", "hold", "haul"]
+const MODE_TITLES: Array[String] = ["Capture the flag", "Capture and hold", "Haul"]
+
+## Captures, or hauls, that win the match straight away.
 var capture_limit := 5
 ## Match length in seconds. The team with most captures wins when it runs out.
 var time_limit := 1200.0
@@ -19,3 +25,6 @@ var flag_touch_range := 1.6
 var stand_touch_range := 2.2
 ## A carried flag adds no weight, as in plain Tribes CTF.
 var classic_flag := false
+## Haul: seconds after a haul before the pod comes back to its site. A
+## dropped pod goes back after flag_return_time, like a flag.
+var pod_respawn_time := 10.0

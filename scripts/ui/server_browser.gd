@@ -206,7 +206,7 @@ func _add(entry: Dictionary, host: String, ping: int, origin: String) -> void:
 	var name := MenuKit.ink_label(entry.name, 20, InkUi.Face.BLACK)
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	labels.add_child(name)
-	var mode := "Capture and Hold" if entry.mode == "hold" else "CTF"
+	var mode: String = {"hold": "Capture and Hold", "haul": "Haul"}.get(entry.mode, "CTF")
 	var latency := "%d ms" % ping if ping >= 0 else "Ping unavailable"
 	var details := MenuKit.ink_label("%s · %s · %d/%d players · %s · %s" % [
 		entry.map, mode, entry.players, entry.slots, latency, origin])

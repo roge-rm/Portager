@@ -161,8 +161,8 @@ func think(brain: BotBrain) -> void:
 	var best_score := INF
 	# Our own carrier, whose chasers come first.
 	var ours: Soldier = null
-	var theirs: Flag = game.flags.get(1 - s.team)
-	if theirs != null and theirs.mode == Flag.Mode.CARRIED and theirs.carrier_id != s.entity_id:
+	var theirs := game.cargo_for(s.team)
+	if theirs != null and theirs.mode == Flag.Mode.CARRIED and theirs.carrier_id != s.entity_id and game.team_of(theirs.carrier_id) == s.team:
 		ours = game.soldier(theirs.carrier_id)
 	# Or the runner it escorts, or the person it covers.
 	if ours == null and brain.role == BotBrain.Role.ESCORT and brain.role_target != 0:

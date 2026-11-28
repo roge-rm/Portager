@@ -65,7 +65,7 @@ func _notification(what: int) -> void:
 func _row(words: String, choices: Array[String], index: int, key: String, values: Array) -> Control:
 	var row := MenuKit.stepper(words, choices, index, func(k: int) -> void:
 		setup.set(key, values[k])
-		if key == "map" or key == "hold":
+		if key == "map" or key == "mode":
 			_update_mode_rows())
 	_rows.add_child(row)
 	return row
@@ -75,6 +75,7 @@ func _update_mode_rows() -> void:
 	_supply_row.visible = setup.map in GameMap.RESUPPLY_ARENAS
 	_captures_row.visible = not setup.hold
 	_flag_row.visible = not setup.hold
+	(_captures_row.get_child(0) as Label).text = "Hauls to win" if setup.haul else "Captures to win"
 
 
 static func _numbers(top: int) -> Array[String]:
@@ -92,7 +93,7 @@ func _build() -> void:
 	for child in _rows.get_children():
 		child.free()
 	_row("Map", MAP_TITLES, maxi(GameMap.NAMES.find(setup.map), 0), "map", GameMap.NAMES)
-	_row("Mode", ["Capture the flag", "Capture and hold"], int(setup.hold), "hold", [false, true])
+	_row("Mode", MatchSettings.MODE_TITLES, setup.mode, "mode", [MatchSettings.Mode.CTF, MatchSettings.Mode.HOLD, MatchSettings.Mode.HAUL])
 	_supply_row = _row("Midfield ammo", ["Off", "On"], int(setup.resupply), "resupply", [false, true])
 	var teams: Array[String] = []
 	for name_of: String in Soldier.TEAM_NAMES:

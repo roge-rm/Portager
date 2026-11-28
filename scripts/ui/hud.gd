@@ -180,6 +180,10 @@ func _mine(flag_team: int) -> bool:
 
 
 func _on_flag_taken(team: int, soldier_id: int) -> void:
+	if team == Flag.NEUTRAL:
+		if soldier != null:
+			_say("You have the pod" if soldier_id == soldier.entity_id else ("Your team has the pod" if game.team_of(soldier_id) == soldier.team else "The enemy has the pod"))
+		return
 	if soldier != null and soldier_id == soldier.entity_id:
 		_say("You have the enemy flag")
 	elif _mine(team):
@@ -189,6 +193,9 @@ func _on_flag_taken(team: int, soldier_id: int) -> void:
 
 
 func _on_flag_dropped(team: int, soldier_id: int) -> void:
+	if team == Flag.NEUTRAL:
+		_say("You dropped the pod" if soldier != null and soldier_id == soldier.entity_id else "The pod was dropped")
+		return
 	if soldier != null and soldier_id == soldier.entity_id:
 		_say("You dropped the enemy flag")
 	elif _mine(team):
@@ -201,12 +208,15 @@ func _on_flag_passed(team: int, from_id: int, to_id: int) -> void:
 	if soldier == null or _mine(team):
 		return
 	if to_id == soldier.entity_id:
-		_say("You have the enemy flag")
+		_say("You have the pod" if team == Flag.NEUTRAL else "You have the enemy flag")
 	elif from_id == soldier.entity_id:
 		_say("Flag passed" if to_id != 0 else "Flag thrown")
 
 
 func _on_flag_returned(team: int, soldier_id: int) -> void:
+	if team == Flag.NEUTRAL:
+		_say("The pod went back to its site")
+		return
 	if soldier != null and soldier_id == soldier.entity_id:
 		_say("You returned your flag")
 	elif _mine(team):
@@ -216,7 +226,7 @@ func _on_flag_returned(team: int, soldier_id: int) -> void:
 
 
 func _on_flag_captured(team: int, _soldier_id: int) -> void:
-	_say("%s team captured the flag" % Soldier.TEAM_NAMES[team])
+	_say("%s team %s" % [Soldier.TEAM_NAMES[team], "hauled the pod" if game.haul() else "captured the flag"])
 
 
 func _on_carrier_stopped(carrier_id: int, killer_id: int) -> void:
@@ -511,6 +521,7 @@ func _draw() -> void:
 		_draw_sensor_marks(u)
 		_draw_generator_marker(u)
 		_draw_flag_markers(u)
+		_draw_drop_markers(u)
 		_draw_control_markers(u)
 		_draw_waypoint(u)
 		_draw_team_call(u)
@@ -547,6 +558,8 @@ func _status_line() -> String:
 		return "Capture and hold"
 	if soldier == null:
 		return ""
+	if game.haul():
+		return _haul_status()
 	var own := game.flags.get(soldier.team) as Flag
 	var theirs := game.flags.get(1 - soldier.team) as Flag
 	if own != null and own.mode == Flag.Mode.CARRIED:
@@ -559,6 +572,25 @@ func _status_line() -> String:
 		return "Your team is towing their flag"
 	if own != null and own.mode == Flag.Mode.DROPPED:
 		return "Your flag is down"
+	return "First to %d" % game.settings.capture_limit
+
+
+func _haul_status() -> String:
+	var pod := game.pod()
+	match pod.mode:
+		Flag.Mode.CARRIED:
+			if pod.carrier_id == soldier.entity_id:
+				return "You have the pod"
+			return "Your team has the pod" if game.team_of(pod.carrier_id) == soldier.team else "%s has the pod" % Soldier.TEAM_NAMES[1 - soldier.team]
+		Flag.Mode.TOWED:
+			var hull: Vehicle = game.fleet.hulls.get(pod.tow_id)
+			if hull != null and hull.team == soldier.team:
+				return "Your team is towing the pod"
+			return "%s is towing the pod" % Soldier.TEAM_NAMES[1 - soldier.team]
+		Flag.Mode.DROPPED:
+			return "The pod is loose"
+		Flag.Mode.GONE:
+			return "Pod back in %d" % ceili(pod.return_in)
 	return "First to %d" % game.settings.capture_limit
 
 
@@ -650,7 +682,10 @@ func _draw_compass(u: float, width: float, y: float) -> float:
 		if _jammed(flag):
 			continue
 		var rel := clampf(_heading_to(flag.global_position), -span, span)
-		_diamond(Vector2(mid + rel / span * reach, y + height * 0.5), height * 0.42, Palette.team(team))
+		_diamond(Vector2(mid + rel / span * reach, y + height * 0.5), height * 0.42, flag.look_colour())
+	for team: int in game.drops:
+		var rel := clampf(_heading_to(game.drops[team]), -span, span)
+		_diamond(Vector2(mid + rel / span * reach, y + height * 0.5), height * 0.42, Palette.team(team), false)
 	for point in game.hold_points:
 		var rel := clampf(_heading_to(point.position), -span, span)
 		var at := Vector2(mid + rel / span * reach, y + height * 0.5)
@@ -910,12 +945,12 @@ func _draw_flag_markers(u: float) -> void:
 	var inverse := camera.global_transform.affine_inverse()
 	for team in game.flags:
 		var flag := game.flags[team]
-		if _jammed(flag):
+		if _jammed(flag) or (flag.is_pod() and flag.mode == Flag.Mode.CARRIED and flag.carrier_id == soldier.entity_id):
 			continue
 		var point := flag.global_position + Vector3.UP * 3.0
 		var local := inverse * point
 		var behind := local.z > -0.05
-		var colour := Palette.team(team)
+		var colour := flag.look_colour()
 		var screen := Vector2(-1000.0, -1000.0) if behind else camera.unproject_position(point)
 		var inside := not behind and Rect2(Vector2.ZERO, size).grow(-margin).has_point(screen)
 		var at := screen
@@ -939,7 +974,31 @@ func _draw_flag_markers(u: float) -> void:
 			InkUi.shape(self, arrow, colour, short)
 		else:
 			at = _below_hud(at, radius + 3.0)
+			if flag.is_pod():
+				InkUi.centred(self, at + Vector2(0, radius + 9.0 * u), "POD · %d m" % int(soldier.at().distance_to(flag.global_position)),
+					InkUi.Face.BOLD, _px(13), colour, 3)
 		_diamond(at, radius, colour, flag.mode != Flag.Mode.HOME)
+
+
+## Haul's drops, on screen only: an outline in the team's colour, with where
+## you score and your own drop told apart.
+func _draw_drop_markers(u: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or game.drops.is_empty():
+		return
+	var bounds := Rect2(Vector2(85 * u, _top_edge + 20 * u), Vector2(size.x - 170 * u, size.y * 0.72 - _top_edge))
+	for team: int in game.drops:
+		var point: Vector3 = game.drops[team] + Vector3.UP * 4.0
+		if camera.is_position_behind(point):
+			continue
+		var at := camera.unproject_position(point)
+		if not bounds.has_point(at):
+			continue
+		var colour := Palette.team(team)
+		var words := "YOUR DROP" if team == soldier.team else "DROP"
+		_diamond(at, 9.0 * u, colour, false)
+		InkUi.centred(self, at + Vector2(0, 19.0 * u), "%s · %d m" % [words, int(soldier.at().distance_to(game.drops[team]))],
+			InkUi.Face.BOLD, _px(13), colour, 3)
 
 
 ## A lightning bolt half as wide as tall, centred on at: filled with power,

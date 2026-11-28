@@ -809,6 +809,8 @@ func _station_detour() -> Vector3:
 
 ## The goal its role and the flags call for, as [Goal, position].
 func _role_goal() -> Array:
+	if game.haul():
+		return _haul_goal()
 	var team := soldier.team
 	var own: Flag = game.flags.get(team)
 	var theirs: Flag = game.flags.get(1 - team)
@@ -966,6 +968,86 @@ func _role_goal() -> Array:
 	return [Goal.MIDFIELD, _midfield_spot()]
 
 
+## Haul's goal for the role, as [Goal, position]. Carrying, it runs for
+## their drop. Offence goes for the pod wherever it is, escorts go with our
+## carrier, chasers cut off theirs, defence holds our drop and midfield waits
+## in the middle. Anyone close goes for a loose pod, and the bot nearest a
+## pass from our team goes to catch it.
+func _haul_goal() -> Array:
+	var team := soldier.team
+	var pod := game.pod()
+	var pos := soldier.at()
+	var me := soldier.entity_id
+	var boss := director.commander(team)
+	var drop: Vector3 = game.drops.get(team, game.stands.get(team, pos))
+	if pod.mode == Flag.Mode.CARRIED and pod.carrier_id == me:
+		return [Goal.CAPTURE, game.score_point(team) + Vector3.DOWN * 0.5]
+	if pod.in_flight() and pod.passer_id != me and game.team_of(pod.passer_id) == team:
+		var spot := Flag.fall_point(pod.at(), pod.vel(), pos.y + 1.0)
+		if _nearest_catcher(spot):
+			return [Goal.TAKE_FLAG, spot]
+	var holder := -1
+	if pod.mode == Flag.Mode.CARRIED:
+		holder = game.team_of(pod.carrier_id)
+	elif pod.mode == Flag.Mode.TOWED:
+		var hull: Vehicle = game.fleet.hulls.get(pod.tow_id)
+		holder = hull.team if hull != null else -1
+	if holder == team:
+		var carrier := game.soldier(pod.carrier_id)
+		if relay_for != 0 and relay_spot.is_finite() and pod.carrier_id == relay_for:
+			return [Goal.ESCORT, relay_spot]
+		if pod.mode == Flag.Mode.TOWED:
+			# Ours on the hook: whoever's near takes it off near their drop.
+			if pod.at().distance_to(game.score_point(team)) < RETURN_RANGE and role != Role.DEFENCE:
+				return [Goal.TAKE_FLAG, pod.at()]
+		elif carrier != null and role in [Role.ESCORT, Role.OFFENCE, Role.CHASE, Role.MIDFIELD]:
+			if role != Role.MIDFIELD or carrier.at().distance_to(pos) < ESCORT_RANGE_FAR:
+				return [Goal.ESCORT, _escort_spot(carrier)]
+	elif holder == 1 - team:
+		var where := pod.at()
+		var carrier := game.soldier(pod.carrier_id)
+		if carrier != null and not game.tactical_flag_visible(soldier, pod) and boss != null:
+			var seen: Variant = boss.known_position(carrier.entity_id)
+			where = seen if seen != null else Vector3.INF
+		if where.is_finite():
+			var near := where.distance_to(pos)
+			if role == Role.CHASE or near < RETURN_RANGE or (role == Role.DEFENCE and where.distance_to(drop) < GUARD_RANGE * 2.0):
+				var lead := clampf(near / 40.0, 0.0, 2.0)
+				var velocity := carrier.vel() if carrier != null else pod.vel()
+				# Far off, cut it off on the way to our drop instead of trailing.
+				if role == Role.CHASE and role_slot % 2 == 1 and near > 80.0:
+					return [Goal.CUT_OFF, where.lerp(drop, 0.5)]
+				return [Goal.CHASE, where + velocity * lead]
+	var loose := pod.mode == Flag.Mode.DROPPED or (pod.mode == Flag.Mode.TOWED and holder != team)
+	if loose and (boss != null and boss.pickups.has(me) or pod.at().distance_to(pos) < RETURN_RANGE):
+		return [Goal.TAKE_FLAG, pod.at()]
+	if role == Role.DEFENCE or role == Role.LIGHT_DEFENCE:
+		var ids := perception.contacts.keys()
+		ids.sort()
+		for id: int in ids:
+			if perception.knows(id):
+				var guess := perception.guess_position(id, game.tick)
+				if guess.distance_to(drop) < GUARD_RANGE:
+					return [Goal.CHASE, guess]
+		return [Goal.DEFEND, _drop_guard_spot(drop, role_slot)]
+	if role == Role.OFFENCE or role == Role.CHASE or role == Role.ESCORT:
+		if pod.mode == Flag.Mode.GONE:
+			return [Goal.RALLY, _drop_guard_spot(pod.home, role_slot)]
+		if holder != team:
+			return [Goal.TAKE_FLAG, pod.at()]
+	if role == Role.REPAIR:
+		var fix := _fix_goal()
+		if not fix.is_empty():
+			return fix
+	return [Goal.MIDFIELD, _midfield_spot()]
+
+
+## A spot round a point for a slot, spread on a ring 10 m out.
+static func _drop_guard_spot(at: Vector3, slot: int) -> Vector3:
+	var angle := slot * 2.4
+	return at + Vector3(cos(angle), 0.0, sin(angle)) * 10.0
+
+
 ## Join a line across the stand from the nearest marked side.
 func _flag_entry(from: Vector3) -> Vector3:
 	var graph := director.graph
@@ -1032,7 +1114,7 @@ func _nearest_catcher(spot: Vector3) -> bool:
 		var who := other.soldier
 		if other == self or who.team != soldier.team or who.dead or who.vehicle_id != 0:
 			continue
-		var theirs: Flag = game.flags.get(1 - soldier.team)
+		var theirs := game.cargo_for(soldier.team)
 		if theirs != null and who.entity_id == theirs.passer_id:
 			continue
 		var d := who.at().distance_squared_to(spot)
@@ -1045,7 +1127,7 @@ func _nearest_catcher(spot: Vector3) -> bool:
 ## teammate when hurt or facing a climb, turning the look for the throw while
 ## keeping the move the same way.
 func _pass_flag(command: PlayerCommand) -> void:
-	var theirs: Flag = game.flags.get(1 - soldier.team)
+	var theirs := game.cargo_for(soldier.team)
 	if theirs == null or theirs.mode != Flag.Mode.CARRIED or theirs.carrier_id != soldier.entity_id or soldier.vehicle_id != 0:
 		pass_to = 0
 		return
@@ -1098,9 +1180,9 @@ func _wants_to_pass() -> bool:
 ## "Pass to me" first. 0 for none.
 func open_mate() -> int:
 	var team := soldier.team
-	if not game.stands.has(team):
+	var home := game.score_point(team)
+	if not home.is_finite():
 		return 0
-	var home: Vector3 = game.stands[team]
 	var pos := soldier.at()
 	var my_home := pos.distance_to(home)
 	var boss := director.commander(team)
@@ -1164,6 +1246,8 @@ func _escort_spot(runner: Soldier) -> Vector3:
 		# their stand without.
 		var carrying := game.carried_flag(runner.entity_id) != null
 		var goal_at := game.stands[runner.team if carrying else 1 - runner.team]
+		if game.haul():
+			goal_at = game.score_point(runner.team) if carrying else game.pod().at()
 		heading = Vector3(goal_at.x - at.x, 0.0, goal_at.z - at.z)
 	heading = heading.normalized() if heading.length() > 0.1 else Vector3.FORWARD
 	var side := heading.cross(Vector3.UP)

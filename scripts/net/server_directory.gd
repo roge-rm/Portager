@@ -18,7 +18,7 @@ static func status(value: Dictionary) -> Dictionary:
 		if not value.get(field) is String:
 			return {}
 		result[field] = String(value[field]).replace("\n", " ").replace("\r", " ").strip_edges().left(48)
-	if result.name.is_empty() or result.map.is_empty() or result.mode not in ["ctf", "hold"]:
+	if result.name.is_empty() or result.map.is_empty() or result.mode not in MatchSettings.MODE_KEYS:
 		return {}
 	for field in ["port", "players", "slots"]:
 		if typeof(value.get(field)) not in [TYPE_INT, TYPE_FLOAT]:

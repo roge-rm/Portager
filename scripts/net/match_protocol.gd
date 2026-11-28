@@ -1,7 +1,7 @@
 class_name MatchProtocol
 extends RefCounted
 
-const VERSION := 6
+const VERSION := 7
 const MAX_TEAM_SIZE := 16
 const GAME_PORT := 27300
 const DISCOVERY_PORT := 27301

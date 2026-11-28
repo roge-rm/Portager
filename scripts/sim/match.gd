@@ -108,6 +108,9 @@ var settings := MatchSettings.new()
 ## Team to its flag, and to the spot on its stand a carrier touches to score.
 var flags: Dictionary[int, Flag] = {}
 var stands: Dictionary[int, Vector3] = {}
+## Haul: each team's drop site. The other team scores by bringing the pod
+## there.
+var drops: Dictionary[int, Vector3] = {}
 ## Inventory stations by id.
 var stations: Dictionary[int, InventoryStation] = {}
 ## Base assets (generators, turrets and sensors) by id.
@@ -278,6 +281,8 @@ func tactical_soldier_visible(viewer: Soldier, who: Soldier) -> bool:
 
 
 func tactical_flag_visible(viewer: Soldier, flag: Flag) -> bool:
+	if flag.mode == Flag.Mode.GONE:
+		return false
 	if flag.mode != Flag.Mode.CARRIED:
 		return true
 	var carrier := soldier(flag.carrier_id)
@@ -374,6 +379,84 @@ func add_flag(team: int, stand: Vector3, rest: Vector3) -> Flag:
 	flags[team] = flag
 	stands[team] = stand
 	return flag
+
+
+## Puts Haul's neutral pod at its site, `rest` being its middle, and a drop
+## site for each team.
+func add_pod(rest: Vector3, team_drops: Array[Vector3]) -> Flag:
+	var pod := Flag.new()
+	pod.entity_id = next_id
+	next_id += 1
+	pod.team = Flag.NEUTRAL
+	pod.home = rest
+	pod.position = rest
+	add_child(pod)
+	flags[Flag.NEUTRAL] = pod
+	for team in team_drops.size():
+		drops[team] = team_drops[team]
+		_add_drop_look(team, team_drops[team])
+	return pod
+
+
+## A drop's look, no part of the sim: a pad in the team's colour round the
+## spot a carrier touches, a short glowing post and its name.
+func _add_drop_look(team: int, at: Vector3) -> void:
+	var look := Node3D.new()
+	look.name = "Drop%d" % team
+	look.position = at + Vector3.DOWN * 0.5
+	add_child(look)
+	var pad := CylinderMesh.new()
+	pad.top_radius = settings.stand_touch_range + 0.6
+	pad.bottom_radius = pad.top_radius + 0.3
+	pad.height = 0.2
+	pad.radial_segments = 16
+	var base := MeshInstance3D.new()
+	base.mesh = pad
+	base.position.y = 0.1
+	base.material_override = Cel.material(Palette.team(team))
+	look.add_child(base)
+	var post := CylinderMesh.new()
+	post.top_radius = 0.2
+	post.bottom_radius = 0.35
+	post.height = 5.0
+	post.radial_segments = 6
+	var glow := MeshInstance3D.new()
+	glow.mesh = post
+	glow.position.y = 2.7
+	glow.material_override = Cel.glow(Palette.team(team))
+	look.add_child(glow)
+	var label := Label3D.new()
+	label.text = "DROP"
+	label.font = InkUi.face(InkUi.Face.BLACK)
+	label.font_size = 84
+	label.pixel_size = 0.035
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = Palette.team(team)
+	label.position.y = 6.2
+	look.add_child(label)
+
+
+## True in a Haul match.
+func haul() -> bool:
+	return flags.has(Flag.NEUTRAL)
+
+
+## Haul's pod, or null.
+func pod() -> Flag:
+	return flags.get(Flag.NEUTRAL)
+
+
+## The flag a team tries to carry: the pod in Haul, else the other team's.
+func cargo_for(team: int) -> Flag:
+	return flags.get(Flag.NEUTRAL, flags.get(1 - team))
+
+
+## Where a team's carrier goes to score: the other team's drop in Haul, else
+## its own stand. INF if there's none.
+func score_point(team: int) -> Vector3:
+	if haul():
+		return drops.get(1 - team, Vector3.INF)
+	return stands.get(team, Vector3.INF)
 
 
 ## Puts an inventory station for a team with its pad's foot at a point.
@@ -860,6 +943,11 @@ func _step_flags(delta: float) -> void:
 					flag.hold_on(carrier)
 			Flag.Mode.TOWED:
 				_step_tow(flag, delta)
+			Flag.Mode.GONE:
+				flag.return_in -= delta
+				if flag.return_in <= 0.0:
+					flag.send_home()
+				continue
 			Flag.Mode.DROPPED:
 				flag.return_in -= delta
 				flag.hook_lock = maxf(flag.hook_lock - delta, 0.0)
@@ -876,8 +964,10 @@ func _step_flags(delta: float) -> void:
 			continue
 		# Touching it: enemies take it, its own team sends it home if it's lying
 		# about or towed. A pass in flight reaches further and its thrower waits
-		# a moment. An enemy taking a towed flag lifts it off the hook.
+		# a moment. An enemy taking a towed flag lifts it off the hook. Anyone
+		# takes the pod, and only the thrower's team catches a pass of it.
 		var flying := flag.in_flight()
+		var catchers := team_of(flag.passer_id) if flag.is_pod() else -2
 		var reach := settings.flag_home_touch_range if flag.mode == Flag.Mode.HOME else settings.flag_touch_range
 		if flying:
 			reach = maxf(reach, Flag.CATCH_RANGE)
@@ -888,7 +978,7 @@ func _step_flags(delta: float) -> void:
 			if flying and id == flag.passer_id and flag.flight_age < Flag.RECATCH_LOCK:
 				continue
 			if who.team != flag.team:
-				if flying and id != flag.passer_id:
+				if flying and id != flag.passer_id and (catchers == -2 or who.team == catchers):
 					_catch_flag(flag, who)
 				else:
 					_take_flag(flag, who)
@@ -898,12 +988,20 @@ func _step_flags(delta: float) -> void:
 				break
 		if flag.mode == Flag.Mode.DROPPED:
 			_try_hook(flag)
-	# A carrier touching its own stand scores if its own flag is home.
+	# A carrier touching its own stand scores if its own flag is home. The
+	# pod's carrier scores at the other team's drop.
 	for team: int in teams:
 		var flag := flags[team]
 		if flag.mode != Flag.Mode.CARRIED:
 			continue
 		var carrier := soldier(flag.carrier_id)
+		if flag.is_pod():
+			var drop: Vector3 = drops.get(1 - carrier.team, Vector3.INF)
+			if drop.is_finite() and _touching(carrier, drop, settings.stand_touch_range):
+				_capture(flag, carrier)
+				if over:
+					return
+			continue
 		var own: Flag = flags.get(carrier.team)
 		if own == null or own.mode != Flag.Mode.HOME:
 			continue
@@ -1146,7 +1244,10 @@ func _return_flag(flag: Flag, by: int) -> void:
 
 func _capture(flag: Flag, carrier: Soldier) -> void:
 	var assist := flag.assist_by if flag.assist_to == carrier.entity_id and tick <= flag.assist_until else 0
-	flag.send_home()
+	if flag.is_pod():
+		flag.take_away(settings.pod_respawn_time)
+	else:
+		flag.send_home()
 	scores[carrier.team] += 1
 	results.capture(self, carrier)
 	if assist != 0 and assist != carrier.entity_id:
@@ -1492,7 +1593,7 @@ func damage(victim: Soldier, amount: float, attacker_id: int, weapon_slot: int, 
 			_drop_flag(held, victim)
 		results.kill(self, victim.entity_id, attacker_id)
 		killed.emit(victim.entity_id, attacker_id, weapon_slot)
-		if held != null and team_of(attacker_id) == held.team:
+		if held != null and team_of(attacker_id) == (1 - victim.team if held.is_pod() else held.team):
 			results.add(self, attacker_id, MatchResults.Stat.STOPS)
 			carrier_stopped.emit(victim.entity_id, attacker_id)
 
@@ -1645,6 +1746,7 @@ func get_state(include_sources := true, world_delta := false) -> Dictionary:
 		"over": over,
 		"winner": winner,
 		"stands": stands.duplicate(),
+		"drops": drops.duplicate(),
 		"flags": flag_states,
 		"stations": station_states,
 		"assets": asset_states,
@@ -1701,10 +1803,19 @@ func set_state(state: Dictionary) -> void:
 	winner = state.winner
 	for team: int in state.stands:
 		stands[team] = state.stands[team]
+	var drop_states: Dictionary = state.get("drops", {})
+	for team: int in drop_states:
+		drops[team] = drop_states[team]
 	for team: int in state.flags:
 		var flag_state: Dictionary = state.flags[team]
 		if not flags.has(team):
-			add_flag(team, stands[team], flag_state.home)
+			if team == Flag.NEUTRAL:
+				var known: Array[Vector3] = []
+				for drop_team in drop_states.size():
+					known.append(drop_states.get(drop_team, Vector3.ZERO))
+				add_pod(flag_state.home, known)
+			else:
+				add_flag(team, stands[team], flag_state.home)
 			flags[team].entity_id = flag_state.id
 		flags[team].set_state(flag_state)
 	var point_states: Array = state.get("hold_points", [])

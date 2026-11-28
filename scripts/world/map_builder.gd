@@ -109,6 +109,19 @@ func control_sites() -> Array[Vector2]:
 	return spec.site_points(RouteGraph.HOLD, -1)
 
 
+## The spec's first pod site, or the middle.
+func pod_site() -> Vector2:
+	var sites := spec.site_points(RouteGraph.POD, -1)
+	return sites[0] if not sites.is_empty() else super()
+
+
+func drop_point(team: int) -> Vector3:
+	var sites := spec.site_points(RouteGraph.DROP, team)
+	if sites.is_empty():
+		return super(team)
+	return Vector3(sites[0].x, surface_at(sites[0].x, sites[0].y) + 0.5, sites[0].y)
+
+
 func _prepare_layers() -> void:
 	_bounds.clear()
 	for layer in spec.layers:

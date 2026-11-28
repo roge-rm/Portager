@@ -362,7 +362,10 @@ class Chart extends Control:
 					_mark(finish, InkUi.CREAM)
 		for flag: Flag in game.flags.values():
 			if game.tactical_flag_visible(viewer, flag):
-				_mark(_at(flag.global_position, rect), Palette.team(flag.team))
+				_mark(_at(flag.global_position, rect), flag.look_colour())
+		for team: int in game.drops:
+			var at := _at(game.drops[team], rect)
+			InkUi.centred(self, at, "Drop", InkUi.Face.BOLD, 15, Palette.team(team), 3)
 		for point in game.hold_points:
 			var at := _at(point.position, rect)
 			_mark(at, point.colour())

@@ -27,6 +27,8 @@ var enemy_skill := BotDirector.NORMAL
 var time_limit := 1200.0
 var capture_limit := 5
 var hold := false
+## Haul mode. Hold wins if both are set.
+var haul := false
 var resupply := false
 ## No weight on a carried flag.
 var classic_flag := false
@@ -49,6 +51,7 @@ static func load_saved() -> MatchSetup:
 	made.time_limit = clampf(file.get_value("match", "time_limit", made.time_limit), 60.0, 3600.0)
 	made.capture_limit = clampi(file.get_value("match", "capture_limit", made.capture_limit), 1, 20)
 	made.hold = file.get_value("match", "hold", false) == true
+	made.haul = not made.hold and file.get_value("match", "haul", false) == true
 	made.classic_flag = file.get_value("match", "classic_flag", false) == true
 	if made.map in GameMap.RESUPPLY_ARENAS:
 		made.resupply = file.get_value("match", "resupply", false) == true
@@ -67,9 +70,19 @@ func save() -> void:
 	file.set_value("match", "time_limit", time_limit)
 	file.set_value("match", "capture_limit", capture_limit)
 	file.set_value("match", "hold", hold)
+	file.set_value("match", "haul", haul)
 	file.set_value("match", "resupply", resupply)
 	file.set_value("match", "classic_flag", classic_flag)
 	file.save(Settings.path)
+
+
+## The mode as MatchSettings.Mode, set through hold and haul.
+var mode: int:
+	get:
+		return MatchSettings.Mode.HOLD if hold else (MatchSettings.Mode.HAUL if haul else MatchSettings.Mode.CTF)
+	set(value):
+		hold = value == MatchSettings.Mode.HOLD
+		haul = value == MatchSettings.Mode.HAUL
 
 
 ## Skill level per team index, as BotDirector.skill_levels takes it.
@@ -82,6 +95,6 @@ func skill_levels() -> Array[int]:
 
 func duplicate() -> MatchSetup:
 	var made := MatchSetup.new()
-	for key: String in ["map", "team", "own_bots", "enemy_bots", "own_skill", "enemy_skill", "time_limit", "capture_limit", "hold", "resupply", "classic_flag"]:
+	for key: String in ["map", "team", "own_bots", "enemy_bots", "own_skill", "enemy_skill", "time_limit", "capture_limit", "hold", "haul", "resupply", "classic_flag"]:
 		made.set(key, get(key))
 	return made

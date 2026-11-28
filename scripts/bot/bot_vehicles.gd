@@ -85,7 +85,7 @@ func _assign(game: Match) -> void:
 			if runner == null or runner.dead or enemy_flag == null or enemy_flag.mode == Flag.Mode.CARRIED:
 				_cancel_mission(id)
 		elif mission_kind(hull) == "tow":
-			var flag: Flag = game.flags.get(1 - hull.team)
+			var flag := game.cargo_for(hull.team)
 			var hooked := flag != null and flag.mode == Flag.Mode.TOWED and flag.tow_id == id
 			if flag == null or not (hooked or flag.mode == Flag.Mode.DROPPED):
 				_cancel_mission(id)
@@ -200,8 +200,8 @@ func _gunship_target(boss: TeamCommander, runner: Soldier) -> Soldier:
 	var carrier := boss.vehicle_carrier()
 	if carrier != null:
 		return carrier
-	var flag: Flag = boss.game.flags.get(1 - boss.team)
-	if flag != null and flag.mode == Flag.Mode.CARRIED:
+	var flag := boss.game.cargo_for(boss.team)
+	if flag != null and flag.mode == Flag.Mode.CARRIED and boss.game.team_of(flag.carrier_id) == boss.team:
 		return boss.game.soldier(flag.carrier_id)
 	return runner
 
@@ -463,11 +463,11 @@ func _ferry_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander, fo
 ## our stand for a teammate on foot to take it off the hook.
 func _tow_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander) -> void:
 	var game := boss.game
-	var flag: Flag = game.flags.get(1 - hull.team)
+	var flag := game.cargo_for(hull.team)
 	if flag == null:
 		return
 	if flag.mode == Flag.Mode.TOWED and flag.tow_id == hull.entity_id:
-		var to := BotCombatVehicles.flat(game.stands[hull.team] - hull.position)
+		var to := BotCombatVehicles.flat(game.score_point(hull.team) - hull.position)
 		BotCombatVehicles.course(hull, command, to, to.length() - TOW_STOP, 0.9)
 		if to.length() <= TOW_STOP:
 			command.move = Vector2.ZERO

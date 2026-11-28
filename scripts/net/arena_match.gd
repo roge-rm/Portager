@@ -2,7 +2,7 @@ class_name ArenaMatch
 extends RefCounted
 
 
-static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed := 1, spawn_count := 8, hold := false, resupply := false, classic_flag := false) -> Match:
+static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed := 1, spawn_count := 8, hold := false, resupply := false, classic_flag := false, haul := false) -> Match:
 	var game := Match.new(seed)
 	game.settings.time_limit = minutes * 60.0
 	game.settings.capture_limit = captures
@@ -25,8 +25,12 @@ static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed
 		game.spawns[team] = map.ctf_respawn_points(team, spawn_count) if sites.is_empty() else map.spawn_points(team, spawn_count)
 		if not sites.is_empty():
 			game.stands[team] = map.stand_point(team)
+		elif haul:
+			game.stands[team] = map.stand_point(team)
 		else:
 			game.add_flag(team, map.stand_point(team), map.flag_rest(team))
+	if haul and sites.is_empty():
+		game.add_pod(map.pod_rest(), [map.drop_point(0), map.drop_point(1)])
 	# Keep flag, station and pad IDs in the same order on both ends.
 	for team in 2:
 		for at in map.station_points(team):

@@ -26,7 +26,10 @@ var map_name := GameMap.DEFAULT
 var teams := 8
 var minutes := 20
 var captures := 5
+## "ctf", "hold" or "haul", from MatchSettings.MODE_KEYS.
+var mode := "ctf"
 var hold := false
+var haul := false
 var resupply := false
 var classic_flag := false
 var game_port := MatchProtocol.GAME_PORT
@@ -53,8 +56,8 @@ func _ready() -> void:
 	var wanted := OS.get_environment("PORTAGER_MAP")
 	if GameMap.NAMES.has(wanted):
 		map_name = wanted
-	hold = OS.get_environment("PORTAGER_MODE") == "hold"
-	rotation = ServerRotation.new(OS.get_environment("PORTAGER_ROTATION"), map_name, hold)
+	_set_mode(OS.get_environment("PORTAGER_MODE").strip_edges().to_lower())
+	rotation = ServerRotation.new(OS.get_environment("PORTAGER_ROTATION"), map_name, mode)
 	_apply_rotation(rotation.current())
 	resupply = OS.get_environment("PORTAGER_MIDFIELD_RESUPPLY") == "1"
 	classic_flag = OS.get_environment("PORTAGER_CLASSIC_FLAG") == "1"
@@ -108,10 +111,10 @@ func _new_round() -> void:
 	if not pending_map.is_empty():
 		map_name = pending_map
 		pending_map = ""
-		rotation.align(map_name, hold)
+		rotation.align(map_name, mode)
 	map = GameMap.make(map_name)
 	add_child(map)
-	game = ArenaMatch.make(self, map, minutes, captures, epoch, maxi(8, teams), hold, resupply, classic_flag)
+	game = ArenaMatch.make(self, map, minutes, captures, epoch, maxi(8, teams), hold, resupply, classic_flag, haul)
 	game.running = false
 	director = BotDirector.new(game, map.route_graph)
 	for team in 2:
@@ -129,7 +132,13 @@ func _new_round() -> void:
 func _apply_rotation(entry: Dictionary) -> void:
 	if not entry.is_empty():
 		map_name = entry.map
-		hold = entry.hold
+		_set_mode(entry.mode)
+
+
+func _set_mode(key: String) -> void:
+	mode = key if key in MatchSettings.MODE_KEYS else "ctf"
+	hold = mode == "hold"
+	haul = mode == "haul"
 
 
 func _assign(id: int, preference: int) -> void:
@@ -349,7 +358,7 @@ func _discover() -> void:
 
 
 func _browser_status() -> Dictionary:
-	return {"name": server_name, "port": game_port, "map": map.title, "mode": "hold" if hold else "ctf",
+	return {"name": server_name, "port": game_port, "map": map.title, "mode": mode,
 		"players": assignments.size(), "slots": teams * 2}
 
 
@@ -414,7 +423,7 @@ func _write_status() -> void:
 	file.store_string(JSON.stringify({"name": server_name, "map": map_name, "title": map.title,
 		"game_port": game_port, "ws_port": web_port, "players": names, "bots": director.brains.size(),
 		"slots": teams * 2, "score": game.scores, "seconds": int(ceil(game.time_left)), "round": epoch,
-		"over": game.over, "mode": "hold" if hold else "ctf",
+		"over": game.over, "mode": mode,
 		"maps": GameMap.NAMES, "rotation": rotation.entries}))
 	file.close()
 	DirAccess.rename_absolute(temporary, status_dir.path_join("status.json"))

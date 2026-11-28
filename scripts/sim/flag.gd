@@ -1,13 +1,22 @@
 class_name Flag
 extends RigidBody3D
 
-## A team's flag. At home it sits on its stand, carried it follows the soldier
-## holding it, and dropped it's a physics body that keeps the carrier's
-## velocity and tumbles to rest. Towed it swings on a cable behind a Tern Sled
-## or Morrow Ferry. The match decides which state it's in, only on physics
-## ticks, and moves it while it's home, carried or towed.
+## A team's flag, or Haul's neutral cargo pod (team NEUTRAL). At home it sits
+## on its stand or pod site, carried it follows the soldier holding it, and
+## dropped it's a physics body that keeps the carrier's velocity and tumbles
+## to rest. Towed it swings on a cable behind a Tern Sled or Morrow Ferry. A
+## pod is GONE for a while after a haul, then comes back home. The match
+## decides which state it's in, only on physics ticks, and moves it while it's
+## home, carried or towed.
 
-enum Mode { HOME, CARRIED, DROPPED, TOWED }
+enum Mode { HOME, CARRIED, DROPPED, TOWED, GONE }
+
+## The team of Haul's cargo pod, which either team can carry.
+const NEUTRAL := -1
+## The pod's colour, apart from both teams', and its size in metres.
+const POD_COLOUR := Color(1.0, 0.84, 0.12)
+const POD_RADIUS := 0.5
+const POD_LENGTH := 2.2
 
 const POLE := 4.0
 const CLOTH := Vector2(2.0, 1.2)
@@ -64,7 +73,7 @@ var entity_id := 0
 var team := 0
 var mode := Mode.HOME
 var carrier_id := 0
-## Seconds until a dropped flag goes home.
+## Seconds until a dropped flag goes home, or a GONE pod comes back.
 var return_in := 0.0
 ## Where its stand holds it.
 var home := Vector3.ZERO
@@ -115,9 +124,13 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	name = "Flag%d" % entity_id
+	name = ("Pod%d" if is_pod() else "Flag%d") % entity_id
+	if is_pod():
+		var capsule := (get_child(0) as CollisionShape3D).shape as CapsuleShape3D
+		capsule.radius = POD_RADIUS
+		capsule.height = POD_LENGTH
 	_set_mask()
-	var colour := Palette.team(team)
+	var colour := look_colour()
 	# Pole, cloth in the full team colour with a pale band across it, and a
 	# ball on top, as one mesh. The band keeps it clear of its own base.
 	var cloth_at := Vector3(CLOTH.x * 0.5 + 0.05, POLE * 0.5 - CLOTH.y * 0.5 - 0.1, 0.0)
@@ -125,7 +138,7 @@ func _ready() -> void:
 	var team_part := Color(1.0, 1.0, 1.0, 1.0)
 	var view := MeshInstance3D.new()
 	view.name = "Look"
-	view.mesh = _look_mesh(cloth_at, pale, team_part)
+	view.mesh = _pod_mesh(pale, team_part) if is_pod() else _look_mesh(cloth_at, pale, team_part)
 	view.material_override = Cel.material(Color.WHITE, 1.0, true, true, false, true)
 	add_child(view)
 	Cel.set_team(view, colour)
@@ -178,7 +191,7 @@ func _update_cable() -> void:
 	if hull == null:
 		return
 	var from := hitch(hull)
-	var to := global_position + global_basis.y * POLE * 0.5
+	var to := global_position + global_basis.y * half_length()
 	var span := to - from
 	if span.length_squared() < 0.0001:
 		_cable.visible = false
@@ -234,7 +247,7 @@ func swing(from: Vector3, hitch_velocity: Vector3, ground: Callable, delta: floa
 		if outward > 0.0:
 			v -= along * outward
 	var dir := (from - at).normalized() if from.distance_squared_to(at) > 0.0001 else Vector3.UP
-	var floor_y: float = ground.call(at.x, at.z) + 0.2 + POLE * 0.5 * absf(dir.y)
+	var floor_y: float = ground.call(at.x, at.z) + 0.2 + half_length() * absf(dir.y)
 	if at.y <= floor_y:
 		at.y = floor_y
 		v.y = maxf(v.y, 0.0)
@@ -253,6 +266,34 @@ func swing(from: Vector3, hitch_velocity: Vector3, ground: Callable, delta: floa
 static var _look_meshes: Dictionary[String, ArrayMesh] = {}
 
 
+func is_pod() -> bool:
+	return team == NEUTRAL
+
+
+## Half its length along the pole, from its middle to an end.
+func half_length() -> float:
+	return POD_LENGTH * 0.5 if is_pod() else POLE * 0.5
+
+
+## Its team's colour, or the pod's.
+func look_colour() -> Color:
+	return POD_COLOUR if is_pod() else Palette.team(team)
+
+
+## A banded canister as long as the flag's pole, with a handle on top.
+static func _pod_mesh(pale: Color, team_part: Color) -> ArrayMesh:
+	if not _look_meshes.has("pod"):
+		var body := POD_LENGTH - POD_RADIUS * 2.0
+		_look_meshes["pod"] = Cel.merged([
+			[Cel.cylinder(POD_RADIUS, POD_RADIUS, body, 10), Transform3D.IDENTITY, team_part],
+			[Cel.sphere(POD_RADIUS, POD_RADIUS * 2.0), Transform3D(Basis.IDENTITY, Vector3(0.0, body * 0.5, 0.0)), pale],
+			[Cel.sphere(POD_RADIUS, POD_RADIUS * 2.0), Transform3D(Basis.IDENTITY, Vector3(0.0, -body * 0.5, 0.0)), pale],
+			[Cel.cylinder(POD_RADIUS + 0.04, POD_RADIUS + 0.04, 0.25, 10), Transform3D(Basis.IDENTITY, Vector3(0.0, body * 0.25, 0.0)), pale],
+			[Cel.cylinder(POD_RADIUS + 0.04, POD_RADIUS + 0.04, 0.25, 10), Transform3D(Basis.IDENTITY, Vector3(0.0, -body * 0.25, 0.0)), pale],
+		])
+	return _look_meshes["pod"]
+
+
 static func _look_mesh(cloth_at: Vector3, pale: Color, team_part: Color) -> ArrayMesh:
 	if not _look_meshes.has("flag"):
 		_look_meshes["flag"] = Cel.merged([
@@ -267,7 +308,8 @@ static func _look_mesh(cloth_at: Vector3, pale: Color, team_part: Color) -> Arra
 ## A thin faint beam while it's home, a wide bright one when it's away, so it
 ## can be found from across the map.
 func _update_beam() -> void:
-	_beam.visible = not is_instance_valid(observer) or observer.game.tactical_flag_visible(observer, self)
+	visible = mode != Mode.GONE
+	_beam.visible = mode != Mode.GONE and (not is_instance_valid(observer) or observer.game.tactical_flag_visible(observer, self))
 	if not _beam.visible:
 		return
 	var away := mode != Mode.HOME
@@ -305,7 +347,8 @@ func vel() -> Vector3:
 ## Where the match holds it to the soldier carrying it: on their back.
 func hold_on(who: Soldier) -> void:
 	var basis := Basis(Vector3.UP, who.yaw)
-	global_transform = Transform3D(basis, who.global_position + Vector3.UP * (POLE * 0.5 - 0.3) + basis * Vector3(0.0, 0.0, 0.45))
+	var back := 0.45 + (POD_RADIUS if is_pod() else 0.0)
+	global_transform = Transform3D(basis, who.global_position + Vector3.UP * (half_length() + (0.4 if is_pod() else -0.3)) + basis * Vector3(0.0, 0.0, back))
 
 
 func send_home() -> void:
@@ -326,6 +369,13 @@ func _freeze_at(where: Transform3D) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	global_transform = where
+
+
+## Takes a pod away after a haul until it comes back home in `time` seconds.
+func take_away(time: float) -> void:
+	send_home()
+	mode = Mode.GONE
+	return_in = time
 
 
 ## Lets go of the flag at the carrier's speed with a bit of random spin from

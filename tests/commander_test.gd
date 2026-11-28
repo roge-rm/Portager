@@ -58,6 +58,7 @@ func ticks(n: int) -> void:
 
 func _run() -> void:
 	_plan_counts()
+	_haul_counts()
 	_runner_armour()
 	_read_person()
 	map = OchreFold.new()
@@ -78,6 +79,7 @@ func _run() -> void:
 	await _repairs_generator()
 	await _base_orders()
 	await _state_round_trip()
+	await _haul_roles()
 	checks.finish(self)
 
 
@@ -103,6 +105,17 @@ func _plan_counts() -> void:
 	checks.check(_counts(plan.call(16, { "own_taken": true, "we_carry": true })) == [1, 2, 5, 3, 0, 5], "16 with both flags taken: three escorts and a chase squad")
 	var small := plan.call(3, {}) as Dictionary
 	checks.check(_counts(small) == [2, 1, 0, 0, 0, 0], "a team of 3: 2 offence and 1 defence")
+
+
+## Haul counts as [offence, defence, midfield, escort, light defence, chase].
+func _haul_counts() -> void:
+	var plan := TeamCommander.haul_counts
+	checks.check(_counts(plan.call(8, {})) == [6, 1, 1, 0, 0, 0], "Haul, pod free: 6 go for it, 1 defends our drop, 1 in the middle")
+	checks.check(_counts(plan.call(8, { "pod_ours": true })) == [1, 1, 1, 5, 0, 0], "Haul, we have the pod: the carrier and 5 escorts")
+	checks.check(_counts(plan.call(8, { "pod_theirs": true })) == [1, 1, 0, 0, 0, 6], "Haul, they have the pod: 6 intercept, 1 on the drop, 1 waits for a drop")
+	checks.check(_counts(plan.call(8, { "diff": 2 })) == [5, 2, 1, 0, 0, 0], "Haul, ahead by two: a second defender")
+	checks.check(_counts(plan.call(16, {})) == [12, 2, 2, 0, 0, 0], "Haul, 16 even: two defenders and two midfield")
+	checks.check(_counts(plan.call(2, {})) == [2, 0, 0, 0, 0, 0], "Haul, a team of 2: both go for the pod")
 
 
 func _read_person() -> void:
@@ -439,6 +452,86 @@ func _chases_carrier() -> void:
 	boss.known[thief.soldier.entity_id] = {"tick": game.tick, "position": thief.soldier.at(), "velocity": Vector3.ZERO}
 	checks.check(boss.enemy_flag_carrier_position().is_equal_approx(thief.soldier.at()), "a sighting gives the chasers a position for the jammed carrier")
 	await _done(setup)
+
+
+## Haul on Ochre Fold, 4 against 4: offence goes for the pod and defence
+## holds our drop; with our carrier the others escort it to their drop and
+## their team chases; a loose pod gets pickups from both teams and a tow call,
+## and a bot near it takes it.
+func _haul_roles() -> void:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var game := Match.new(9)
+	game.terrain = map.terrain
+	for team in 2:
+		game.spawns[team] = map.spawn_points(team)
+		game.stands[team] = map.stand_point(team)
+	var pod := game.add_pod(map.pod_rest(), [map.drop_point(0), map.drop_point(1)])
+	holder.add_child(game)
+	var director := BotDirector.new(game, map.route_graph)
+	for k in 4:
+		director.add_bot(0, map.spawn_point(0, k))
+		director.add_bot(1, map.spawn_point(1, k))
+	await ticks(60)
+	director.assign_roles()
+	var offence: BotBrain = null
+	var defence: BotBrain = null
+	for brain in director.brains:
+		if brain.soldier.team == 0 and brain.role == R.OFFENCE and offence == null:
+			offence = brain
+		if brain.soldier.team == 0 and brain.role == R.DEFENCE:
+			defence = brain
+	checks.check(offence != null and defence != null and _role_count(director, 0, [R.OFFENCE]) == 3, "Haul: three go for the pod and one defends")
+	if offence == null or defence == null:
+		holder.free()
+		return
+	var goal: Array = offence._haul_goal()
+	checks.check(goal[0] == BotBrain.Goal.TAKE_FLAG and (goal[1] as Vector3).is_equal_approx(pod.at()), "offence heads for the pod at its site")
+	goal = defence._haul_goal()
+	checks.check(goal[0] in [BotBrain.Goal.DEFEND, BotBrain.Goal.CHASE] and (goal[1] as Vector3).distance_to(game.drops[0]) < 20.0, "defence holds our drop")
+
+	# Our bot carries it: it runs for their drop, the others escort and
+	# their team chases.
+	game._take_flag(pod, offence.soldier)
+	director.commander(0).think(true)
+	director.commander(1).think(true)
+	goal = offence._haul_goal()
+	checks.check(offence.role == R.OFFENCE and goal[0] == BotBrain.Goal.CAPTURE and (goal[1] as Vector3).distance_to(game.drops[1]) < 1.0, "the carrier runs for their drop")
+	checks.check(_role_count(director, 0, [R.ESCORT]) == 2, "two escort it")
+	var chasers := _role_count(director, 1, [R.CHASE])
+	var chase_goal := []
+	for brain in director.brains:
+		if brain.soldier.team == 1 and brain.role == R.CHASE and chase_goal.is_empty():
+			chase_goal = brain._haul_goal()
+	checks.check(chasers == 3 and not chase_goal.is_empty() and chase_goal[0] in [BotBrain.Goal.CHASE, BotBrain.Goal.CUT_OFF], "their team sends three to intercept the carrier")
+
+	# Loose: pickups from both teams, and a tow call with nobody close.
+	var lie := Vector3(pod.home.x + 30.0, map.surface_at(pod.home.x + 30.0, pod.home.z) + 0.6, pod.home.z)
+	game._drop_flag(pod, offence.soldier)
+	pod.global_transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), lie)
+	pod.freeze = true
+	director.commander(0).think(true)
+	director.commander(1).think(true)
+	checks.check(director.commander(0).pickups.size() == 2 and director.commander(1).pickups.size() == 2, "both teams send two to a loose pod")
+	checks.check(director.commander(1).tow_call().is_equal_approx(pod.at()), "a loose pod with nobody near calls for a tow")
+	pod.freeze = false
+	var near: BotBrain = null
+	for brain in director.brains:
+		if brain.soldier.team == 1:
+			near = brain
+	var state := near.soldier.get_state()
+	state.position = lie + Vector3(12.0, 1.0, 0.0)
+	state.velocity = Vector3.ZERO
+	near.soldier.set_state(state)
+	var taken := false
+	for i in 60 * 8:
+		await physics_frame
+		if pod.mode == Flag.Mode.CARRIED:
+			taken = true
+			break
+	checks.check(taken, "a bot near the loose pod takes it")
+	holder.free()
+	await ticks(2)
 
 
 ## The director's state, commanders too, saves and loads whole.

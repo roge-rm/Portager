@@ -7,6 +7,8 @@ enum Stat { KILLS, ASSISTS, GRABS, CAPTURES, RETURNS, STOPS, REPAIRS, ESCORTS, P
 const HEADINGS := ["Kills", "Assists", "Grabs", "Captures", "Returns", "Stops", "Repairs", "Escorts", "Passes"]
 ## The order the results board shows them in a flag match.
 const CTF_COLUMNS: Array[int] = [Stat.KILLS, Stat.ASSISTS, Stat.GRABS, Stat.CAPTURES, Stat.PASSES, Stat.RETURNS, Stat.STOPS, Stat.REPAIRS, Stat.ESCORTS]
+## Haul has no flag to return, and its captures are hauls.
+const HAUL_COLUMNS: Array[int] = [Stat.KILLS, Stat.ASSISTS, Stat.GRABS, Stat.CAPTURES, Stat.PASSES, Stat.STOPS, Stat.REPAIRS, Stat.ESCORTS]
 const ASSIST_TICKS := 8 * 60
 const ESCORT_RANGE := 35.0
 const MAX_FORMER := 64
@@ -48,6 +50,14 @@ func add(game: Match, id: int, stat: Stat) -> void:
 	if not counts.has(id):
 		counts[id] = empty_row()
 	counts[id][stat] += 1
+
+
+## The column headings, with Hauls for Captures in Haul.
+static func headings(haul: bool) -> Array:
+	var words := HEADINGS.duplicate()
+	if haul:
+		words[Stat.CAPTURES] = "Hauls"
+	return words
 
 
 static func empty_row() -> Array:

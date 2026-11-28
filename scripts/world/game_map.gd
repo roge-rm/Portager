@@ -131,6 +131,23 @@ func control_sites() -> Array[Vector2]:
 	return []
 
 
+## Haul's pod site: the middle of the map unless the map places one.
+func pod_site() -> Vector2:
+	return Vector2.ZERO
+
+
+## The spot on a team's Haul drop the carrier touches: at the flag stand
+## unless the map places one.
+func drop_point(team: int) -> Vector3:
+	return stand_point(team)
+
+
+## Where the pod rests at its site, its middle.
+func pod_rest() -> Vector3:
+	var at := pod_site()
+	return Vector3(at.x, surface_at(at.x, at.y) + Flag.POD_LENGTH * 0.5 + 0.1, at.y)
+
+
 func tactical_bounds() -> Rect2:
 	var half := Vector2(OchreFold.PLAY_X, OchreFold.PLAY_Z)
 	if self is MapBuilder:

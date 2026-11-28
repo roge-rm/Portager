@@ -32,7 +32,7 @@ def server_entry(data):
         if type(value) is not int or not low <= value <= high:
             return None
         entry[name] = value
-    if (not entry["name"] or not entry["map"] or entry["mode"] not in ("ctf", "hold")
+    if (not entry["name"] or not entry["map"] or entry["mode"] not in ("ctf", "hold", "haul")
             or entry["players"] > entry["slots"] or not (entry["host"] or entry["ws"])):
         return None
     if entry["host"] and not HOST.fullmatch(entry["host"]):

@@ -10,9 +10,11 @@ Set `TEAM_SIZE=16` for a 16v16 match with up to 32 players and bots combined. Th
 
 Upgrade the server and clients together. Open **Online → Browse servers** or enter the server address and UDP port. The server fills both teams with bots. A player takes over a bot slot, and the bot takes it back when they leave.
 
-After the results, the server moves to the next arena. By default it starts on `MAP` and runs through the regular arenas in the configured mode. Set `ROTATION=copper_steps:ctf,nightline_foundry:hold,white_signal:ctf` to choose an order and mix modes. Omit a mode to use `MODE`. Set `ROTATION=off` for one arena. The dashboard can start a round on another arena at once.
+After the results, the server moves to the next arena. By default it starts on `MAP` and runs through the regular arenas in the configured mode. Set `ROTATION=copper_steps:ctf,nightline_foundry:hold,white_signal:haul` to choose an order and mix modes. Omit a mode to use `MODE`. Set `ROTATION=off` for one arena. The dashboard can start a round on another arena at once.
 
 Set `MODE=hold` for Capture and Hold. All maps support this mode. The round runs for `MINUTES`, and the team with the most points wins. Set `MIDFIELD_RESUPPLY=1` to add the ammo pad on Nightline Foundry and Gannet Reach. In Capture and Hold on Nightline Foundry, the team holding B can use the pad when the point is clear of enemies.
+
+Set `MODE=haul` for Haul. One cargo pod waits in midfield, and either team can take it. Bring it to the other team's drop to score, then it comes back to midfield after 10 seconds. A dropped pod goes back after 30 seconds. `CAPTURES` sets the hauls to win. On maps without their own pod and drop sites, the pod starts in the middle and the drops are at the flag stands.
 
 Carrying a flag adds weight, which slows jetting and climbing and speeds up downhill skiing, most for light armour. Set `CLASSIC_FLAG=1` to turn that off.
 
