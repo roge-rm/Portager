@@ -32,6 +32,8 @@ static var teams: Array[Color] = Soldier.TEAM_COLOURS.duplicate()
 @export var grass_dark := Color(0.6, 0.52, 0.36)
 @export var dirt := Color(0.62, 0.48, 0.34)
 @export var rock := Color(0.48, 0.44, 0.4)
+## Multiplies the ground on a fully worn ski line.
+@export var worn := Color(0.72, 0.7, 0.82)
 ## Flat ground below low_height and above high_height, in metres.
 @export var low := Color(0.7, 0.62, 0.45)
 @export var low_height := -1000.0

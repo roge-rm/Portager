@@ -45,6 +45,8 @@ const WEAK_RENDER_SCALE := 0.5
 
 static var outlines := not weak_device()
 static var hatching := not weak_device()
+## Worn ski lines drawn per pixel, or per vertex when off.
+static var ski_lines_high := not weak_device()
 ## How far you can see, in metres: the camera's far plane, where the fog is
 ## nearly solid, and how far chunked ground is drawn.
 static var view_distance := WEAK_VIEW_DISTANCE if weak_device() else 1200.0
@@ -131,6 +133,7 @@ static func reset() -> void:
 	var weak := weak_device()
 	outlines = not weak
 	hatching = not weak
+	ski_lines_high = not weak
 	view_distance = WEAK_VIEW_DISTANCE if weak else 1200.0
 	render_scale = WEAK_RENDER_SCALE if weak else 1.0
 	look_touch = 1.0
@@ -161,6 +164,8 @@ static func value(setting: String) -> Variant:
 			return outlines
 		"hatching":
 			return hatching
+		"ski_lines_high":
+			return ski_lines_high
 		"view_distance":
 			return view_distance
 		"render_scale":
@@ -208,6 +213,8 @@ static func set_value(setting: String, to: Variant) -> void:
 			outlines = to
 		"hatching":
 			hatching = to
+		"ski_lines_high":
+			ski_lines_high = to
 		"view_distance":
 			view_distance = to
 		"render_scale":
@@ -254,6 +261,7 @@ static func load_file() -> void:
 	if file.load(path) == OK:
 		outlines = file.get_value("graphics", "outlines", outlines)
 		hatching = file.get_value("graphics", "hatching", hatching)
+		ski_lines_high = file.get_value("graphics", "ski_lines_high", ski_lines_high)
 		view_distance = clampf(file.get_value("graphics", "view_distance", view_distance), 300.0, 3000.0)
 		render_scale = clampf(file.get_value("graphics", "render_scale", render_scale), 0.25, 1.0)
 		look_touch = clampf(file.get_value("controls", "look_touch", look_touch), 0.1, 5.0)
@@ -286,6 +294,7 @@ static func save_file() -> void:
 	file.load(path)
 	file.set_value("graphics", "outlines", outlines)
 	file.set_value("graphics", "hatching", hatching)
+	file.set_value("graphics", "ski_lines_high", ski_lines_high)
 	file.set_value("graphics", "view_distance", view_distance)
 	file.set_value("graphics", "render_scale", render_scale)
 	file.set_value("controls", "look_touch", look_touch)
@@ -316,6 +325,7 @@ static func save_file() -> void:
 static func apply() -> void:
 	Cel.set_outlines(outlines)
 	Cel.set_hatching(hatching)
+	Cel.set_ski_lines(ski_lines_high)
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree != null and tree.root != null:
 		tree.root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR

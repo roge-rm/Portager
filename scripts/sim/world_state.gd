@@ -17,12 +17,22 @@ const CLEAR_SIGHT := 1200
 ## Wear grid cell size in metres, and the most wear a cell holds.
 const WEAR_CELL := 8.0
 const WEAR_MAX := 255
-## A snapshot repeats changes from this many ticks back, so a client that
+## A skier on loose ground marks the cell under them every MARK_TICKS ticks
+## with MARK wear, about 16 a pass across a cell at 30 m/s.
+const MARK_TICKS := 6
+const MARK := 6
+## Ticks per lost point of wear, so a full cell fades in about four minutes.
+const FADE_TICKS := 60
+## A snapshot repeats cells written in the last WINDOW ticks, so a client that
 ## misses a few snapshots in a row still gets them.
 const WINDOW := 32
-## The wear grid is resent a band of rows at a time, one band per snapshot,
-## so a client that missed more than WINDOW catches up within BANDS snapshots.
-const BANDS := 16
+## Each snapshot also resends up to REFRESH_CELLS worn cells, walking the grid
+## from where the last one stopped and looking at no more than REFRESH_SCAN
+## cells, so a client that missed more than WINDOW catches up in time.
+const REFRESH_CELLS := 40
+const REFRESH_SCAN := 4096
+## Changed cells kept for the drawn lines before it's simpler to redo them all.
+const TOUCHED_MAX := 2048
 
 var seed_value := 0
 var tick := 0
@@ -38,18 +48,23 @@ var wind_changed := 0
 var sight_changed := 0
 
 ## Wear grid: side cells along each side from origin (x, z), each cell's wear
-## when last written and the tick it was written. A cell loses 1 wear every
-## fade_ticks ticks after that, worked out when it's read.
+## when last written and the tick it was written. A cell loses 1 wear each
+## time the tick passes a multiple of fade_ticks, worked out when it's read,
+## so a value sent at one tick fades the same on both ends.
 var origin := Vector2.ZERO
 var side := 0
 var wear := PackedByteArray()
 var wear_ticks := PackedInt32Array()
-var fade_ticks := 30
+var fade_ticks := FADE_TICKS
 ## Cells written in the last WINDOW ticks, index to tick.
 var recent: Dictionary[int, int] = {}
 var last_write := -1
-## Which wear band the next snapshot sends. Network only, not sim state.
-var _band := 0
+## Where the next snapshot's refresh starts. Network only, not sim state.
+var _refresh_at := 0
+## Cells whose wear changed by a write or from the network, for the drawn
+## lines to pick up, and true when the whole grid changed. Not sim state.
+var touched := PackedInt32Array()
+var touched_all := false
 
 
 ## Takes a spec's features and a seed and works out the values for tick.
@@ -69,6 +84,7 @@ func setup_grid(corner: Vector2, size: float) -> void:
 	wear_ticks.resize(side * side)
 	recent.clear()
 	last_write = -1
+	touched_all = true
 
 
 ## Moves the timeline to a sim tick. Match calls it once a tick.
@@ -126,7 +142,8 @@ func cell_wear(index: int) -> int:
 	var value := wear[index]
 	if value == 0:
 		return 0
-	return maxi(0, value - (tick - wear_ticks[index]) / maxi(1, fade_ticks))
+	var fade := maxi(1, fade_ticks)
+	return maxi(0, value - (tick / fade - wear_ticks[index] / fade))
 
 
 ## Adds wear to the cell under a spot, up to WEAR_MAX. Server sim only.
@@ -138,6 +155,19 @@ func add_wear(at: Vector2, amount: int) -> void:
 	wear_ticks[index] = tick
 	recent[index] = tick
 	last_write = tick
+	_touch(index)
+
+
+## Notes a changed cell for the drawn lines. With nothing reading them, as on
+## a server, the list turns into one "everything changed".
+func _touch(index: int) -> void:
+	if touched_all:
+		return
+	if touched.size() >= TOUCHED_MAX:
+		touched.clear()
+		touched_all = true
+		return
+	touched.append(index)
 
 
 ## True while any cell could still have wear left.
@@ -231,21 +261,23 @@ func _storm(feature: Dictionary, k: int, seconds: float) -> float:
 	return lerpf(feature.clear, feature.fog, strength)
 
 
-## Everything, for saving or a client joining.
+## Everything, for saving or a client joining. Wear goes as each worn cell's
+## value now.
 func get_state() -> Dictionary:
 	var state := {"full": true, "seed": seed_value, "n": side, "t": tide_cm, "w": wind_dm, "s": sight}
 	var live := PackedInt32Array()
 	if any_wear():
 		for index in wear.size():
-			if cell_wear(index) > 0:
+			if wear[index] != 0 and cell_wear(index) > 0:
 				live.append(index)
-	_put_cells(state, live)
+	state["c"] = pack_cells(live)
 	return state
 
 
 ## What changed lately, for a snapshot: the rounded values that changed in
-## the last WINDOW ticks, wear cells written in that time, and while there's
-## any wear one band of the grid in full ("b"). Empty when nothing changed.
+## the last WINDOW ticks, wear cells written in that time and a short walk of
+## the grid ("r", the cells from x to y, all of which the client takes). Wear
+## goes as packed cells, about 2 to 3 bytes each. Empty when nothing changed.
 func snapshot() -> Dictionary:
 	var state := {}
 	var since := tick - WINDOW
@@ -260,33 +292,42 @@ func snapshot() -> Dictionary:
 		if recent[index] > since:
 			cells[index] = true
 	if any_wear() and side > 0:
-		var band := _band
-		_band = (_band + 1) % BANDS
-		state["b"] = band
-		var rows := ceili(side / float(BANDS))
-		for index in range(mini(band * rows, side) * side, mini((band + 1) * rows, side) * side):
-			if cell_wear(index) > 0:
-				cells[index] = true
+		var start := _refresh_at
+		var at := start
+		var total := side * side
+		var found := 0
+		var looked := 0
+		while looked < mini(REFRESH_SCAN, total) and found < REFRESH_CELLS:
+			if wear[at] != 0 and cell_wear(at) > 0:
+				cells[at] = true
+				found += 1
+			at += 1
+			looked += 1
+			if at >= total:
+				break
+		_refresh_at = 0 if at >= total else at
+		state["r"] = Vector2i(start, at)
 	if not cells.is_empty():
 		var indices := PackedInt32Array(cells.keys())
 		indices.sort()
-		_put_cells(state, indices)
+		state["c"] = pack_cells(indices)
 	return state
 
 
-func _put_cells(state: Dictionary, indices: PackedInt32Array) -> void:
-	if indices.is_empty() and not state.has("full"):
-		return
-	var values := PackedByteArray()
-	var stamps := PackedInt32Array()
-	values.resize(indices.size())
-	stamps.resize(indices.size())
-	for k in indices.size():
-		values[k] = wear[indices[k]]
-		stamps[k] = wear_ticks[indices[k]]
-	state["c"] = indices
-	state["a"] = values
-	state["k"] = stamps
+## Sorted cells as bytes: for each, the gap from the last one as a varint
+## (7 bits a byte) and its wear now.
+func pack_cells(indices: PackedInt32Array) -> PackedByteArray:
+	var out := PackedByteArray()
+	var last := -1
+	for index in indices:
+		var gap := index - last - 1
+		last = index
+		while gap >= 0x80:
+			out.append((gap & 0x7f) | 0x80)
+			gap >>= 7
+		out.append(gap)
+		out.append(cell_wear(index))
+	return out
 
 
 ## Takes a full state from get_state() or a snapshot() delta at a sim tick.
@@ -300,6 +341,7 @@ func set_state(state: Dictionary, sim_tick: int) -> void:
 		wear_ticks.fill(0)
 		recent.clear()
 		last_write = -1
+		touched_all = true
 		tide_changed = tick
 		wind_changed = tick
 		sight_changed = tick
@@ -314,24 +356,35 @@ func set_state(state: Dictionary, sim_tick: int) -> void:
 		sight_changed = tick
 	if state.has("n") and state.n != side:
 		return
-	var band: Variant = state.get("b")
-	if band is int and band >= 0 and band < BANDS and side > 0:
-		var rows := ceili(side / float(BANDS))
-		for index in range(mini(band * rows, side) * side, mini((band + 1) * rows, side) * side):
-			wear[index] = 0
-	var indices: Variant = state.get("c")
-	var values: Variant = state.get("a")
-	var stamps: Variant = state.get("k")
-	if not indices is PackedInt32Array or not values is PackedByteArray or not stamps is PackedInt32Array:
+	var walked: Variant = state.get("r")
+	if walked is Vector2i:
+		for index in range(clampi(walked.x, 0, wear.size()), clampi(walked.y, 0, wear.size())):
+			if wear[index] != 0:
+				wear[index] = 0
+				_touch(index)
+	var packed: Variant = state.get("c")
+	if not packed is PackedByteArray:
 		return
-	if indices.size() != values.size() or indices.size() != stamps.size():
-		return
-	for k in indices.size():
-		var index: int = indices[k]
-		if index < 0 or index >= wear.size():
-			continue
-		wear[index] = values[k]
-		wear_ticks[index] = stamps[k]
-		last_write = maxi(last_write, stamps[k])
-		if stamps[k] > tick - WINDOW:
-			recent[index] = stamps[k]
+	var bytes: PackedByteArray = packed
+	var index := -1
+	var k := 0
+	while k + 1 < bytes.size():
+		var gap := 0
+		var shift := 0
+		while k < bytes.size() and bytes[k] >= 0x80 and shift < 28:
+			gap |= (bytes[k] & 0x7f) << shift
+			shift += 7
+			k += 1
+		if k + 1 >= bytes.size():
+			return
+		gap |= bytes[k] << shift
+		index += gap + 1
+		var value := bytes[k + 1]
+		k += 2
+		if index >= wear.size():
+			return
+		wear[index] = value
+		wear_ticks[index] = tick
+		_touch(index)
+		if value > 0:
+			last_write = maxi(last_write, tick)

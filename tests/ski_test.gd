@@ -178,6 +178,7 @@ func _run() -> void:
 	checks.check(soldier.global_position.y > surface - 0.05, "diving into the slope stays on top (%.2f m above)" % (soldier.global_position.y - surface))
 	await _check_cargo()
 	await _check_draft()
+	await _check_worn_line()
 	checks.finish(self)
 
 
@@ -223,6 +224,30 @@ func _check_cargo() -> void:
 	checks.check(light_empty.y - light_load.y > heavy_empty.y - heavy_load.y, "and less climbing speed (heavy %.1f to %.1f, down %.1f to %.1f m/s)" % [heavy_empty.y, heavy_load.y, heavy_empty.x, heavy_load.x])
 	checks.check(light_load.x > light_empty.x and light_load.x < light_empty.x * 1.08, "skiing downhill is a little faster carrying (%.1f against %.1f m/s)" % [light_load.x, light_empty.x])
 	checks.check(light_classic.distance_to(light_empty) < 0.1, "Classic flag removes the weight (%s against %s)" % [light_classic, light_empty])
+
+
+## Speed lost over a second coasting at 24 m/s on the flat ground.
+func _coast_loss() -> float:
+	var state := _state_with(Vector3(-100.0, 0.05, -1000.0), Vector3.RIGHT * 24.0)
+	state.grounded = true
+	state.floor_normal = Vector3.UP
+	soldier.set_state(state)
+	input.command.move = Vector2.ZERO
+	input.command.buttons = PlayerCommand.SKI
+	await ticks(60)
+	return 24.0 - soldier.horizontal_speed()
+
+
+func _check_worn_line() -> void:
+	soldier.set_loadout(Loadout.make(SoldierBody.Armour.MEDIUM, [Weapon.DISC]))
+	var world := game.world_state
+	world.setup_grid(Vector2(-512.0, -1100.0), 600.0)
+	var fresh := await _coast_loss()
+	for x in range(-110, 120, 4):
+		world.add_wear(Vector2(x, -1000.0), WorldState.WEAR_MAX)
+	var worn := await _coast_loss()
+	checks.check(worn < fresh * 0.6 and worn > fresh * 0.4, "a worn ski line takes about half the flat ski friction off (%.2f against %.2f m/s lost)" % [worn, fresh])
+	world.setup_grid(Vector2.ZERO, 0.0)
 
 
 func _check_flat_braking() -> void:

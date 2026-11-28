@@ -182,6 +182,7 @@ func step(delta: float) -> void:
 		var command := source.make_command(delta) if source != null else PlayerCommand.new()
 		_apply_order(id, command)
 		_move_soldier(entities[id], command, delta)
+	_step_wear(ids)
 	_step_fleet(delta)
 	_step_stations(delta, ids)
 	_step_turrets(delta)
@@ -217,6 +218,7 @@ func _profiled_step(delta: float) -> void:
 		t = Time.get_ticks_usec()
 		_move_soldier(entities[id], command, delta)
 		Prof.add("soldier_sim", Time.get_ticks_usec() - t)
+	_step_wear(ids)
 	t = Time.get_ticks_usec()
 	_step_fleet(delta)
 	Prof.add("vehicles", Time.get_ticks_usec() - t)
@@ -303,6 +305,25 @@ func _move_soldier(who: Soldier, command: PlayerCommand, delta: float) -> void:
 		who.simulate(command, delta)
 	else:
 		fleet.command(who, command, delta)
+
+
+## Skiers on the open ground wear the cells under them, each on its own tick
+## of WorldState.MARK_TICKS. Rock is too steep to wear.
+func _step_wear(ids: Array) -> void:
+	if terrain == null or world_state.side == 0:
+		return
+	for id: int in ids:
+		if (tick + id) % WorldState.MARK_TICKS != 0:
+			continue
+		var who := entities[id] as Soldier
+		if who == null or who.dead or who.vehicle_id != 0 or not who.skiing or not who.grounded:
+			continue
+		if who.floor_normal.y < Soldier.WEAR_STEEPEST or who.horizontal_speed() < who.tuning.wear_min_speed:
+			continue
+		var at := who.global_position
+		if absf(at.y - terrain.height_at(at.x, at.z)) > 0.5:
+			continue
+		world_state.add_wear(Vector2(at.x, at.z), WorldState.MARK)
 
 
 func _step_fleet(delta: float) -> void:

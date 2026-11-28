@@ -2,7 +2,7 @@ class_name SettingsScreen
 extends Control
 
 ## The settings: look speed for touch, mouse and gamepad, invert look, touch
-## control size, jet scheme, gyro aim on a phone or tablet, aim assist, auto ski, view distance, outlines, render scale, commander
+## control size, jet scheme, gyro aim on a phone or tablet, aim assist, auto ski, view distance, outlines, ski lines, render scale, commander
 ## mode and the volumes, with Defaults to put them all back. Each change
 ## is saved and applied at once; `changed` tells a running match to pick up
 ## the ones that are its own.
@@ -108,6 +108,7 @@ func _build() -> void:
 		distances.append("%d m" % metres)
 	_choice("View distance", "view_distance", Settings.VIEW_DISTANCES, distances)
 	_toggle("Outlines", "outlines")
+	_choice("Ski lines", "ski_lines_high", [false, true], ["Low", "High"])
 	_choice("Render scale", "render_scale", Settings.RENDER_SCALES, MenuKit.percents(Settings.RENDER_SCALES))
 	_section("Sound")
 	var volumes := MenuKit.volume_steps()

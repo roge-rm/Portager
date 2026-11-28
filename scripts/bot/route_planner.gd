@@ -24,12 +24,18 @@ const TOO_STEEP := 600.0
 const GUESS_SPEED := 26.0
 ## Seconds added to a link this bot has got stuck on.
 const AVOID_COST := 60.0
+## Share of a link's seconds taken off when both its ends are fully worn ski
+## lines, so bots lean towards the lines without going far out of their way.
+const WORN_BONUS := 0.12
 
 var _tuning: Array[MovementTuning] = [
 	MovementTuning.for_armour(SoldierBody.Armour.LIGHT),
 	MovementTuning.for_armour(SoldierBody.Armour.MEDIUM),
 	MovementTuning.for_armour(SoldierBody.Armour.HEAVY),
 ]
+## Per graph point, how worn the ground there is (0 to 1), or empty for
+## none. BotDirector refreshes it on fixed ticks, outside the bot phase.
+var worn := PackedFloat32Array()
 
 
 ## Seconds to cross a link starting at speed v0 with energy e0, and the speed
@@ -237,6 +243,8 @@ func step(search: Search, budget: int) -> bool:
 	var climb_up := 1.0 + t.cargo_ski_up * search.weight
 	var climb_down := 1.0 + t.cargo_ski_down * search.weight
 	var jet_cost := 1.0 / (1.0 - t.cargo_jet_loss * search.weight)
+	var worn_points := worn if worn.size() == points.size() else PackedFloat32Array()
+	var use_worn := not worn_points.is_empty()
 	while true:
 		if heap_n == 0:
 			finished = true
@@ -332,6 +340,8 @@ func step(search: Search, budget: int) -> bool:
 					if used == 0.0:
 						left = minf(left + refill * maxf(seconds - wait - refill_delay, 0.0), energy_max)
 					crossed = Vector3(seconds, v1, left)
+			if use_worn:
+				crossed.x *= 1.0 - WORN_BONUS * 0.5 * (worn_points[at] + worn_points[to])
 			var g := base + crossed.x
 			if check_avoid:
 				g += float(avoid.get(slot_link[s], 0.0))

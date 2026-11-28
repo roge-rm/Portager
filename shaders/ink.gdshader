@@ -109,13 +109,27 @@ uniform vec4 shade_colour : source_color = vec4(0.0);
 // Glow from fire and energy: up to four points set by Cel.set_glow(), each
 // a column, xyz the world position and w the radius in metres (0 for none),
 // with its colour and strength in the same column of glow_colours.
+// Worn ski lines on the ground, from a grid of wear (0 to 1) laid over the
+// map: wear_rect holds its -x, -z corner and 1 over its size in metres.
+// wear_mode 0 draws none, 1 reads the wear per vertex and 2 per pixel.
+uniform int wear_mode = 0;
+uniform sampler2D wear_map : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 wear_rect = vec4(0.0, 0.0, 0.001, 0.001);
+// Multiplies the ground on a fully worn line.
+uniform vec4 worn : source_color = vec4(0.72, 0.7, 0.82, 1.0);
+
 global uniform mat4 glow_points;
 global uniform mat4 glow_colours;
 
 varying vec3 world_position;
+varying float wear_vertex;
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wear_vertex = 0.0;
+	if (ground && wear_mode == 1) {
+		wear_vertex = textureLod(wear_map, (world_position.xz - wear_rect.xy) * wear_rect.zw, 0.0).r;
+	}
 }
 
 // 0 to 1 from a pixel: a fine grain over a coarser blotch, both soft.
@@ -175,6 +189,15 @@ void fragment() {
 		if (variation > 0.0) {
 			float drift = texture(soft_noise, at / (variation_size * 8.0) + 0.37).r;
 			base = mix(base, base * variation_colour.rgb, variation * smoothstep(0.25, 0.75, drift));
+		}
+		if (wear_mode > 0 && up >= 0.72) {
+			float w = wear_mode == 2 ? texture(wear_map, (at - wear_rect.xy) * wear_rect.zw).r : wear_vertex;
+			// Flat bands with crisp edges, like the rest of the ground: a light
+			// one where the wear passes a low level, narrow after a few passes
+			// and wider after many, and a darker core on a well used line.
+			float aa = fwidth(w) * 0.5 + 0.001;
+			float line = smoothstep(0.05 - aa, 0.05 + aa, w) * 0.5 + smoothstep(0.3 - aa, 0.3 + aa, w) * 0.5;
+			base = mix(base, base * worn.rgb, line);
 		}
 	} else if (use_vertex_colour) {
 		base *= COLOR.rgb;

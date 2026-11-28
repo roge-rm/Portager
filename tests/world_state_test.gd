@@ -70,6 +70,7 @@ func _run() -> void:
 		"a tide with an area only floods inside it")
 
 	_check_wear()
+	await _check_skiing()
 	await _check_match(spec)
 	_check_snapshots(spec)
 	checks.finish(self)
@@ -90,6 +91,55 @@ func _check_wear() -> void:
 	checks.check(world.wear_at(spot) == 0.0 and not world.any_wear(), "wear fades out")
 	world.add_wear(Vector2(9000.0, 0.0), 50)
 	checks.check(world.cell_index(Vector2(9000.0, 0.0)) == -1 and not world.any_wear(), "wear off the grid is ignored")
+
+
+## A match on flat ground with two skiers, one skiing a line along x and one
+## standing. Returns [match, skier].
+func _ski_match(ground: Terrain, match_seed: int) -> Array:
+	var game := Match.new(match_seed)
+	game.running = false
+	game.terrain = ground
+	game.world_state.setup_grid(ground.origin, ground.size())
+	root.add_child(game)
+	var input := TestWorld.Scripted.new()
+	input.command.buttons = PlayerCommand.SKI
+	input.command.yaw = -PI * 0.5
+	var skier := game.add_soldier(0, Transform3D(Basis.IDENTITY, Vector3(-150.0, 0.05, 20.0)), input)
+	game.add_soldier(1, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.05, -60.0)), TestWorld.Scripted.new())
+	skier.velocity = Vector3.RIGHT * 30.0
+	game.prepare_terrain()
+	return [game, skier]
+
+
+func _check_skiing() -> void:
+	var heights := PackedFloat32Array()
+	heights.resize(97 * 97)
+	var ground := Terrain.new(96, 4.0, Vector2(-192.0, -192.0), heights, heights)
+	root.add_child(ground)
+	var made := _ski_match(ground, 4)
+	var game: Match = made[0]
+	var skier: Soldier = made[1]
+	for n in 120:
+		game.step(1.0 / 60.0)
+	var world := game.world_state
+	var line := 0
+	for x in range(-146, -98, 8):
+		if world.wear_at(Vector2(x, 20.0)) > 0.0:
+			line += 1
+	checks.check(skier.skiing and line == 6, "skiing on the ground wears a line of cells (%d of 6, at %.0f m/s)" % [line, skier.horizontal_speed()])
+	checks.check(world.wear_at(Vector2(0.0, -60.0)) == 0.0, "standing doesn't wear the ground")
+	var copy_made := _ski_match(ground, 9)
+	var copy: Match = copy_made[0]
+	copy.set_state(game.get_state())
+	for n in 240:
+		game.step(1.0 / 60.0)
+		copy.step(1.0 / 60.0)
+	checks.check(copy.world_state.get_state() == world.get_state() and copy.world_state.wear_at(Vector2(skier.global_position.x - 20.0, 20.0)) > 0.0,
+		"a restored match wears the same cells")
+	game.queue_free()
+	copy.queue_free()
+	ground.queue_free()
+	await process_frame
 
 
 func _check_match(spec: MapSpec) -> void:
@@ -163,8 +213,15 @@ func _check_snapshots(spec: MapSpec) -> void:
 			lost += 1
 			continue
 		client.set_state(delta, at)
-	# Some more snapshots, none lost, so every band is resent once.
-	for at in range(60 * 90, 60 * 90 + 4 * WorldState.BANDS + 4):
+	# Some more snapshots, none lost, so the refresh walks the whole grid.
+	var cells := server.side * server.side
+	var live := 0
+	for index in cells:
+		if server.cell_wear(index) > 0:
+			live += 1
+	var walk := (cells / WorldState.REFRESH_SCAN + live / WorldState.REFRESH_CELLS + 3) * 4
+	print("  %d worn cells, caught up within %.1f s" % [live, walk / 60.0])
+	for at in range(60 * 90, 60 * 90 + walk):
 		server.step(at)
 		if at % 4 == 0:
 			client.set_state(server.snapshot(), at)
@@ -173,6 +230,7 @@ func _check_snapshots(spec: MapSpec) -> void:
 		"a client catches up from deltas with %d of %d snapshots lost" % [lost, sizes.size()])
 	sizes.sort()
 	print("  snapshot world deltas with 32 skiers: median %d bytes, largest %d (uncompressed)" % [sizes[sizes.size() / 2], sizes[-1]])
+	checks.check(sizes[-1] <= 1200, "a snapshot's wear with 32 skiers stays within 1.2 KB (largest %d bytes)" % sizes[-1])
 	var raw := var_to_bytes(server.snapshot())
 	print("  that deflated: %d bytes from %d" % [raw.compress(FileAccess.COMPRESSION_DEFLATE).size(), raw.size()])
 

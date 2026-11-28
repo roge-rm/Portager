@@ -163,7 +163,7 @@ static func set_palette(palette: Palette) -> void:
 	_shared["sun_direction"] = direction
 	_palette_hatching = palette.hatching
 	_shared["shadow_style"] = 1 if _hatching_setting and _palette_hatching else 0
-	for key: String in ["grass", "grass_dark", "dirt", "rock", "low", "low_height", "high", "high_height", "patch_colour", "patch_amount", "patch_size", "patch_alt", "patch_alt_amount", "variation_colour", "variation", "variation_size", "rock_alt", "strata", "strata_fade_distance"]:
+	for key: String in ["worn", "grass", "grass_dark", "dirt", "rock", "low", "low_height", "high", "high_height", "patch_colour", "patch_amount", "patch_size", "patch_alt", "patch_alt_amount", "variation_colour", "variation", "variation_size", "rock_alt", "strata", "strata_fade_distance"]:
 		_ground_shared[key] = palette.get(key)
 	_share_all()
 	for line: ShaderMaterial in [outline(), near_outline(), figure_outline(), effect_outline()]:
@@ -227,6 +227,12 @@ static func soft_noise() -> ImageTexture:
 static func set_hatching(on: bool) -> void:
 	_hatching_setting = on
 	_shared["shadow_style"] = 1 if on and _palette_hatching else 0
+	_share_all()
+
+
+## Worn ski lines drawn per pixel (high) or per vertex (low).
+static func set_ski_lines(high: bool) -> void:
+	_ground_shared["wear_mode"] = 2 if high else 1
 	_share_all()
 
 

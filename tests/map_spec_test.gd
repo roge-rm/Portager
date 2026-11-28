@@ -27,6 +27,7 @@ func _run() -> void:
 	print("  Ochre Fold's route graph built at load in %.2f s (%d points, %d links)" % [fold.graph_seconds, fold.route_graph.points.size(), fold.route_graph.links.size()])
 	checks.check(fold.graph_seconds < OCHRE_BUDGET, "Ochre Fold's route graph builds at load in %.2f s, under %.1f s" % [fold.graph_seconds, OCHRE_BUDGET])
 	_check_map(fold)
+	_check_worn_routes(fold)
 	checks.check(fold.control_sites().size() == 3, "Ochre Fold has three hold points")
 	checks.check(Array(fold.route_graph.lane_titles) == ["south spine", "middle", "north canyon"], "Ochre Fold's lane titles run from -z to +z")
 	fold.free()
@@ -73,6 +74,39 @@ func _check_map(map: MapBuilder) -> void:
 	checks.check(pads and game.fleet.pads.size() == 10, "%s's ten vehicle pads are clear of blockers" % map.title)
 	root.remove_child(game)
 	game.free()
+
+
+## For trips from the base to spots round the middle, plans the quickest
+## route, then one kept off its links, then wears that second one's ground and
+## plans again. A worn line close to the quickest should take over, and one
+## much slower shouldn't.
+func _check_worn_routes(map: MapBuilder) -> void:
+	var graph := map.route_graph
+	var planner := RoutePlanner.new()
+	var start := graph.nearest(map.stand_point(0))
+	var taken := 0
+	var trips := 0
+	for k in 12:
+		var spot := Vector2.from_angle(k * TAU / 12.0) * 250.0
+		var goal := graph.nearest(Vector3(spot.x, map.height_at(spot.x, spot.y), spot.y))
+		planner.worn = PackedFloat32Array()
+		var first := planner.plan(graph, start, goal, 20.0, 100.0)
+		if first.size() < 4:
+			continue
+		var avoid := {}
+		for n in first.size() - 1:
+			var link := graph.link_between(first[n], first[n + 1])
+			if link != null:
+				avoid[link] = RoutePlanner.AVOID_COST
+		var other := planner.plan(graph, start, goal, 20.0, 100.0, avoid)
+		planner.worn.resize(graph.points.size())
+		for at in other:
+			planner.worn[at] = 1.0
+		var worn := planner.plan(graph, start, goal, 20.0, 100.0)
+		trips += 1
+		if worn == other:
+			taken += 1
+	checks.check(taken > 0 and taken < trips, "bots take a worn line on some trips, not all (%d of %d)" % [taken, trips])
 
 
 func _same_links(a: RouteGraph, b: RouteGraph) -> bool:

@@ -81,6 +81,8 @@ func _ready() -> void:
 	if replica != null:
 		view.online_pose = replica.projectile_position
 	add_child(view)
+	if map.terrain != null and map.terrain.material != null:
+		add_child(WearView.new(game.world_state, map.terrain.material))
 	effects = Effects.new()
 	add_child(effects)
 	effects.watch(game)

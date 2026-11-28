@@ -30,6 +30,8 @@ const SEARCH_POINTS := 50
 const SEARCH_POINTS_PER_TICK := 250
 ## Seconds a sound is kept for bots to hear.
 const SOUND_TIME := 1.0
+## Ticks between reading worn ski lines into the planner, five seconds.
+const WORN_TICKS := 300
 ## Bot skill for each level, beginner to expert, and the levels' names.
 const SKILLS: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
 const SKILL_NAMES: Array[String] = ["beginner", "easy", "normal", "hard", "expert"]
@@ -240,6 +242,8 @@ func commander(team: int) -> TeamCommander:
 ## Nothing in it depends on which thread runs what or when.
 func run_bots(delta: float) -> void:
 	_delta = delta
+	if game.tick % WORN_TICKS == 0:
+		_refresh_worn()
 	var prof_t := Time.get_ticks_usec() if Prof.on else 0
 	for other in soldiers():
 		other.take_snapshot()
@@ -518,6 +522,30 @@ func plan(start: int, goal: int, velocity: Vector3, energy: float, avoid := {}, 
 	return path
 
 
+## Reads the wear under each graph point into the planner, and forgets kept
+## routes if it changed, so a kept route is still the one planning would give.
+func _refresh_worn() -> void:
+	var world := game.world_state
+	var worn := PackedFloat32Array()
+	if world.any_wear() and graph != null:
+		var points := graph.points
+		worn.resize(points.size())
+		var any := false
+		for k in points.size():
+			var index := world.cell_index(Vector2(points[k].x, points[k].z))
+			if index >= 0 and world.wear[index] != 0:
+				var amount := minf(1.0, world.cell_wear(index) / (WorldState.WEAR_MAX * 0.5))
+				# Steps of a tenth, so a line fading a little doesn't throw away
+				# every kept route.
+				worn[k] = floorf(amount * 10.0) * 0.1
+				any = any or worn[k] > 0.0
+		if not any:
+			worn = PackedFloat32Array()
+	if worn != planner.worn:
+		planner.worn = worn
+		_plans.clear()
+
+
 ## Starts planning a route over the graph, taking up to first points of the
 ## search now. Safe from bot threads: it only reads the route store. Speed, energy and heading are rounded so routes can be
 ## kept and shared between bots; a route got from the store is the same one
@@ -764,6 +792,7 @@ func get_state() -> Dictionary:
 		"search_turns": _search_turns.duplicate(),
 		"points_owed": _points_owed,
 		"plans": _plans.duplicate(true),
+		"worn": planner.worn.duplicate(),
 		"brains": brain_states,
 		"commanded_tick": _commanded_tick,
 		"vehicle_orders": vehicle_orders.get_state(),
@@ -780,6 +809,8 @@ func set_state(state: Dictionary) -> void:
 	_search_turns.assign(state.get("search_turns", []))
 	_points_owed = state.get("points_owed", 0)
 	_plans = state.get("plans", {}).duplicate(true)
+	var worn: Variant = state.get("worn")
+	planner.worn = worn.duplicate() if worn is PackedFloat32Array else PackedFloat32Array()
 	_commanded_tick = state.commanded_tick
 	vehicle_orders.set_state(state.get("vehicle_orders", {}))
 	for pair: Array in state.commanders:

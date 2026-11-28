@@ -37,6 +37,13 @@ extends Resource
 ## stays in touch on a straight slope without snapping.
 @export var ski_press := 0.5
 
+## Worn ski lines: below wear_min_speed in m/s a skier doesn't wear the
+## ground. A line takes up to wear_friction_cut of the ski friction off,
+## all of it from wear_full (0 to 1 of the most a cell holds), about eight passes.
+@export var wear_min_speed := 12.0
+@export var wear_friction_cut := 0.5
+@export var wear_full := 0.5
+
 @export_group("Drag")
 ## Speed with no drag. Above it drag is drag * (speed - drag_free_speed)²,
 ## which would top out at 80 m/s on a 30° slope and past it falling, so the

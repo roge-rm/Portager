@@ -28,6 +28,9 @@ const BODY_SKID_BRAKE := 24.0
 ## Landing speed in m/s and damage per m/s above it.
 const FALL_SAFE_SPEED := 24.0
 const FALL_DAMAGE_PER_SPEED := 4.5
+## Ground steeper than this (the floor normal's y) is rock and doesn't wear.
+## The ground shader draws rock from the same steepness.
+const WEAR_STEEPEST := 0.72
 
 var entity_id := 0
 var team := 0
@@ -706,12 +709,21 @@ func _ski(wish_dir: Vector3, delta: float, weight: float) -> void:
 		# Blend down to the slope friction by about seven degrees.
 		var grade := Vector2(n.x, n.z).length()
 		var friction := lerpf(t.ski_flat_friction, t.ski_friction, smoothstep(0.0, 0.12, grade))
+		friction *= 1.0 - t.wear_friction_cut * worn_line()
 		v *= maxf(speed - friction * delta, 0.0) / speed
 	if wish_dir != Vector3.ZERO:
 		var dir := wish_dir.slide(n).normalized()
 		var add := clampf(t.ski_steer_speed - v.dot(dir), 0.0, t.ski_steer_accel * delta)
 		v += dir * add
 	velocity = v - n * t.ski_press
+
+
+## How worn the ground under you is, 0 to 1, full from t.wear_full.
+func worn_line() -> float:
+	if game == null:
+		return 0.0
+	var at := global_position
+	return minf(1.0, game.world_state.wear_at(Vector2(at.x, at.z)) / tuning.wear_full)
 
 
 ## A velocity from before the move, slid along the floor and off any walls
