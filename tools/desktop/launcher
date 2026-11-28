@@ -1,0 +1,3 @@
+#!/bin/sh
+# Portager, from its Debian package.
+exec /usr/lib/portager/portager @RENDERING_DRIVER@ "$@"

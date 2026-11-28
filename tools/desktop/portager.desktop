@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Portager
+GenericName=Team shooter
+Comment=Capture the flag with jetpacks and skiing
+Exec=portager
+Icon=portager
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=shooter;jetpack;ski;capture the flag;
+StartupWMClass=Portager

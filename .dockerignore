@@ -1,0 +1,12 @@
+.git
+.godot
+.env
+build
+android
+tools
+tests
+docs
+PLAN.md
+HANDOFF.md
+
+**/__pycache__

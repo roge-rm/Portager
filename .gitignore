@@ -1,0 +1,29 @@
+# Godot
+/.godot
+/android/
+*.import.tmp
+
+# The Godot editor and export templates, kept locally
+/tools/godot/
+
+# Builds
+/build/
+*.apk
+*.aab
+*.idsig
+*.deb
+
+# Local project notes and design drafts
+/PLAN.md
+/HANDOFF.md
+/docs/m[0-9]*-plan.md
+/docs/ui-paperback.md
+
+# Crash dumps. They're named core.<pid>, because a plain "core" pattern would
+# also hide real folders.
+core.[0-9]*
+
+__pycache__/
+
+# Dedicated server settings
+/.env

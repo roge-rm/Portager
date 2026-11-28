@@ -1,0 +1,48 @@
+name: portager
+
+services:
+  game:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      PORTAGER_NAME: "${SERVER_NAME:-Portager}"
+      PORTAGER_MAP: "${MAP:-ochre_fold}"
+      PORTAGER_TEAM_SIZE: "${TEAM_SIZE:-8}"
+      PORTAGER_MINUTES: "${MINUTES:-20}"
+      PORTAGER_MODE: "${MODE:-ctf}"
+      PORTAGER_ROTATION: "${ROTATION:-}"
+      PORTAGER_DIRECTORY_URL: "${DIRECTORY_URL:-}"
+      PORTAGER_DIRECTORY_TOKEN: "${DIRECTORY_TOKEN:-}"
+      PORTAGER_PUBLIC_HOST: "${PUBLIC_HOST:-}"
+      PORTAGER_PUBLIC_WS: "${PUBLIC_WS:-}"
+      PORTAGER_PUBLIC_GAME_PORT: "${GAME_PORT:-27300}"
+      PORTAGER_MIDFIELD_RESUPPLY: "${MIDFIELD_RESUPPLY:-0}"
+      PORTAGER_CAPTURES: "${CAPTURES:-5}"
+      PORTAGER_GAME_PORT: "${GAME_PORT:-27300}"
+      PORTAGER_DISCOVERY_PORT: "${DISCOVERY_PORT:-27301}"
+      PORTAGER_WS_PORT: "${WS_PORT:-27302}"
+    volumes:
+      - state:/state
+
+  web:
+    build:
+      context: .
+      dockerfile: server/web.Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - game
+    environment:
+      PORTAGER_WEB_BIND: "${WEB_BIND:-127.0.0.1}"
+      PORTAGER_WEB_PORT: "${WEB_PORT:-27303}"
+      PORTAGER_PUBLIC_WS: "${PUBLIC_WS:-}"
+      PORTAGER_ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+    volumes:
+      - state:/state
+      - "${PLAY_DIR:-./build/web}:/play:ro"
+
+volumes:
+  state:
