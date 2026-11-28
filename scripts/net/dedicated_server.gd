@@ -244,7 +244,7 @@ func _snapshot() -> void:
 	if active_players.is_empty():
 		events.clear()
 		return
-	var state := _state()
+	var state := _state(true)
 	var packed := {}
 	for id: int in active_players:
 		var team := assignments[id].soldier.team
@@ -258,8 +258,9 @@ func _snapshot() -> void:
 		events.clear()
 
 
-func _state() -> Dictionary:
-	var state := game.get_state(false)
+## The match for clients. world_delta sends only recent world state changes.
+func _state(world_delta := false) -> Dictionary:
+	var state := game.get_state(false, world_delta)
 	var humans := {}
 	for id: int in assignments:
 		var who := assignments[id].soldier

@@ -1,0 +1,184 @@
+extends SceneTree
+
+## Checks the world state: the same seed gives the same tide, wind and
+## visibility timeline and another seed doesn't, a map with no features keeps
+## the defaults, wear adds up, caps and fades, a match's get_state() and
+## set_state() carry it all, and snapshot deltas are empty when nothing
+## changed and bring a client to the server's state, lost snapshots and all.
+##   tools/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path . -s tests/world_state_test.gd
+
+const GRID_CORNER := Vector2(-768.0, -768.0)
+const GRID_SIZE := 1536.0
+
+var checks := TestWorld.Checks.new()
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _spec() -> MapSpec:
+	var spec := MapSpec.new()
+	spec.add_tide(2.0, 9.0, 90.0, 0.4)
+	spec.add_wind(30.0, 60.0, Vector2(2.0, 12.0), 20.0)
+	spec.add_storm(1200.0, 180.0, 240.0, 60.0, 15.0)
+	return spec
+
+
+func _world(spec: MapSpec, world_seed: int) -> WorldState:
+	var world := WorldState.new()
+	world.setup(spec.features, world_seed)
+	world.setup_grid(GRID_CORNER, GRID_SIZE)
+	return world
+
+
+func _timeline(world: WorldState, ticks: int) -> Array:
+	var values := []
+	for at in range(0, ticks, 30):
+		world.step(at)
+		values.append([world.tide_cm, world.wind_dm, world.sight])
+	return values
+
+
+func _run() -> void:
+	var spec := _spec()
+	var first := _timeline(_world(spec, 7), 60 * 600)
+	var again := _timeline(_world(spec, 7), 60 * 600)
+	var other := _timeline(_world(spec, 8), 60 * 600)
+	checks.check(first == again, "the same seed gives the same timeline")
+	checks.check(first != other, "another seed gives another timeline")
+	var tides := first.map(func(v: Array) -> int: return v[0])
+	var sights := first.map(func(v: Array) -> int: return v[2])
+	checks.check(tides.min() >= 195 and tides.max() <= 905 and tides.max() - tides.min() > 300,
+		"the tide rises and falls between low and high (%d to %d cm)" % [tides.min(), tides.max()])
+	checks.check(sights.max() == 1200 and sights.min() <= 200, "a storm closes visibility in and clears again")
+	var speeds := first.map(func(v: Array) -> float: return Vector2(v[1]).length() * 0.1)
+	checks.check(speeds.max() <= 12.01 and speeds.min() > 0.5, "the wind stays within its speeds")
+	var looked := _world(spec, 7).sample(60 * 300)
+	checks.check([looked.tide, looked.wind, looked.sight] == first[600], "sample() looks ahead to the same values")
+
+	var plain := _world(MapSpec.new(), 7)
+	plain.step(5000)
+	checks.check(plain.tide_cm == WorldState.DRY_CM and plain.wind_dm == Vector2i.ZERO and plain.sight == WorldState.CLEAR_SIGHT,
+		"a map with no features keeps the defaults")
+	checks.check(plain.water_level_at(Vector3.ZERO) < -1000.0 and plain.wind_at(Vector3.ZERO) == Vector3.ZERO and plain.visibility() == 1200.0,
+		"the read accessors give no water, no wind and clear sight on it")
+	var bay := MapSpec.new()
+	bay.add_tide(3.0, 3.0, 60.0, 0.0, Rect2(-100.0, -100.0, 200.0, 200.0))
+	var bay_world := _world(bay, 1)
+	checks.check(is_equal_approx(bay_world.water_level_at(Vector3(10.0, 0.0, 10.0)), 3.0) and bay_world.water_level_at(Vector3(500.0, 0.0, 0.0)) < -1000.0,
+		"a tide with an area only floods inside it")
+
+	_check_wear()
+	await _check_match(spec)
+	_check_snapshots(spec)
+	checks.finish(self)
+
+
+func _check_wear() -> void:
+	var world := _world(MapSpec.new(), 1)
+	world.step(100)
+	var spot := Vector2(12.0, -40.0)
+	world.add_wear(spot, 100)
+	world.add_wear(spot + Vector2(1.0, 1.0), 100)
+	checks.check(world.cell_wear(world.cell_index(spot)) == 200, "wear adds up in a cell")
+	world.add_wear(spot, 100)
+	checks.check(world.cell_wear(world.cell_index(spot)) == WorldState.WEAR_MAX and is_equal_approx(world.wear_at(spot), 1.0), "wear caps at WEAR_MAX")
+	world.step(100 + world.fade_ticks * 55)
+	checks.check(world.cell_wear(world.cell_index(spot)) == 200, "wear fades 1 every fade_ticks")
+	world.step(100 + world.fade_ticks * 400)
+	checks.check(world.wear_at(spot) == 0.0 and not world.any_wear(), "wear fades out")
+	world.add_wear(Vector2(9000.0, 0.0), 50)
+	checks.check(world.cell_index(Vector2(9000.0, 0.0)) == -1 and not world.any_wear(), "wear off the grid is ignored")
+
+
+func _check_match(spec: MapSpec) -> void:
+	var game := Match.new(5)
+	game.running = false
+	game.world_state.setup(spec.features, 5)
+	game.world_state.setup_grid(GRID_CORNER, GRID_SIZE)
+	root.add_child(game)
+	for index in 300:
+		game.step(1.0 / 60.0)
+		if index % 10 == 0:
+			game.world_state.add_wear(Vector2(index, index * 0.5), 40)
+	var copy := Match.new(1)
+	copy.running = false
+	copy.world_state.setup(spec.features, 1)
+	copy.world_state.setup_grid(GRID_CORNER, GRID_SIZE)
+	root.add_child(copy)
+	var saved := game.get_state()
+	copy.set_state(saved)
+	checks.check(saved.has("world") and copy.world_state.get_state() == game.world_state.get_state(),
+		"a match's get_state() and set_state() carry the world state")
+	var at := Vector3(40.0, 0.0, 20.0)
+	checks.check(copy.world_state.water_level_at(at) == game.world_state.water_level_at(at)
+		and copy.world_state.wind_at(at) == game.world_state.wind_at(at)
+		and copy.world_state.visibility() == game.world_state.visibility()
+		and copy.world_state.wear_at(Vector2(40.0, 20.0)) == game.world_state.wear_at(Vector2(40.0, 20.0))
+		and game.world_state.wear_at(Vector2(40.0, 20.0)) > 0.0,
+		"the copy reads the same water, wind, visibility and wear")
+	for index in 600:
+		game.step(1.0 / 60.0)
+		copy.step(1.0 / 60.0)
+	checks.check(copy.world_state.get_state() == game.world_state.get_state(), "the restored match runs the same timeline on")
+	var bytes := var_to_bytes(game.get_state(false, true).get("world", {})).size()
+	print("  a match snapshot's world delta is %d bytes" % bytes)
+	game.queue_free()
+	copy.queue_free()
+	await process_frame
+
+
+func _check_snapshots(spec: MapSpec) -> void:
+	var calm := _world(MapSpec.new(), 3)
+	calm.step(4)
+	var calm_client := _world(MapSpec.new(), 3)
+	calm_client.set_state(calm.get_state(), 4)
+	calm.step(4 + WorldState.WINDOW + 4)
+	checks.check(calm.snapshot().is_empty(), "a snapshot with nothing changed is empty")
+
+	var server := _world(spec, 11)
+	var client := _world(spec, 2)
+	server.step(0)
+	var full := server.get_state()
+	print("  a full world state with no wear is %d bytes" % var_to_bytes(full).size())
+	client.set_state(full, 0)
+	checks.check(client.get_state() == full, "a full state round trips")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var sizes := []
+	var lost := 0
+	for at in range(1, 60 * 90):
+		server.step(at)
+		# 32 skiers wearing a line each.
+		for skier in 32:
+			var spot := Vector2(-600.0 + skier * 37.0, 0.0) + Vector2(at * 0.5, skier * 3.0).rotated(skier * 0.2)
+			server.add_wear(spot, 3)
+		if at % 4 != 0:
+			continue
+		var delta := server.snapshot()
+		sizes.append(var_to_bytes(delta).size())
+		# Lose a third of the snapshots, and a long run of them once.
+		if rng.randf() < 0.33 or (at > 2000 and at < 2400):
+			lost += 1
+			continue
+		client.set_state(delta, at)
+	# Some more snapshots, none lost, so every band is resent once.
+	for at in range(60 * 90, 60 * 90 + 4 * WorldState.BANDS + 4):
+		server.step(at)
+		if at % 4 == 0:
+			client.set_state(server.snapshot(), at)
+	client.step(server.tick)
+	checks.check(client.get_state() == server.get_state(),
+		"a client catches up from deltas with %d of %d snapshots lost" % [lost, sizes.size()])
+	sizes.sort()
+	print("  snapshot world deltas with 32 skiers: median %d bytes, largest %d (uncompressed)" % [sizes[sizes.size() / 2], sizes[-1]])
+	var raw := var_to_bytes(server.snapshot())
+	print("  that deflated: %d bytes from %d" % [raw.compress(FileAccess.COMPRESSION_DEFLATE).size(), raw.size()])
+
+	var steady := _world(spec, 11)
+	steady.step(60 * 30)
+	steady.step(60 * 30 + WorldState.WINDOW + 4)
+	var quiet := steady.snapshot()
+	print("  a snapshot with only the timeline moving is %d bytes (%s)" % [var_to_bytes(quiet).size(), quiet.keys()])
+	checks.check(var_to_bytes(quiet).size() < 80 and not quiet.has("c"), "a snapshot without wear carries only the timeline values that changed")

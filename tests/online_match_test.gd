@@ -68,6 +68,8 @@ func _run() -> void:
 		"native and WebSocket clients fill distinct slots in the same 16v16 match")
 	checks.check(main.bots == null and not main.game.running and main.player.entity_id == native.player_id,
 		"the normal scene uses the server snapshot without simulating a second match")
+	checks.check(native.initial.get("world", {}).get("full") == true and web.initial.get("world", {}).get("n") == main.game.world_state.side,
+		"joining clients get the full world state for their map's wear grid")
 	var callsigns: Dictionary = native.initial.get("bot_names", {})
 	var names := callsigns.values()
 	names.sort()

@@ -22,6 +22,16 @@ const BASIN := "basin"
 ## (b - a).cross(p - a) is negative.
 const CLIFF := "cliff"
 
+## World feature kinds, read by WorldState. Times are in seconds of match
+## time and lengths in metres.
+## A water level rising and falling between low and high once every period.
+const TIDE := "tide"
+## Wind that drifts between seeded headings and speeds every gust seconds.
+const WIND := "wind"
+## A storm once in each stretch of every seconds that closes visibility in
+## from clear to fog.
+const STORM := "storm"
+
 ## Prop set kinds.
 const ROCKS := "rocks"
 const SPIRES := "spires"
@@ -80,7 +90,8 @@ var props: Array[Dictionary] = []
 var prop_range := 380.0
 ## The map's colours and light.
 var palette: Palette
-## Things that change during a match (tide, wind, storms), for later.
+## Things that change during a match, from add_tide(), add_wind() and
+## add_storm(). Each is a {kind, ...} dictionary.
 var features: Array[Dictionary] = []
 
 ## Route graph settings: lattice spacing, link reach and ground sampling
@@ -187,6 +198,29 @@ func add_props(kind: String, count: int, tries: int, area: Rect2, size: Vector2)
 
 func add_mesa_rocks(per_mesa: int, size: Vector2) -> void:
 	props.append({"kind": MESA_ROCKS, "count": per_mesa, "size": size})
+
+
+## A tide between low and high metres, one cycle every period seconds.
+## spread from 0 to 1 is how much lower than high a cycle's top can be.
+## area limits the water to a part of the map; an empty one covers it all.
+func add_tide(low: float, high: float, period: float, spread := 0.0, area := Rect2()) -> void:
+	var feature := {"kind": TIDE, "low": low, "high": high, "period": period, "spread": spread}
+	if area.has_area():
+		feature["area"] = area
+	features.append(feature)
+
+
+## Wind blowing towards heading degrees (0 along +x, 90 along +z), up to
+## swing degrees either side, at speed.x to speed.y m/s, a new heading and
+## speed every gust seconds.
+func add_wind(heading: float, swing: float, speed: Vector2, gust: float) -> void:
+	features.append({"kind": WIND, "heading": heading, "swing": swing, "speed": speed, "gust": gust})
+
+
+## A storm length seconds long somewhere in each stretch of every seconds,
+## taking visibility from clear down to fog metres over ramp seconds each way.
+func add_storm(clear: float, fog: float, every: float, length: float, ramp: float) -> void:
+	features.append({"kind": STORM, "clear": clear, "fog": fog, "every": every, "length": length, "ramp": ramp})
 
 
 ## The layers of a kind.

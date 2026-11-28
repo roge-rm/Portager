@@ -142,6 +142,8 @@ var results := MatchResults.new()
 var waypoints := {}
 var remote_orders := {}
 var team_calls := TeamCalls.new()
+## Tide, wind, visibility and ski wear, synced in the snapshot.
+var world_state := WorldState.new()
 
 
 func _init(match_seed := 1) -> void:
@@ -161,6 +163,7 @@ func step(delta: float) -> void:
 		_profiled_step(delta)
 		return
 	tick += 1
+	world_state.step(tick)
 	var ids := entities.keys()
 	ids.sort()
 	if terrain != null:
@@ -187,6 +190,7 @@ func step(delta: float) -> void:
 func _profiled_step(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	tick += 1
+	world_state.step(tick)
 	var ids := entities.keys()
 	ids.sort()
 	var t := Time.get_ticks_usec()
@@ -1365,7 +1369,9 @@ func _pick_ctf_spawn(points: Array, first: int, team: int) -> Transform3D:
 	return best
 
 
-func get_state(include_sources := true) -> Dictionary:
+## The whole match. world_delta puts only what changed lately in the world
+## state, for a snapshot (see WorldState.snapshot()).
+func get_state(include_sources := true, world_delta := false) -> Dictionary:
 	var states := {}
 	for id: int in entities:
 		states[id] = entities[id].get_state()
@@ -1418,6 +1424,9 @@ func get_state(include_sources := true) -> Dictionary:
 		"mines": mines.map(func(mine: Mine) -> Dictionary: return mine.get_state()),
 		"sources": source_states,
 	}
+	var world := world_state.snapshot() if world_delta else world_state.get_state()
+	if not world.is_empty():
+		state["world"] = world
 	if include_sources:
 		if terrain != null:
 			state["terrain_collision"] = terrain.collision_state()
@@ -1541,6 +1550,7 @@ func set_state(state: Dictionary) -> void:
 	for mine_state: Dictionary in state.get("mines", []):
 		mines.append(Mine.from_state(mine_state))
 	fleet.set_state(state.get("fleet", {}))
+	world_state.set_state(state.get("world", {}), tick)
 	if terrain != null and state.has("terrain_collision"):
 		terrain.set_collision_state(state.terrain_collision)
 	if bots != null and state.has("bots"):

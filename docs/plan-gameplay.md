@@ -66,6 +66,7 @@ One synced channel for things that change during a match.
 - Skiing on snow or sand wears the grid from M2. Worn cells have a lower ski friction, up to a cap, and fade slowly.
 - Draw it as a decal or vertex tint that's cheap on Mali GPUs. Add a Low setting that draws it but keeps the friction.
 - Bots: `route_planner.gd` gives worn cells a small bonus.
+- Keep the wear in a snapshot small. M2 measured up to 4.3 KB with 32 skiers, which splits into several UDP fragments. Send fewer or coarser cells so a snapshot fits in about 1.2 KB.
 - Checks: `ski_test`, `world_state_test`, `terrain_test`, plus a frame-time check on the test map.
 
 ### M9 Map features
