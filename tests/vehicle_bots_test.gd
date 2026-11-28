@@ -41,6 +41,8 @@ func _run() -> void:
 	await _check_dray_haul()
 	await _check_crew_reservations()
 	_setup()
+	# Three crew at once from eight bots, over the usual quarter.
+	BotVehicles.crew_share = 0.5
 	var crew_ready := false
 	var rider_id := 0
 	var runner_reserved := false

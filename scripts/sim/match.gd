@@ -787,10 +787,10 @@ func _turret_fire(turret: BaseAsset, pivot: Vector3, w: Weapon) -> void:
 	shot.team = turret.team
 	shot.position = pivot
 	shot.velocity = dir * w.speed
-	shot.damage = w.damage
+	shot.damage = BaseAsset.TURRET_DAMAGE
 	shot.muzzle_offset = dir * BaseAsset.BARREL
 	projectiles.append(shot)
-	turret.cooldown = w.fire_interval
+	turret.cooldown = BaseAsset.TURRET_FIRE_INTERVAL
 	turret_fired.emit(turret.entity_id)
 
 

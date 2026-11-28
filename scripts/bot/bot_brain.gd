@@ -84,6 +84,15 @@ const RALLY_WAIT := 12.0
 ## the way round costs more than this many seconds.
 const CARRIER_KEEP_OFF := 12.0
 const CARRIER_AVOID_COST := 8.0
+## A Haul carrier's route pays up to HAUL_SPAWN_COST seconds a link within
+## HAUL_SPAWN_KEEP_OFF metres of where the enemy respawns, more the closer.
+const HAUL_SPAWN_KEEP_OFF := 110.0
+const HAUL_SPAWN_COST := 14.0
+## Below this share of its health a bot leaves a flag or pod to a healthy
+## teammate as near and covers them, since a hurt carrier dies on the way out.
+const GRAB_HEALTH_SHARE := 0.6
+## How far a healthy teammate can be from the flag or pod for that, in metres.
+const GRAB_MATE_RANGE := 80.0
 ## Energy an escape jet needs to start; below it the bot stands and refills.
 const ESCAPE_ENERGY := 25.0
 ## An aggressive bot holding the middle goes after an enemy it's fighting
@@ -896,16 +905,17 @@ func _role_goal() -> Array:
 		var covering_carrier := holding_theirs and not locked
 		var runner := game.soldier(theirs.carrier_id if covering_carrier else role_target)
 		if runner != null and not runner.dead:
-			if boss != null and not covering_carrier and not locked and role_target == boss.push_runner:
-				if not boss.push_launched and not boss.push_screening:
+			# Escorts screen in front of the stand before the runner goes, and
+			# then stay with it.
+			if boss != null and not covering_carrier and not locked and role_target == boss.push_runner and not boss.push_launched:
+				if not boss.push_screening:
 					return [Goal.ESCORT, boss.push_point]
 				var stand: Vector3 = game.stands[1 - team]
 				var from := (boss.push_point - stand) * Vector3(1.0, 0.0, 1.0)
 				var forward := from.normalized()
 				var spread: float = 12.0 * [1.0, -1.0, 0.0][role_slot % 3]
 				var side := forward.cross(Vector3.UP) * spread
-				var ahead := -10.0 if boss.push_launched else 20.0
-				return [Goal.ESCORT, stand + forward * ahead + side]
+				return [Goal.ESCORT, stand + forward * 20.0 + side]
 			return [Goal.ESCORT, _escort_spot(runner)]
 	if role == Role.GENERATOR:
 		var target_info := director.asset_info(role_target)
@@ -950,6 +960,10 @@ func _role_goal() -> Array:
 			var turret := director.asset_info(role_target)
 			if not turret.is_empty() and not turret.destroyed and turret.team != team and director.power[turret.team] and (boss == null or not boss.push_launched or role_slot % 2 == 1):
 				return [Goal.RAID, turret.raid]
+			if boss == null or me != boss.push_runner:
+				var mate := _grab_mate(at)
+				if mate != null:
+					return [Goal.ESCORT, _escort_spot(mate)]
 		return [Goal.TAKE_FLAG, at]
 	if role == Role.LIGHT_DEFENCE and boss != null:
 		var post := boss.watch_point(role_slot)
@@ -1054,12 +1068,39 @@ func _haul_goal() -> Array:
 		if pod.mode == Flag.Mode.GONE:
 			return [Goal.RALLY, _drop_guard_spot(pod.home, role_slot)]
 		if holder != team:
+			var mate := _grab_mate(pod.at())
+			if mate != null:
+				return [Goal.ESCORT, _escort_spot(mate)]
 			return [Goal.TAKE_FLAG, pod.at()]
 	if role == Role.REPAIR:
 		var fix := _fix_goal()
 		if not fix.is_empty():
 			return fix
 	return [Goal.MIDFIELD, _midfield_spot()]
+
+
+## While this bot is hurt, the nearest healthy teammate on foot that's
+## closer to a flag or pod at a spot than it is, within GRAB_MATE_RANGE, to
+## leave the grab to; else null.
+func _grab_mate(at: Vector3) -> Soldier:
+	if soldier.health >= soldier.tuning.health_max * GRAB_HEALTH_SHARE:
+		return null
+	var mine := soldier.at().distance_to(at)
+	var best: Soldier = null
+	var best_distance := minf(mine, GRAB_MATE_RANGE)
+	for brain in director.brains:
+		var other := brain.soldier
+		# Only roles that go for it themselves, or the two could wait on each other.
+		var grabs := brain.role == Role.OFFENCE or (game.haul() and brain.role in [Role.ESCORT, Role.CHASE])
+		if brain == self or other.team != soldier.team or other.dead or other.vehicle_id != 0 or not grabs:
+			continue
+		if other.health < other.tuning.health_max * GRAB_HEALTH_SHARE:
+			continue
+		var distance := other.at().distance_to(at)
+		if distance < best_distance:
+			best = other
+			best_distance = distance
+	return best
 
 
 ## A spot round a point for a slot, spread on a ring 10 m out.
@@ -1572,6 +1613,11 @@ func _replan() -> void:
 		# A carrier keeps off the enemy's spawn, where they come back to life.
 		for link: RouteGraph.Link in director.links_near_spawns(1 - soldier.team, CARRIER_KEEP_OFF):
 			avoid_links[link] = float(avoid_links.get(link, 0.0)) + CARRIER_AVOID_COST
+		# A Haul carrier goes round where the enemy's dead come back too.
+		if game.haul():
+			var near := director.links_near_respawns(1 - soldier.team, HAUL_SPAWN_KEEP_OFF)
+			for link: RouteGraph.Link in near:
+				avoid_links[link] = float(avoid_links.get(link, 0.0)) + HAUL_SPAWN_COST * near[link]
 		# And keeps to the lanes that worked for the team's carriers.
 		var boss := director.commander(soldier.team)
 		if boss != null:

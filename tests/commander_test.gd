@@ -285,7 +285,7 @@ func _escorts_bot_runner() -> void:
 	escort.soldier.global_position = escort._role_goal()[1]
 	boss.think(true)
 	var escort_goal := escort._role_goal()
-	checks.check(boss.push_launched and runner._role_goal()[0] == BotBrain.Goal.TAKE_FLAG and escort_goal[0] == BotBrain.Goal.ESCORT and escort_goal[1].distance_to(game.stands[1]) < 20.0, "arrival of an escort sends both ahead to the flag stand")
+	checks.check(boss.push_launched and runner._role_goal()[0] == BotBrain.Goal.TAKE_FLAG and escort_goal[0] == BotBrain.Goal.ESCORT and escort_goal[1] == escort._escort_spot(runner.soldier), "arrival of an escort sends the runner in with the escort beside it")
 	# Another bot takes the flag between commander ticks.
 	var enemy_flag: Flag = game.flags[1]
 	enemy_flag.mode = Flag.Mode.CARRIED

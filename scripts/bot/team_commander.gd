@@ -92,16 +92,20 @@ const PUSH_SCREEN_RANGE := 45.0
 const PUSH_FIRST := 5 * 60
 const PUSH_TRAVEL := 100 * 60
 const PUSH_WAIT := 12 * 60
+## Metres a hurt bot's cost to be the push runner goes up by.
+const HURT_RUNNER_COST := 300.0
 ## A repair bot gives up on an asset after REPAIR_TIME seconds. Picking one,
 ## metres added for a bot that has to respawn first or go by a station.
 ## Relays: how far along the carrier's route the catcher waits, how near
 ## home the carrier has to be before it isn't worth it, how far a catcher
-## may come from, how close to its spot counts as there, and in ticks how
-## long one lasts and the gap before the next.
+## may come from, how close to its spot counts as there, how far past the
+## spot the carrier can get before it's off, and in ticks how long one lasts
+## and the gap before the next.
 const RELAY_AHEAD := 28.0
 const RELAY_HOME_MIN := 100.0
 const RELAY_PICK_RANGE := 70.0
 const RELAY_READY := 6.0
+const RELAY_PASSED := 10.0
 const RELAY_TICKS := 15 * 60
 const RELAY_GAP := 20 * 60
 ## A carrier slower than this, in m/s, or with a climb ahead, gets a relay.
@@ -706,7 +710,8 @@ func _plan_push(team_brains: Array[BotBrain], situation: Dictionary, offence: in
 		push_screening = false
 		return 0
 	var runner := director.brain_of(push_runner)
-	if not _push_candidate(runner):
+	# A runner hurt before it goes hands over to a healthy one if there is one.
+	if not _push_candidate(runner) or (not push_launched and _hurt(runner) and _healthy_runner(team_brains)):
 		runner = null
 		var stand: Vector3 = game.stands[1 - team]
 		var best := INF
@@ -716,6 +721,8 @@ func _plan_push(team_brains: Array[BotBrain], situation: Dictionary, offence: in
 			var soldier := brain.soldier
 			var health_share := soldier.health / soldier.tuning.health_max
 			var cost := soldier.at().distance_to(stand) + 85.0 * (1.0 - health_share)
+			if _hurt(brain):
+				cost += HURT_RUNNER_COST
 			if brain.is_flag_runner():
 				cost -= 20.0
 			if cost < best:
@@ -770,10 +777,24 @@ func _plan_push(team_brains: Array[BotBrain], situation: Dictionary, offence: in
 				if brain.soldier.at().distance_squared_to(cover) <= PUSH_SCREEN_RANGE * PUSH_SCREEN_RANGE:
 					screen += 1
 		var supported := screen >= (2 if large else 1)
-		if supported or game.tick >= push_deadline or attack_now() or not game.powered(1 - team):
+		# A hurt runner waits longer for its escort to get there.
+		var deadline := push_deadline + (PUSH_WAIT if _hurt(runner) else 0)
+		if supported or game.tick >= deadline or attack_now() or not game.powered(1 - team):
 			push_launched = true
 			_decide("%s goes for the flag%s" % [runner.soldier.display_name, " with an escort" if supported else ""])
 	return escort_count
+
+
+## True for a bot under BotBrain.GRAB_HEALTH_SHARE of its health.
+func _hurt(brain: BotBrain) -> bool:
+	return brain.soldier.health < brain.soldier.tuning.health_max * BotBrain.GRAB_HEALTH_SHARE
+
+
+func _healthy_runner(team_brains: Array[BotBrain]) -> bool:
+	for brain in team_brains:
+		if _push_candidate(brain) and not _hurt(brain):
+			return true
+	return false
 
 
 func _push_candidate(brain: BotBrain) -> bool:
@@ -1300,6 +1321,12 @@ func _plan_relay() -> void:
 		var at := catcher.soldier.at()
 		var from := runner.soldier.at()
 		var flat := Vector2(at.x - from.x, at.z - from.z).length()
+		# The carrier went past the spot or left the catcher behind: the
+		# catcher goes back to covering it.
+		var home := game.score_point(team)
+		if runner.pass_to == 0 and (from.distance_to(home) < catcher.relay_spot.distance_to(home) - RELAY_PASSED or flat > RELAY_PICK_RANGE * 2.0):
+			_end_relay()
+			return
 		if runner.pass_to == 0 and at.distance_to(catcher.relay_spot) <= RELAY_READY and flat >= BotBrain.PASS_MIN and flat <= BotBrain.PASS_REACH:
 			runner.pass_to = relay_catcher
 			runner.pass_until = game.tick + BotBrain.PASS_ORDER_TICKS

@@ -98,6 +98,7 @@ var _soldiers_made := Vector2i(-1, -1)
 var _plans := {}
 ## Per team, the links ending near its spawn points, found once.
 var _spawn_links := {}
+var _respawn_links := {}
 ## Per team, the sniper perches its snipers hold, found once, guarded by
 ## _perches_lock for bot threads.
 var _perches := {}
@@ -255,6 +256,10 @@ func run_bots(delta: float) -> void:
 		game.flags[team].take_snapshot()
 	_make_pads()
 	_snapshot_deploy()
+	if game.haul():
+		# Worked out here on the main thread, not by a bot on a worker.
+		for team: int in [0, 1]:
+			links_near_respawns(team, BotBrain.HAUL_SPAWN_KEEP_OFF)
 	fields_on = 0
 	for id: int in game.fields:
 		if game.fields[id].on:
@@ -792,6 +797,27 @@ func links_near_spawns(team: int, reach: float) -> Array[RouteGraph.Link]:
 					found.append(link)
 		_spawn_links[team] = found
 	return _spawn_links[team]
+
+
+## Links whose far end is within reach metres, flat, of a team's respawn
+## points, each to how close it is as a share, 1 on the spot and 0 at reach.
+## Worked out once a team has respawn points.
+func links_near_respawns(team: int, reach: float) -> Dictionary:
+	if _respawn_links.has(team):
+		return _respawn_links[team]
+	var spots: Array = game.spawns.get(team, [])
+	var found := {}
+	if spots.is_empty():
+		return found
+	for link: RouteGraph.Link in graph.links:
+		var end := graph.points[link.to]
+		var closest := reach
+		for spot: Transform3D in spots:
+			closest = minf(closest, Vector2(end.x - spot.origin.x, end.z - spot.origin.z).length())
+		if closest < reach:
+			found[link] = 1.0 - closest / reach
+	_respawn_links[team] = found
+	return found
 
 
 ## Every stuck spot the bots have logged, oldest first.

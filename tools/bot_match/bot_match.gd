@@ -15,7 +15,7 @@ extends Node
 ##                 comparing
 ##   --no-vehicles no vehicle pads, for comparing
 ##   --haul        play Haul with the neutral pod instead of flags
-##   --crew-share N  share of living bots that can crew vehicles (0.5)
+##   --crew-share N  share of living bots that can crew vehicles (0.25)
 ##   --no-waves    use the four-second respawn for comparison
 ##   --no-raids    the commanders send no raids on the enemy base
 ##   --serial-bots bots work one after another on the main thread instead of
@@ -218,7 +218,14 @@ func _on_flag_event(team: int, soldier_id: int, event: String) -> void:
 		"position": [snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(at.z, 0.1)],
 		"speed": snappedf(s.velocity.length(), 0.1) if s != null else 0.0,
 		"near": _near_counts(s) if s != null else [0, 0],
+		"role": _role_of(soldier_id),
 	})
+
+
+## A bot's role and goal, as in the deaths list, or "" for none.
+func _role_of(id: int) -> String:
+	var brain := director.brain_of(id)
+	return BotBrain.ROLE_NAMES[brain.role] + " " + BotBrain.GOAL_NAMES[brain.goal] if brain != null else ""
 
 
 func _on_asset_damaged(asset_id: int, attacker_id: int, amount: float, _from: Vector3) -> void:

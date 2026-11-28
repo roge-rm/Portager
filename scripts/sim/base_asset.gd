@@ -19,8 +19,13 @@ const NAMES: Array[String] = ["Generator", "Turret", "Sensor", "Inventory statio
 ## A turret aims at the nearest enemy it can see within TURRET_RANGE metres,
 ## looking round every LOOK_TICKS ticks with up to LOOK_RAYS line of sight
 ## rays. It turns at TURN_RATE radians a second, 90°, and fires when its aim
-## is within FIRE_CONE radians of where it wants to be, about 3°.
+## is within FIRE_CONE radians of where it wants to be, about 3°. Each shot
+## hits for TURRET_DAMAGE, plus the turret weapon's splash, and it fires at
+## most every TURRET_FIRE_INTERVAL seconds. A vehicle's swivel gun uses the
+## weapon's own numbers.
 const TURRET_RANGE := 70.0
+const TURRET_DAMAGE := 20.0
+const TURRET_FIRE_INTERVAL := 1.0
 const LOOK_TICKS := 15
 const LOOK_RAYS := 3
 const TURN_RATE := PI * 0.5

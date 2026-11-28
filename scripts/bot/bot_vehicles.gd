@@ -32,7 +32,11 @@ const DRAY_SEARCH := 36.0
 const DRAY_GUARD_RANGE := 60.0
 const DRAY_GUARDS := 2
 ## Share of the living bots that can crew vehicles at once.
-static var crew_share := 0.5
+static var crew_share := 0.25
+
+## Roles that crew first, then by distance to the pad. Chasers only take
+## intercepts and strikes, and defence at the stand doesn't crew.
+const CREW_ORDER: Array[int] = [BotBrain.Role.MIDFIELD, BotBrain.Role.LIGHT_DEFENCE, BotBrain.Role.CHASE, BotBrain.Role.OFFENCE]
 
 enum Departure { WAIT, LAUNCH, ABORT }
 
@@ -164,8 +168,8 @@ func _assign_team(boss: TeamCommander) -> void:
 		living += 1
 		if brain.soldier.vehicle_id != 0 or jobs.has(brain.soldier.entity_id):
 			reserved += 1
-	# Leave at least half the living bots on foot and don't crew at all while
-	# the team is down to its runner and a defender.
+	# Leave most of the living bots on foot and don't crew at all while the
+	# team is down to its runner and a defender.
 	var budget := floori(living * crew_share) - reserved if living >= 3 else 0
 	var runner := _attacking_runner(boss)
 	var target := _gunship_target(boss, runner)
@@ -424,7 +428,7 @@ func _cancel_mission(hull_id: int) -> void:
 func _crew_candidate(boss: TeamCommander, brain: BotBrain, job_kind: String) -> bool:
 	var who := brain.soldier
 	var id := who.entity_id
-	var regular_crew := brain.role in [BotBrain.Role.OFFENCE, BotBrain.Role.MIDFIELD]
+	var regular_crew := brain.role in [BotBrain.Role.OFFENCE, BotBrain.Role.MIDFIELD, BotBrain.Role.LIGHT_DEFENCE]
 	var intercept_crew := job_kind == "intercept" and brain.role in [BotBrain.Role.LIGHT_DEFENCE, BotBrain.Role.CHASE]
 	# Chasers go after an enemy pod carrier, so they can bomb them too.
 	var strike_crew := job_kind == "strike" and brain.role == BotBrain.Role.CHASE
@@ -445,7 +449,12 @@ func _start_mission(boss: TeamCommander, kind: Vehicle.Kind, job_kind: String, o
 			continue
 		if brain.soldier.at().distance_squared_to(hull.position) < reach * reach:
 			crew.append(brain)
+	# Midfield and light defence crew first, so the attack keeps its bots.
 	crew.sort_custom(func(a: BotBrain, b: BotBrain) -> bool:
+		var ra := CREW_ORDER.find(a.role)
+		var rb := CREW_ORDER.find(b.role)
+		if ra != rb:
+			return ra < rb
 		var da := a.soldier.at().distance_squared_to(hull.position)
 		var db := b.soldier.at().distance_squared_to(hull.position)
 		return da < db or (da == db and a.soldier.entity_id < b.soldier.entity_id))

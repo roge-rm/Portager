@@ -226,9 +226,9 @@ func _turret_checks() -> void:
 	place(b, Vector3(41.5, 0.05, 15.0))
 	a.health = a.tuning.health_max
 	b.health = b.tuning.health_max
-	await ticks(150)
+	await ticks(200)
 	var on_a := turret_hits.filter(func(each: Array) -> bool: return each[0] == a.entity_id)
-	checks.check(on_a.size() >= 1 and on_a.any(func(each: Array) -> bool: return is_equal_approx(each[1], 25.0)), "the turret turns, fires and hits a still enemy for 25 (%d hits)" % on_a.size())
+	checks.check(on_a.size() >= 1 and on_a.any(func(each: Array) -> bool: return is_equal_approx(each[1], BaseAsset.TURRET_DAMAGE)), "the turret turns, fires and hits a still enemy for %.0f (%d hits)" % [BaseAsset.TURRET_DAMAGE, on_a.size()])
 	checks.check(absf(wrapf(turret.aim_yaw, -PI, PI)) < 0.05 and turret.target_id == a.entity_id, "it aims at the enemy (yaw %.2f)" % turret.aim_yaw)
 	checks.check(b.health == b.tuning.health_max and turret_hits.all(func(each: Array) -> bool: return each[0] != b.entity_id), "and leaves its teammate beside it alone")
 
