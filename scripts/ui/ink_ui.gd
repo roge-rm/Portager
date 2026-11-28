@@ -116,6 +116,63 @@ static func stroke(item: CanvasItem, from: Vector2, to: Vector2, colour: Color, 
 	item.draw_line(from, to, colour, width)
 
 
+## A lightning bolt half as wide as tall, centred on at: filled with power,
+## an outline with a stroke through it without.
+static func power_mark(item: CanvasItem, at: Vector2, tall: float, colour: Color, on: bool) -> void:
+	var points := PackedVector2Array()
+	for p: Vector2 in [Vector2(0.12, -0.5), Vector2(-0.25, 0.08), Vector2(-0.02, 0.08), Vector2(-0.12, 0.5), Vector2(0.25, -0.08), Vector2(0.02, -0.08)]:
+		points.append(at + p * tall)
+	if on:
+		item.draw_colored_polygon(points, colour)
+		return
+	var closed := points.duplicate()
+	closed.append(points[0])
+	var line := maxf(1.0, tall * 0.1)
+	item.draw_polyline(closed, Color(colour, 0.6), line, true)
+	item.draw_line(at + Vector2(-0.35, -0.4) * tall, at + Vector2(0.35, 0.4) * tall, colour, line * 1.5, true)
+
+
+## A team call's mark: an amber disc with an ink edge and an ink picture of
+## its kind (Orders.Kind). Flag run is an arrow, cover exit a shield, repair
+## generator a wrench, pass to me an arrow into a cup and open a dot sending
+## out waves.
+static func call_icon(item: CanvasItem, at: Vector2, radius: float, kind: int) -> void:
+	item.draw_circle(at, radius + maxf(1.5, radius * 0.22), INK, true, -1.0, true)
+	item.draw_circle(at, radius, AMBER, true, -1.0, true)
+	var r := radius * 0.62
+	var line := maxf(1.5, radius * 0.2)
+	match kind:
+		Orders.Kind.FLAG_RUN:
+			item.draw_line(at + Vector2(0, r * 0.95), at + Vector2(0, -r * 0.1), INK, line * 1.3, true)
+			item.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -r), at + Vector2(r * 0.8, -r * 0.05), at + Vector2(-r * 0.8, -r * 0.05)]), INK)
+		Orders.Kind.COVER_EXIT:
+			item.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.8, -r * 0.85), at + Vector2(0, -r), at + Vector2(r * 0.8, -r * 0.85),
+				at + Vector2(r * 0.75, r * 0.1), at + Vector2(0, r), at + Vector2(-r * 0.75, r * 0.1)]), INK)
+		Orders.Kind.REPAIR_GENERATOR:
+			var head := at + Vector2(r * 0.38, -r * 0.38)
+			item.draw_line(at + Vector2(-r * 0.8, r * 0.8), head, INK, line * 1.4, true)
+			item.draw_arc(head, r * 0.42, -PI * 0.25 + 0.8, -PI * 0.25 + TAU - 0.8, 12, INK, line * 1.2, true)
+		Orders.Kind.PASS_TO_ME:
+			item.draw_line(at + Vector2(0, -r), at + Vector2(0, -r * 0.05), INK, line * 1.2, true)
+			item.draw_colored_polygon(PackedVector2Array([at + Vector2(0, r * 0.4), at + Vector2(r * 0.45, -r * 0.1), at + Vector2(-r * 0.45, -r * 0.1)]), INK)
+			item.draw_polyline(PackedVector2Array([at + Vector2(-r * 0.85, r * 0.15), at + Vector2(-r * 0.85, r * 0.85),
+				at + Vector2(r * 0.85, r * 0.85), at + Vector2(r * 0.85, r * 0.15)]), INK, line, true)
+		_:
+			item.draw_circle(at, r * 0.28, INK, true, -1.0, true)
+			for side: float in [0.0, PI]:
+				item.draw_arc(at, r * 0.65, side - 0.7, side + 0.7, 8, INK, line, true)
+				item.draw_arc(at, r * 1.05, side - 0.6, side + 0.6, 8, INK, line, true)
+
+
+## A row of small dots centred under at, one for each acknowledgement.
+static func ack_dots(item: CanvasItem, at: Vector2, count: int, dot: float, colour := AMBER) -> void:
+	var gap := dot * 3.6
+	var x := at.x - gap * (count - 1) * 0.5
+	for i in count:
+		item.draw_circle(Vector2(x + gap * i, at.y), dot + maxf(1.0, dot * 0.4), INK, true, -1.0, true)
+		item.draw_circle(Vector2(x + gap * i, at.y), dot, colour, true, -1.0, true)
+
+
 ## The three colour stripe, as bars on top of each other or columns side by
 ## side.
 static func stripes(item: CanvasItem, rect: Rect2, columns := false) -> void:

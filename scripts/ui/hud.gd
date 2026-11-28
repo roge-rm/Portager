@@ -896,8 +896,9 @@ func _draw_control_markers(u: float) -> void:
 			continue
 		var at := camera.unproject_position(position_in_world)
 		if bounds.has_point(at):
-			InkUi.centred(self, at, "%s · %d m" % [point.letter, int(soldier.at().distance_to(point.position))],
-				InkUi.Face.BOLD, _px(15.0), point.colour(), 3)
+			# The point's letter sits small inside its diamond.
+			_diamond(at, 11.0 * u, point.colour())
+			InkUi.centred(self, at + Vector2(0, 0.5 * u), point.letter, InkUi.Face.BLACK, _px(11.0), InkUi.INK)
 
 
 func _draw_waypoint(u: float) -> void:
@@ -907,10 +908,7 @@ func _draw_waypoint(u: float) -> void:
 		return
 	var point: Vector3 = order.at
 	var at := _tactical_pin(camera, point, u)
-	var distance := int(soldier.at().distance_to(point))
 	_diamond(at, 7.0 * u, InkUi.CREAM, false)
-	InkUi.centred(self, at + Vector2(0, 16.0 * u), "WAYPOINT · %d m" % distance,
-		InkUi.Face.BOLD, _px(13), InkUi.CREAM, 3)
 
 
 func _draw_team_call(u: float) -> void:
@@ -925,12 +923,8 @@ func _draw_team_call(u: float) -> void:
 	var point: Vector3 = call.at
 	var at := _tactical_pin(camera, point + Vector3.UP * 7.0, u)
 	at = _clear_of_touch(at, 18.0 * u)
-	var label := "%s · %d m" % [String(Orders.CALL_MARKERS[call.kind]).to_upper(), int(soldier.at().distance_to(point))]
-	if not call.acks.is_empty():
-		label += " · %d ACK" % call.acks.size()
-	draw_circle(at, 8.0 * u, InkUi.INK, true, -1.0, true)
-	draw_circle(at, 6.0 * u, InkUi.AMBER, true, -1.0, true)
-	InkUi.centred(self, at + Vector2(0, 16.0 * u), label, InkUi.Face.BOLD, _px(13), InkUi.AMBER, 3)
+	InkUi.call_icon(self, at, 10.0 * u, call.kind)
+	InkUi.ack_dots(self, at + Vector2(0, 19.0 * u), call.acks.size(), 3.0 * u)
 
 
 func _tactical_pin(camera: Camera3D, point: Vector3, u: float) -> Vector2:
@@ -983,19 +977,23 @@ func _draw_flag_markers(u: float) -> void:
 			InkUi.shape(self, arrow, colour, short)
 		else:
 			at = _below_hud(at, radius + 3.0)
-			if flag.is_pod():
-				InkUi.centred(self, at + Vector2(0, radius + 9.0 * u), "POD · %d m" % int(soldier.at().distance_to(flag.global_position)),
-					InkUi.Face.BOLD, _px(13), colour, 3)
 		_diamond(at, radius, colour, flag.mode != Flag.Mode.HOME)
 
 
-## Haul's drops, on screen only: an outline in the team's colour, with where
-## you score and your own drop told apart.
+## Haul's drops, on screen only: an outline in the team's colour. While your
+## team carries the pod, the drop it scores at is bigger, filled and sends
+## out a slow ring.
 func _draw_drop_markers(u: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or game.drops.is_empty():
 		return
 	var bounds := Rect2(Vector2(85 * u, _top_edge + 20 * u), Vector2(size.x - 170 * u, size.y * 0.72 - _top_edge))
+	var target := -1
+	var pod := game.pod()
+	if pod != null and pod.mode == Flag.Mode.CARRIED:
+		var carrier := game.soldier(pod.carrier_id)
+		if carrier != null and carrier.team == soldier.team:
+			target = 1 - carrier.team
 	for team: int in game.drops:
 		var point: Vector3 = game.drops[team] + Vector3.UP * 4.0
 		if camera.is_position_behind(point):
@@ -1004,30 +1002,26 @@ func _draw_drop_markers(u: float) -> void:
 		if not bounds.has_point(at):
 			continue
 		var colour := Palette.team(team)
-		var words := "YOUR DROP" if team == soldier.team else "DROP"
-		_diamond(at, 9.0 * u, colour, false)
-		InkUi.centred(self, at + Vector2(0, 19.0 * u), "%s · %d m" % [words, int(soldier.at().distance_to(game.drops[team]))],
-			InkUi.Face.BOLD, _px(13), colour, 3)
+		if team != target:
+			_diamond(at, 9.0 * u, colour, false)
+			continue
+		# One ring every 1.6 s, growing out and fading.
+		var phase := fmod(Time.get_ticks_msec() / 1600.0, 1.0)
+		var ring := 14.0 * u * (1.0 + phase * 1.2)
+		var alpha := 1.0 - phase
+		draw_arc(at, ring, 0.0, TAU, 40, Color(InkUi.INK, alpha), 5.0 * u, true)
+		draw_arc(at, ring, 0.0, TAU, 40, Color(colour, alpha), 2.5 * u, true)
+		_diamond(at, 14.0 * u, colour)
 
 
 ## A lightning bolt half as wide as tall, centred on at: filled with power,
 ## an outline with a stroke through it without.
 func _power_mark(at: Vector2, tall: float, colour: Color, on: bool) -> void:
-	var points := PackedVector2Array()
-	for p: Vector2 in [Vector2(0.12, -0.5), Vector2(-0.25, 0.08), Vector2(-0.02, 0.08), Vector2(-0.12, 0.5), Vector2(0.25, -0.08), Vector2(0.02, -0.08)]:
-		points.append(at + p * tall)
-	if on:
-		draw_colored_polygon(points, colour)
-		return
-	var closed := points.duplicate()
-	closed.append(points[0])
-	var line := maxf(1.0, tall * 0.1)
-	draw_polyline(closed, Color(colour, 0.6), line, true)
-	draw_line(at + Vector2(-0.35, -0.4) * tall, at + Vector2(0.35, 0.4) * tall, colour, line * 1.5, true)
+	InkUi.power_mark(self, at, tall, colour, on)
 
 
-## A marker on your generator while it's being hit or is down, with what's
-## wrong and how far it is, kept on screen.
+## A marker on your generator while it's being hit or is down, kept on
+## screen: pink with a ring while hit, cream with a broken bolt when down.
 func _draw_generator_marker(u: float) -> void:
 	var words := generator_marker()
 	if words.is_empty():
@@ -1046,13 +1040,17 @@ func _draw_generator_marker(u: float) -> void:
 	at = _clear_of_touch(at, 20.0 * u)
 	var colour := InkUi.PINK
 	var radius := 9.0 * u
+	if not own.destroyed:
+		# Under fire: a quick ring going out from the mark.
+		var phase := fmod(Time.get_ticks_msec() / 700.0, 1.0)
+		draw_arc(at, radius * (1.3 + phase), 0.0, TAU, 32, Color(colour, 1.0 - phase), 2.5 * u, true)
 	draw_circle(at, radius + maxf(2.0, 2.0 * u), InkUi.INK)
 	draw_circle(at, radius, InkUi.CREAM if own.destroyed else colour)
 	_power_mark(at, radius * 1.4, InkUi.INK, not own.destroyed)
-	InkUi.text(self, at + Vector2(0.0, radius * 2.6), words, _px(12.0), colour)
 
 
-## The words on your generator's marker, or empty while it doesn't show.
+## What your generator's marker shows, in words, or empty while it doesn't
+## show.
 func generator_marker() -> String:
 	if soldier == null or game == null or (soldier.team != 0 and soldier.team != 1):
 		return ""

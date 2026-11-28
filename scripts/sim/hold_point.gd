@@ -32,14 +32,6 @@ func _ready() -> void:
 	add_child(_beacon)
 	if arena != null:
 		_make_boundary()
-	var label := Label3D.new()
-	label.text = letter
-	label.font = InkUi.face(InkUi.Face.BLACK)
-	label.font_size = 84
-	label.pixel_size = 0.035
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position.y = 5.0
-	add_child(label)
 
 
 func _process(_delta: float) -> void:

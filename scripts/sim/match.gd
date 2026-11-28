@@ -425,15 +425,6 @@ func _add_drop_look(team: int, at: Vector3) -> void:
 	glow.position.y = 2.7
 	glow.material_override = Cel.glow(Palette.team(team))
 	look.add_child(glow)
-	var label := Label3D.new()
-	label.text = "DROP"
-	label.font = InkUi.face(InkUi.Face.BLACK)
-	label.font_size = 84
-	label.pixel_size = 0.035
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.modulate = Palette.team(team)
-	label.position.y = 6.2
-	look.add_child(label)
 
 
 ## True in a Haul match.

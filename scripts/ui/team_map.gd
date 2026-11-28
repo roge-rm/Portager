@@ -237,7 +237,7 @@ func _refresh() -> void:
 		var caller := game.soldier(call.by)
 		if caller != null:
 			var name := "You" if caller == viewer else caller.display_name
-			var line := "%s · %s: %s" % [Orders.CALL_ICONS[call.kind], name, Orders.CALL_MARKERS[call.kind]]
+			var line := "%s: %s" % [name, Orders.CALL_MARKERS[call.kind]]
 			if not call.acks.is_empty():
 				line += " (%d ack)" % call.acks.size()
 			calls.append(line)
@@ -342,10 +342,10 @@ class Chart extends Control:
 
 		for team: int in game.stands:
 			var base := _at(game.stands[team], rect)
-			var power := "Power on" if game.powered(team) else "Power off"
-			var label_x := clampf(base.x, rect.position.x + 44.0, rect.end.x - 44.0)
-			InkUi.centred(self, Vector2(label_x, base.y + 21.0), "%s · %s" % [Soldier.TEAM_NAMES[team], power],
-				InkUi.Face.BOLD, 15, Palette.team(team), 3)
+			# The base's power as a bolt, filled while on.
+			var bolt := Vector2(base.x, base.y + 21.0)
+			draw_circle(bolt, 11.0, InkUi.INK, true, -1.0, true)
+			InkUi.power_mark(self, bolt, 18.0, Palette.team(team), game.powered(team))
 		for who: Soldier in game.entities.values():
 			if game.tactical_soldier_visible(viewer, who):
 				var at := _at(who.global_position, rect)
@@ -354,7 +354,7 @@ class Chart extends Control:
 				var friendly := who.team == viewer.team
 				draw_circle(at, radius, Palette.team(who.team), friendly, -1.0 if friendly else 2.0, true)
 				if who == viewer:
-					InkUi.centred(self, at + Vector2(0, -15), "You", InkUi.Face.BOLD, 15, InkUi.CREAM, 3)
+					draw_arc(at, radius + 5.0, 0.0, TAU, 24, InkUi.CREAM, 2.0, true)
 				var order: Dictionary = game.waypoints.get(who.entity_id, {})
 				if who.team == viewer.team and not order.is_empty():
 					var finish := _at(order.at, rect)
@@ -365,7 +365,9 @@ class Chart extends Control:
 				_mark(_at(flag.global_position, rect), flag.look_colour())
 		for team: int in game.drops:
 			var at := _at(game.drops[team], rect)
-			InkUi.centred(self, at, "Drop", InkUi.Face.BOLD, 15, Palette.team(team), 3)
+			var points := PackedVector2Array([at + Vector2(0, -10), at + Vector2(8, 0), at + Vector2(0, 10), at + Vector2(-8, 0), at + Vector2(0, -10)])
+			draw_polyline(points, InkUi.INK, 5.0, true)
+			draw_polyline(points, Palette.team(team), 2.5, true)
 		for point in game.hold_points:
 			var at := _at(point.position, rect)
 			_mark(at, point.colour())
@@ -375,15 +377,13 @@ class Chart extends Control:
 			var at := _at(supply.position, rect)
 			var owner := game.station_team(supply)
 			var tint := HoldPoint.NEUTRAL if owner < 0 else Palette.team(owner)
-			var label := "Ammo"
-			if supply.control_index >= 0 and supply.control_index < game.hold_points.size():
-				label = "%s ammo" % game.hold_points[supply.control_index].letter
-			InkUi.centred(self, at + Vector2(0, 14), label, InkUi.Face.BOLD, 15, tint, 3)
+			# Ammo as a small crate in its owner's colour.
+			InkUi.box(self, Rect2(at - Vector2(6, 5), Vector2(12, 10)), tint, 2.0)
+			draw_line(at - Vector2(6, 0), at + Vector2(6, 0), InkUi.INK, 2.0)
 		for call: Dictionary in game.team_calls.active(viewer.team).values():
 			var at := _at(call.at, rect) + Vector2(0, -13)
-			draw_circle(at, 9.0, InkUi.INK, true, -1.0, true)
-			draw_circle(at, 7.0, InkUi.AMBER, true, -1.0, true)
-			InkUi.centred(self, at, Orders.CALL_ICONS[call.kind], InkUi.Face.BLACK, 12, InkUi.INK)
+			InkUi.call_icon(self, at, 10.0, call.kind)
+			InkUi.ack_dots(self, at + Vector2(0, 17.0), call.acks.size(), 2.0)
 		if has_pick or has_focus():
 			var at := rect.position + cursor * rect.size
 			draw_line(at - Vector2(10, 0), at + Vector2(10, 0), InkUi.CREAM, 2.0)
