@@ -114,14 +114,14 @@ Fast hull impacts can hurt enemy soldiers. Hard crashes into terrain, buildings 
 |---|---|
 | Ochre Fold | Long ski runs across sand ridges between hilltop bases, a canyon road to tow up and the odd dust storm. |
 | Saltwake Flats | A salt pan running down from steep terrace rims, a drainage cut to tow up and a wind berm, in a crosswind. |
-| Nightline Foundry | The flags are under covered loading bays. The service roads lead to separate reactor sheds. |
+| Nightline Foundry | A low casting yard split by furnaces, a slag bank up to each base, a haul road to tow up and a raised slag road. The flags are under covered loading bays, with the reactors in sheds to the side. |
 | Copper Steps | Three cliff steps up to clifftop bases, with ramp roads to tow up through cuts in the steps, in a light wind. |
 | Caldera Relay | A large crater with a plug in the middle, a road down through the rim past a relay mast, and high routes round both rims. |
 | Gannet Reach | Cross by the cliff path, the raised causeway or the tidal flats, which flood at high tide. A sand spit leads to the island point. |
 | White Signal | A tunnel through the snow, an open snowfield to tow up and a high cornice, with a storm now and then. |
 | Glass Ravine | A ravine floor ending at steep headwalls, a shelf road to tow up, and a high span and broken bridges between the ledges, in a crosswind. |
-| Greenfall Terraces | Switchbacks through green terraces, with routes along both banks. |
-| Beacon Wreck | Cargo bays through a wreck, with dune routes on either side. |
+| Greenfall Terraces | Terrace steps down to a green valley, a spillway that switches banks under sluice beams to tow up, and high banks either side, with rain squalls now and then. |
+| Beacon Wreck | A large dune sea with a wreck lying in its furrow, a scarp up to each base, a dune valley to tow up and open dunes, in a crosswind. |
 
 Choose `Test map` in `Match setup` for a smaller arena.
 

@@ -73,8 +73,9 @@ func _init(map_spec: MapSpec, colours: Palette = null, with_graph := true) -> vo
 		Prof.add("build.ground_heights", int(Time.get_ticks_usec() - t - terrain_seconds * 1000000.0))
 		Prof.add("build.terrain_chunks", int(terrain_seconds * 1000000.0))
 		t = Time.get_ticks_usec()
-	for team in 2:
-		_build_base(team)
+	if spec.bases:
+		for team in 2:
+			_build_base(team)
 	if Prof.on:
 		Prof.add("build.bases", Time.get_ticks_usec() - t)
 		t = Time.get_ticks_usec()
@@ -86,7 +87,8 @@ func _init(map_spec: MapSpec, colours: Palette = null, with_graph := true) -> vo
 	if Prof.on:
 		Prof.add("build.props", Time.get_ticks_usec() - t)
 		t = Time.get_ticks_usec()
-	_build_walls()
+	if spec.bases:
+		_build_walls()
 	if Prof.on:
 		Prof.add("build.walls", Time.get_ticks_usec() - t)
 	for team in 2:
@@ -110,6 +112,11 @@ func ground_height(x: float, z: float) -> float:
 	return terrain.height_at(x, z) if terrain != null else _shape(x, z)
 
 
+## The ground alone on a map with no bases.
+func surface_at(x: float, z: float) -> float:
+	return super(x, z) if spec.bases else ground_height(x, z)
+
+
 func control_sites() -> Array[Vector2]:
 	return spec.site_points(RouteGraph.HOLD, -1)
 
@@ -127,13 +134,18 @@ func add_vehicle_pads(game: Match, team: int) -> void:
 			game.fleet.add_pad(team, pad.kind, pad_spot(pad.kind, pad.at, pad.facing), pad.facing)
 
 
-## The spec's neutral pads, in Haul only.
+## The spec's neutral pads, in Haul only, or a Sled by the pod as on any
+## map when it has none.
 func add_neutral_pads(game: Match) -> void:
 	if not game.haul():
 		return
+	var added := false
 	for pad in spec.pad_list():
 		if pad.team < 0:
 			game.fleet.add_pad(-1, pad.kind, pad_spot(pad.kind, pad.at, pad.facing), pad.facing)
+			added = true
+	if not added:
+		super(game)
 
 
 func drop_point(team: int) -> Vector3:
@@ -217,8 +229,9 @@ func _shape(x: float, z: float, mesas := true) -> float:
 					var w: float = layer.width * 0.5
 					h += layer.height * smoothstep(-w, w, -left) * fade
 	# Flat round each base.
-	var to_base := minf(Vector2(x - spec.base_x, z).length(), Vector2(x + spec.base_x, z).length())
-	h = lerpf(spec.base_ground, h, smoothstep(spec.base_flat, spec.base_blend, to_base))
+	if spec.bases:
+		var to_base := minf(Vector2(x - spec.base_x, z).length(), Vector2(x + spec.base_x, z).length())
+		h = lerpf(spec.base_ground, h, smoothstep(spec.base_flat, spec.base_blend, to_base))
 	# Lumpy mountains round the edge, or on a sea side the ground falling
 	# away to the sea floor.
 	var half := spec.half_size()
@@ -265,7 +278,7 @@ func _build_ground() -> void:
 		for i in range(middle, row):
 			var x := -half + i * cell
 			var dv := _shape(x, z)
-			var hv := minf(dv, dropped) if under_room(x, z, cell) else dv
+			var hv := minf(dv, dropped) if spec.bases and under_room(x, z, cell) else dv
 			var pv := patch_noise.get_noise_2d(absf(x) if spec.mirrored else x, z) * 0.5 + 0.5
 			h[i] = hv
 			p[i] = pv

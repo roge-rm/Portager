@@ -1,9 +1,32 @@
 class_name NightlineFoundry
-extends ArenaMap
+extends MapBuilder
 
-## A low foundry yard between short ramps up to the bases. Open casting
-## bays give infantry cover, and the service roads go round either side.
+## Nightline Foundry, a medium map at night: a low casting yard between two
+## bases on slag terraces at x = ±340 m, built from a MapSpec:
+##   - The yard, flat and low, with the furnaces splitting its middle round a
+##     cross aisle and open casting bays either side. Its front below each
+##     base is a steep slag bank, the hard way home.
+##   - The north service road, a graded haul road falling evenly from each
+##     terrace to the yard: the long downhill haul and the tow lane.
+##   - The south service road along a raised slag bank, high and quick.
+## Each flag stands under a covered loading bay, with the reactor in a shed
+## off to one side. The map is mirrored in x.
 
+const CELLS := 272
+const CELL := 4.0
+const BASE_X := 340.0
+const BASE_GROUND := 36.0
+const MAP_SEED := 54
+const PLAY_X := 440.0
+const PLAY_Z := 260.0
+const WALL := 490.0
+const ROUTES_FILE := "res://maps/nightline_foundry.routes"
+## Where along x the slag bank below each terrace rises.
+const BANK := Vector2(225.0, 285.0)
+## The relay point at the foot of the bank, along the yard.
+const RELAY_X := 215.0
+## The reinforcements' rows, along and to the side of each base.
+const FLANK := Vector2(0.0, 86.0)
 const FRAME := Color("44445a")
 const CLADDING := Color("756a81")
 const CASTING := Color("5a374c")
@@ -11,12 +34,82 @@ const SAFETY := Color("edaa61")
 const LAMP := Color("ffbd79")
 
 
-func _init() -> void:
-	super("Nightline Foundry", 186.0, 16.0, 77.0, 54, _night_palette(),
-		Vector2(266, 148), ["north service road", "casting yard", "south service road"])
+## with_graph false leaves out the route graph, for a backdrop with no bots.
+func _init(colours: Palette = null, with_graph := true) -> void:
+	super(NightlineFoundry.make_spec(), colours, with_graph)
 
 
-static func _night_palette() -> Palette:
+static func make_spec() -> MapSpec:
+	var s := MapSpec.new()
+	s.key = "nightline_foundry"
+	s.title = "Nightline Foundry"
+	s.seed = MAP_SEED
+	s.cells = CELLS
+	s.cell = CELL
+	s.play_half = Vector2(PLAY_X, PLAY_Z)
+	s.wall = WALL
+	s.edge_height = 70.0
+	s.base_x = BASE_X
+	s.base_ground = BASE_GROUND
+	s.base_flat = 45.0
+	s.base_blend = 100.0
+	s.spawn_side = 77.0
+	s.spawn_back = 14.0
+	s.deck_depth = 5.0
+	s.broad_amount = 1.2
+	s.detail_amount = 0.4
+	s.palette = palette_for_map()
+	s.routes_file = ROUTES_FILE
+	# The furnaces and bays are landmarks, seen from across the yard.
+	s.prop_range = 520.0
+
+	# A nearly flat yard and the terraces lifted at each end, their fronts the
+	# slag bank.
+	s.add_ridges(2.0, 1.2, 6.0, Vector2(150.0, 300.0), 0.5, BASE_GROUND, BANK)
+	var road := MapSpec.curve(NightlineFoundry.road_z, -40.0, 440.0, 20.0)
+	s.add_channel(road, MapSpec.along_path(road, NightlineFoundry.road_floor), 12.0, 30.0, 0.3, 22.0)
+	var bank := MapSpec.curve(NightlineFoundry.bank_z, -40.0, 440.0, 20.0)
+	s.add_crest(bank, MapSpec.along_path(bank, NightlineFoundry.bank_top), 8.0, 40.0, 0.4)
+
+	s.add_base_site(RouteGraph.DEFENCE, 30.0, 24.0)
+	s.add_base_site(RouteGraph.DEFENCE, 30.0, -24.0)
+	s.add_base_site(RouteGraph.VEHICLE_PAD, -60.0, 0.0)
+	for team in 2:
+		for spot in [Vector2(-20.0, 30.0), Vector2(-20.0, -30.0), Vector2(34.0, 0.0)]:
+			s.add_site(RouteGraph.DEPLOY, team, s.base_place(team, spot.x, spot.y))
+	# The relay at the foot of the bank, where a runner coming across the yard
+	# hands over for the climb.
+	s.relays.assign([Vector2(-RELAY_X, 0.0), Vector2(RELAY_X, 0.0)])
+	for spot in [Vector2(RELAY_X, 0.0), Vector2(150.0, -75.0), Vector2(160.0, 100.0)]:
+		s.add_mirrored_site(RouteGraph.HIGH_GROUND, spot)
+	s.add_mirrored_site(RouteGraph.SNIPER, Vector2(260.0, bank_z(260.0)))
+	# Haul's pod on the south side of the yard, a drop behind each base clear
+	# of its reactor shed, and the hold points on the north road, in the
+	# cross aisle (B, with the midfield ammo) and on the slag bank.
+	s.add_site(RouteGraph.POD, -1, Vector2(0.0, 92.0))
+	s.add_base_site(RouteGraph.DROP, -30.0, 40.0)
+	for z in [road_z(0.0), 0.0, bank_z(0.0)]:
+		s.add_site(RouteGraph.HOLD, -1, Vector2(0.0, z))
+
+	var north := PackedVector2Array()
+	for x in [-310.0, -270.0, -200.0, -120.0, -40.0, 40.0, 120.0, 200.0, 270.0, 310.0]:
+		north.append(Vector2(x, road_z(x)))
+	var yard := PackedVector2Array()
+	for x in [-300.0, -250.0, -190.0, -110.0, -60.0, 0.0, 60.0, 110.0, 190.0, 250.0, 300.0]:
+		yard.append(Vector2(x, 0.0))
+	var south := PackedVector2Array([Vector2(-305.0, 60.0)])
+	for x in [-260.0, -170.0, -60.0, 60.0, 170.0, 260.0]:
+		south.append(Vector2(x, bank_z(x)))
+	south.append(Vector2(305.0, 60.0))
+	s.add_lane("north service road", north)
+	s.add_lane("casting yard", yard)
+	s.add_lane("south service road", south)
+
+	s.add_props(MapSpec.ROCKS, 8, 300, Rect2(70.0, -230.0, 360.0, 460.0), Vector2(1.6, 3.2))
+	return s
+
+
+static func palette_for_map() -> Palette:
 	var made := Palette.neon_frontier()
 	made.title = "Nightline Foundry"
 	made.zenith = Color("201634")
@@ -44,21 +137,31 @@ static func _night_palette() -> Palette:
 	return made
 
 
-func _land(x: float, z: float) -> float:
-	var along := absf(x)
-	var across := absf(z)
-	var grade := 5.5 * smoothstep(48.0, 167.0, along)
-	var shoulders := smoothstep(33.0, 59.0, across) - smoothstep(92.0, 116.0, across)
-	var berm := 7.0 * smoothstep(109.0, 151.0, across)
-	return 10.5 + grade - 1.6 * shoulders + berm
+## Where the north road runs, in z for a spot along x, bending in to the
+## base as it climbs.
+static func road_z(x: float) -> float:
+	return -150.0 + 95.0 * smoothstep(250.0, 335.0, absf(x))
 
 
-func _lane_offsets() -> Vector3:
-	return Vector3(-78.0, 0.0, 78.0)
+## The north road's floor along x: the yard in the middle, rising evenly to
+## the terrace at no more than about 1 in 6.
+static func road_floor(x: float) -> float:
+	return 36.0 * smoothstep(40.0, 330.0, absf(x))
+
+
+## Where the slag bank along the south road runs, in z for a spot along x.
+static func bank_z(x: float) -> float:
+	return 150.0 + 8.0 * cos(x / 80.0)
+
+
+## The slag bank's top along x, a few metres over the yard and rising to the
+## terrace.
+static func bank_top(x: float) -> float:
+	return 7.0 + 29.0 * smoothstep(60.0, 320.0, absf(x))
 
 
 func ctf_respawn_points(team: int, count: int) -> Array[Transform3D]:
-	return flank_spawns(team, count, 100.0, 84.0)
+	return flank_spawns(team, count, FLANK.x, FLANK.y)
 
 
 func stand_top(team: int) -> Vector3:
@@ -94,7 +197,8 @@ func _build_service_bays(base: Node3D, team: int, structure: Material, trim: Mat
 	for side: float in [-1.0, 1.0]:
 		base_piece(base, team, Vector3(0, deck + 7.4, side * 14.1), Vector3(18.6, 0.22, 0.2), stripe)
 	for side: float in [-1.0, 1.0]:
-		base_piece(base, team, Vector3(10.0, deck + 1.25, side * 7.0), Vector3(1.7, 2.5, 4.5), structure, true)
+		# Crates beside the stand, clear of the deck's back corners.
+		base_piece(base, team, Vector3(12.0, deck + 1.25, side * 7.0), Vector3(1.7, 2.5, 4.5), structure, true)
 		# The yard can't fire straight down the side exit.
 		base_piece(base, team, Vector3(9.0, base_ground + 1.85, side * 25.0), Vector3(2.0, 3.7, 16.0), frame, true)
 		base_piece(base, team, Vector3(9.0, base_ground + 3.75, side * 25.0), Vector3(2.1, 0.12, 16.0), stripe)
@@ -121,7 +225,7 @@ func add_base_points(graph: RouteGraph) -> void:
 		for side: float in [-1.0, 1.0]:
 			for edge: float in [12.0, 19.0, 33.0]:
 				var at := base_place(team, -1.0, side * edge, 0)
-				var point := _point(graph, at.x, at.z)
+				var point := graph.add_point(Vector3(at.x, surface_at(at.x, at.z), at.z))
 				graph.add_interest(RouteGraph.WAY_IN, team, point)
 				if edge == 12.0:
 					graph.add_interest(RouteGraph.FLAG_ENTRY, team, point)
@@ -129,21 +233,25 @@ func add_base_points(graph: RouteGraph) -> void:
 					graph.add_interest(RouteGraph.FLAG_EXIT, team, point)
 		for along: float in [-37.0, -4.0, 10.0]:
 			var at := base_place(team, along, generator_offset().y, 0)
-			graph.add_interest(RouteGraph.WAY_IN, team, _point(graph, at.x, at.z))
+			graph.add_interest(RouteGraph.WAY_IN, team, graph.add_point(Vector3(at.x, surface_at(at.x, at.z), at.z)))
 
 
+## The furnaces and casting bays in the yard, castings for cover, stacks
+## on the terraces, and markings and lamps along the north road.
 func _dress(parent: Node3D) -> void:
 	var finishes := []
 	var lights := []
 	for side: float in [-1.0, 1.0]:
 		_furnace(parent, side, finishes, lights)
 		for lane: float in [-1.0, 1.0]:
-			var bay := Vector2(side * 60.0, lane * 27.0)
-			_casting_bay(parent, bay, finishes, lights)
+			_casting_bay(parent, Vector2(side * 60.0, lane * 27.0), finishes, lights)
+			_casting_bay(parent, Vector2(side * 140.0, lane * 27.0), finishes, lights)
+			_stack(parent, Vector2(side * 300.0, lane * 128.0), lights)
 			# Low castings break sightlines without narrowing either road.
-			prop(parent, Vector2(side * 110.0, lane * 37.0), Vector3(15.0, 3.0, 5.0), CASTING)
-			prop(parent, Vector2(side * 13.0, lane * 48.0), Vector3(12.0, 2.3, 5.0), CLADDING)
-			_road_markings(side, lane, finishes)
+			cover_box(parent, Vector2(side * 110.0, lane * 37.0), Vector3(15.0, 3.0, 5.0), CASTING)
+			cover_box(parent, Vector2(side * 13.0, lane * 48.0), Vector3(12.0, 2.3, 5.0), CLADDING)
+			cover_box(parent, Vector2(side * 168.0, lane * 22.0), Vector3(12.0, 3.4, 5.0), CASTING, side * lane * 0.3)
+		_road_markings(side, finishes, lights)
 	_add_details(parent, finishes, Cel.material(Color.WHITE, 0.0, false, true))
 	_add_details(parent, lights, Cel.glow(LAMP))
 
@@ -152,7 +260,7 @@ func _furnace(parent: Node3D, side: float, finishes: Array, lights: Array) -> vo
 	var x := side * 28.0
 	var floor := ground_height(x, 0.0)
 	# Each furnace splits the approach, with a cross aisle between them.
-	prop(parent, Vector2(x, 0.0), Vector3(9.0, 10.0, 38.0), FRAME)
+	cover_box(parent, Vector2(x, 0.0), Vector3(9.0, 10.0, 38.0), FRAME)
 	for z: float in [-12.0, 0.0, 12.0]:
 		var face := Vector3(x + side * 4.52, floor + 3.8, z)
 		_detail(finishes, Vector3(0.13, 4.8, 7.6), face, CASTING)
@@ -165,7 +273,7 @@ func _casting_bay(parent: Node3D, at: Vector2, finishes: Array, lights: Array) -
 	for x_side: float in [-1.0, 1.0]:
 		for z_side: float in [-1.0, 1.0]:
 			var corner := at + Vector2(x_side * 13.0, z_side * 9.0)
-			prop(parent, corner, Vector3(1.5, 10.1, 1.5), FRAME)
+			cover_box(parent, corner, Vector3(1.5, 10.1, 1.5), FRAME)
 			var mark := Vector3(corner.x, ground_height(corner.x, corner.y) + 1.7, corner.y)
 			_detail(finishes, Vector3(1.54, 0.31, 1.54), mark, SAFETY)
 		var cross := Vector3(at.x + x_side * 13.0, roof, at.y)
@@ -183,23 +291,38 @@ func _casting_bay(parent: Node3D, at: Vector2, finishes: Array, lights: Array) -
 		_detail(finishes, Vector3(23.0, 0.29, 0.035),
 			rail + Vector3(0.0, 0.02, side * 0.86), SAFETY)
 	var outside := signf(at.y)
-	prop(parent, at + Vector2(0, outside * 9.0), Vector3(12.0, 4.0, 1.25), FRAME)
-	prop(parent, at + Vector2(0, outside * 3.6), Vector3(8.0, 2.7, 3.0), CASTING)
+	cover_box(parent, at + Vector2(0, outside * 9.0), Vector3(12.0, 4.0, 1.25), FRAME)
+	cover_box(parent, at + Vector2(0, outside * 3.6), Vector3(8.0, 2.7, 3.0), CASTING)
 	var service := Vector3(at.x, floor + 2.32, at.y + outside * 8.30)
 	for offset: float in [-3.9, 0.0, 3.9]:
 		_detail(finishes, Vector3(2.3, 1.32, 0.12), service + Vector3(offset, 0, 0), CLADDING)
 		_detail(lights, Vector3(1.13, 0.09, 0.08), service + Vector3(offset, 0.5, -outside * 0.09), Color.WHITE)
 
 
-func _road_markings(side: float, lane: float, parts: Array) -> void:
-	var z := lane * 72.0
-	for offset: float in [30.0, 64.0, 100.0, 135.0]:
+## A tall stack with a lamp band near its top, seen from across the map.
+func _stack(parent: Node3D, at: Vector2, lights: Array) -> void:
+	var foot := ground_height(at.x, at.y) - 1.0
+	var tall := 38.0
+	_box(parent, Vector3(6.0, tall, 6.0), Transform3D(Basis.IDENTITY, Vector3(at.x, foot + tall * 0.5, at.y)), Cel.material(FRAME))
+	_box(parent, Vector3(7.0, 1.2, 7.0), Transform3D(Basis.IDENTITY, Vector3(at.x, foot + tall - 0.6, at.y)), Cel.material(CLADDING))
+	lights.append([Cel.box(Vector3(6.1, 0.5, 6.1)), Transform3D(Basis.IDENTITY, Vector3(at.x, foot + tall - 4.0, at.y)), Color.WHITE])
+	obstacles.append(Vector3(at.x, at.y, 4.3))
+
+
+## Safety marks across the north road and lamp posts beside it.
+func _road_markings(side: float, parts: Array, lights: Array) -> void:
+	for offset: float in [40.0, 90.0, 140.0, 190.0, 240.0, 290.0]:
 		var x := side * offset
+		var z := road_z(x)
 		var a := ground_height(x - 2.0, z)
 		var b := ground_height(x + 2.0, z)
 		var tilt := Basis(Vector3.BACK, atan2(b - a, 4.0))
-		parts.append([Cel.box(Vector3(3.9, 0.025, 0.20)),
+		parts.append([Cel.box(Vector3(0.3, 0.025, 7.0)),
 			Transform3D(tilt, Vector3(x, ground_height(x, z) + 0.11, z)), Color(SAFETY, 0.0)])
+		var post := Vector2(x, z - 15.0)
+		var foot := ground_height(post.x, post.y)
+		parts.append([Cel.box(Vector3(0.4, 7.0, 0.4)), Transform3D(Basis.IDENTITY, Vector3(post.x, foot + 3.5, post.y)), Color(FRAME, 0.0)])
+		lights.append([Cel.box(Vector3(1.2, 0.3, 0.6)), Transform3D(Basis.IDENTITY, Vector3(post.x, foot + 7.1, post.y + 0.4)), Color.WHITE])
 
 
 static func _detail(parts: Array, size: Vector3, at: Vector3, colour: Color) -> void:
@@ -221,5 +344,10 @@ func controlled_supply_site() -> int:
 	return 1
 
 
-func control_sites() -> Array[Vector2]:
-	return [Vector2(0, -81), Vector2.ZERO, Vector2(0, 81)]
+## A base piece in along, height, side coordinates, kept out of the route
+## graph when it obstructs.
+func base_piece(parent: Node3D, team: int, at: Vector3, size: Vector3, material: Material, obstructs := false) -> void:
+	var where := base_place(team, at.x, at.z, at.y)
+	_box(parent, size, Transform3D(Basis.IDENTITY, where), material)
+	if obstructs:
+		obstacles.append(Vector3(where.x, where.z, Vector2(size.x, size.z).length() * 0.5))

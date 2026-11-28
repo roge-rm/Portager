@@ -68,6 +68,9 @@ var sea_floor := -40.0
 var edge_height := 100.0
 var edge_rise := 70.0
 var mirrored := true
+## False builds just the ground and the map's own dressing, with no bases,
+## walls or flat round the base sites, for a practice course.
+var bases := true
 
 ## Base sites: each base's distance from the middle along x, the ground it
 ## stands on, the flat round it and where that blends into the hills.

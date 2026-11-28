@@ -23,7 +23,6 @@ func _run() -> void:
 		var match_scene: Node = load("res://scenes/main.tscn").instantiate()
 		root.add_child(match_scene)
 		var map: GameMap = match_scene.map
-		var arena := map as ArenaMap
 		var game: Match = match_scene.game
 		for i in 16:
 			await physics_frame
@@ -43,13 +42,8 @@ func _run() -> void:
 			grounded = grounded and brain.soldier.grounded
 		checks.check(grounded, "%s starts the player and bots on the ground" % map.title)
 		_check_routes(map)
-		if map is BeaconWreck:
-			_check_wreck_routes(arena)
-		if map is GreenfallTerraces:
-			_check_spillway_routes(arena)
 		if map is NightlineFoundry:
-			_check_foundry_routes(arena)
-			_check_reworked_base(arena, game)
+			_check_reworked_base(map, game)
 			var defender: BotBrain = match_scene.bots.brains[0]
 			defender.role = BotBrain.Role.DEFENCE
 			defender.role_slot = 0
@@ -91,7 +85,7 @@ func _check_routes(map: GameMap) -> void:
 		checks.check(path_ok, "%s team %d can reach both flags and every local objective" % [map.title, team])
 
 
-func _check_reworked_base(map: ArenaMap, game: Match) -> void:
+func _check_reworked_base(map: GameMap, game: Match) -> void:
 	var graph := map.route_graph
 	var clear := true
 	var exits := true
@@ -151,52 +145,3 @@ func _check_reworked_base(map: ArenaMap, game: Match) -> void:
 	checks.check(brain._role_goal()[0] == BotBrain.Goal.CAPTURE, "%s's runner turns for home after reaching the exit" % map.title)
 	stolen.send_home()
 	runner.global_position = old_at
-
-
-
-func _ground_point(map: ArenaMap, at: Vector2) -> int:
-	var floor_point := Vector3(at.x, map.ground_height(at.x, at.y), at.y)
-	var graph := map.route_graph
-	var point := graph.nearest(floor_point)
-	return point if point >= 0 and graph.points[point].is_equal_approx(floor_point) else -1
-
-
-func _ground_link(map: ArenaMap, a: Vector2, b: Vector2) -> bool:
-	var from := _ground_point(map, a)
-	var to := _ground_point(map, b)
-	var graph := map.route_graph
-	if from < 0 or to < 0:
-		return false
-	var there := graph.link_between(from, to)
-	var back := graph.link_between(to, from)
-	return there != null and back != null and there.kind != RouteGraph.Kind.JET and back.kind != RouteGraph.Kind.JET
-
-
-func _check_wreck_routes(map: ArenaMap) -> void:
-	var graph := map.route_graph
-	var west := _ground_point(map, Vector2(-28, 0))
-	var east := _ground_point(map, Vector2(28, 0))
-	var severed := west >= 0 and east >= 0 and graph.link_between(west, east) == null and graph.link_between(east, west) == null
-	var exits := _ground_link(map, Vector2(-84, 0), Vector2(-84, 28))
-	exits = exits and _ground_link(map, Vector2(84, 0), Vector2(84, 28))
-	var outside := _ground_link(map, Vector2(-28, 56), Vector2(28, 56))
-	checks.check(severed and exits and outside, "Beacon Wreck breaks the cargo spine and keeps side exits and a dune bypass")
-
-
-func _check_spillway_routes(map: ArenaMap) -> void:
-	var bends: Array[Vector2] = [Vector2(0, 56), Vector2(28, 56), Vector2(56, 28), Vector2(56, 0), Vector2(84, -28), Vector2(112, -56), Vector2(140, -56)]
-	var clear := true
-	for step in range(1, bends.size()):
-		var a := bends[step - 1]
-		var b := bends[step]
-		clear = clear and map.ground_height(b.x, b.y) < 13.0
-		clear = clear and _ground_link(map, a, b) and _ground_link(map, Vector2(-a.x, a.y), Vector2(-b.x, b.y))
-	checks.check(clear, "Greenfall has a continuous low route that switches banks")
-
-
-func _check_foundry_routes(map: ArenaMap) -> void:
-	var split := map.blocked_at(-28, 0) and map.blocked_at(28, 0)
-	var aisle := _ground_link(map, Vector2(0, -28), Vector2(0, 28))
-	var roads := _ground_link(map, Vector2(-28, -56), Vector2(28, -56))
-	roads = roads and _ground_link(map, Vector2(-28, 56), Vector2(28, 56))
-	checks.check(split and aisle and roads, "Foundry has a cross aisle between furnaces and two open service roads")

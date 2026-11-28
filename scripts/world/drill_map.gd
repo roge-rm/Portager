@@ -1,5 +1,11 @@
 class_name DrillMap
-extends GameMap
+extends MapBuilder
+
+## The training drills' grounds, built from a MapSpec with no bases. The
+## range and repair bay sit in a flat square with banks round it, the flag
+## run is a lane down a slope with the flag and the way out at its foot, and
+## Jet landing drops off a high ridge into a lit lane. Each slope and bank is
+## a cliff layer.
 
 const FLAG_X := -6.0
 const EXIT_X := 35.0
@@ -10,39 +16,15 @@ const ATTACKER := Vector3(15.0, 0.0, 4.0)
 const LANDING_LIP := -36.0
 const LANDING_START := -26.0
 const LANDING_END := 78.0
+## Far enough past the ground that the cliffs' ends never show.
+const REACH := 1000.0
 
 var start := Transform3D.IDENTITY
 
 
 func _init(flag_run: bool, repair: bool, landing := false) -> void:
+	super(DrillMap.make_spec(flag_run, landing), null, false)
 	name = "DrillMap"
-	palette = Palette.paperback()
-	atmosphere = Atmosphere.new(palette)
-	add_child(atmosphere)
-
-	const CELLS := 64
-	const CELL := 3.0
-	var corner := Vector2.ONE * -CELLS * CELL * 0.5
-	var heights := PackedFloat32Array()
-	var patches := PackedFloat32Array()
-	for row in CELLS + 1:
-		var z := corner.y + row * CELL
-		for column in CELLS + 1:
-			var x := corner.x + column * CELL
-			var bank := 22.0 * smoothstep(29.0, 77.0, maxf(absf(x), absf(z)))
-			if flag_run:
-				bank = 28.0 * (1.0 - smoothstep(-72.0, -15.0, x))
-				bank += 11.0 * smoothstep(LANE_HALF_WIDTH, 41.0, absf(z))
-				bank += 14.0 * smoothstep(50.0, 90.0, x)
-			elif landing:
-				bank = 20.0 * (1.0 - smoothstep(-78.0, -39.0, x))
-				bank += 38.0 * (1.0 - smoothstep(LANDING_LIP, LANDING_LIP + CELL, x))
-				bank += 11.0 * smoothstep(LANE_HALF_WIDTH, 41.0, absf(z))
-			heights.append(bank)
-			patches.append(0.5 + 0.24 * sin(x * 0.23) * cos(z * 0.42))
-	terrain = Terrain.new(CELLS, CELL, corner, heights, patches)
-	add_child(terrain)
-
 	if flag_run:
 		start = pose(Vector2(-72.0, 0.0), -PI * 0.5)
 		_build_flag_lane()
@@ -55,6 +37,46 @@ func _init(flag_run: bool, repair: bool, landing := false) -> void:
 	else:
 		start = pose(Vector2(0.0, 6.0))
 		_build_range()
+
+
+## 64 cells of 3 m with the floor at 0, no noise and no edge mountains.
+static func make_spec(flag_run: bool, landing: bool) -> MapSpec:
+	var s := MapSpec.new()
+	s.key = "drill"
+	s.title = "Drill"
+	s.cells = 64
+	s.cell = 3.0
+	s.play_half = Vector2(96.0, 96.0)
+	s.mirrored = false
+	s.bases = false
+	s.edge_height = 0.0
+	s.broad_amount = 0.0
+	s.detail_amount = 0.0
+	s.palette = Palette.paperback()
+	if flag_run:
+		# 28 m down from x = -72 to -15, banks 11 m up from 9 to 41 m off the
+		# lane and a 14 m rise past the way out.
+		s.add_cliff(Vector2(-43.5, REACH), Vector2(-43.5, -REACH), 28.0, 57.0)
+		_banks(s, 25.0, 32.0, 11.0)
+		s.add_cliff(Vector2(70.0, -REACH), Vector2(70.0, REACH), 14.0, 40.0)
+	elif landing:
+		# 20 m down from x = -78 to -39, then the 38 m ridge lip at -36.
+		s.add_cliff(Vector2(-58.5, REACH), Vector2(-58.5, -REACH), 20.0, 39.0)
+		s.add_cliff(Vector2(LANDING_LIP + 1.5, REACH), Vector2(LANDING_LIP + 1.5, -REACH), 38.0, 3.0)
+		_banks(s, 25.0, 32.0, 11.0)
+	else:
+		# A flat square 58 m across with banks 22 m up to 77 m out each way,
+		# twice that in the corners where two meet.
+		_banks(s, 53.0, 48.0, 22.0)
+		s.add_cliff(Vector2(53.0, -REACH), Vector2(53.0, REACH), 22.0, 48.0)
+		s.add_cliff(Vector2(-53.0, REACH), Vector2(-53.0, -REACH), 22.0, 48.0)
+	return s
+
+
+## Banks either side of the middle in z, centred off it and width wide.
+static func _banks(s: MapSpec, off: float, width: float, height: float) -> void:
+	s.add_cliff(Vector2(REACH, off), Vector2(-REACH, off), height, width)
+	s.add_cliff(Vector2(-REACH, -off), Vector2(REACH, -off), height, width)
 
 
 func pose(at: Vector2, yaw := 0.0) -> Transform3D:

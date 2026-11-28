@@ -369,17 +369,38 @@ func _sites() -> void:
 	await ticks(2)
 	holder = Node3D.new()
 	root.add_child(holder)
-	var foundry := GameMap.make("nightline_foundry")
-	holder.add_child(foundry)
-	checks.check(not foundry is MapBuilder, "Nightline Foundry has no pod or drop sites of its own")
-	var fallback := ArenaMatch.make(holder, foundry, 5, 3, 1, 8, false, false, false, true)
+	var bare := MapBuilder.new(_bare_spec())
+	holder.add_child(bare)
+	checks.check(bare.spec.site_points(RouteGraph.POD, -1).is_empty() and bare.spec.site_points(RouteGraph.DROP, 0).is_empty(), "the bare map has no pod or drop sites of its own")
+	var fallback := ArenaMatch.make(holder, bare, 5, 3, 1, 8, false, false, false, true)
 	fallback.running = false
 	var middle := fallback.pod().home
 	var by_pod := false
 	for pad: VehiclePad in fallback.fleet.pads.values():
 		by_pod = by_pod or (pad.neutral() and Vector2(pad.position.x, pad.position.z).length() < 30.0)
 	checks.check(by_pod, "a map without sites also gets a neutral Sled pad by the pod")
-	checks.check(Vector2(middle.x, middle.z).is_zero_approx() and absf(middle.y - foundry.surface_at(0.0, 0.0) - Flag.POD_LENGTH * 0.5 - 0.1) < 0.01, "without sites the pod sits on the ground in the middle")
-	checks.check(fallback.drops[0] == foundry.stand_point(0) and fallback.drops[1] == foundry.stand_point(1), "and the drops are at the flag stands")
+	checks.check(Vector2(middle.x, middle.z).is_zero_approx() and absf(middle.y - bare.surface_at(0.0, 0.0) - Flag.POD_LENGTH * 0.5 - 0.1) < 0.01, "without sites the pod sits on the ground in the middle")
+	checks.check(fallback.drops[0] == bare.stand_point(0) and fallback.drops[1] == bare.stand_point(1), "and the drops are at the flag stands")
 	holder.free()
 	await ticks(2)
+
+
+## A small kit map with no sites, lanes or props: flat ground between two
+## bases.
+static func _bare_spec() -> MapSpec:
+	var s := MapSpec.new()
+	s.key = "bare_test"
+	s.title = "Bare test"
+	s.seed = 3
+	s.cells = 144
+	s.cell = 4.0
+	s.play_half = Vector2(260.0, 170.0)
+	s.wall = 270.0
+	s.edge_height = 30.0
+	s.edge_rise = 30.0
+	s.base_x = 150.0
+	s.base_ground = 4.0
+	s.broad_amount = 1.0
+	s.detail_amount = 0.3
+	s.palette = Palette.paperback()
+	return s

@@ -19,6 +19,9 @@ const MAPS := {
 	"glass_ravine": ["south ledge", "ravine floor", MapSpec.WIND],
 	"copper_steps": ["south ledge", "straight climb", MapSpec.WIND],
 	"caldera_relay": ["crater floor", "crater floor", ""],
+	"nightline_foundry": ["north service road", "casting yard", ""],
+	"greenfall_terraces": ["switchbacks", "switchbacks", MapSpec.STORM],
+	"beacon_wreck": ["south dunes", "cargo bays", MapSpec.WIND],
 }
 ## The steepest a tow lane may get, rise over run along it.
 const TOW_GRADE := 0.3
@@ -62,6 +65,12 @@ func _run() -> void:
 				_check_steps(map)
 			"caldera_relay":
 				_check_plug(map)
+			"nightline_foundry":
+				_check_foundry(map)
+			"greenfall_terraces":
+				_check_sluices(map)
+			"beacon_wreck":
+				_check_wreck(map)
 		map.free()
 		await process_frame
 	checks.finish(self)
@@ -246,3 +255,48 @@ func _check_plug(map: MapBuilder) -> void:
 		split = split and peak - map.height_at(0.0, z) > 45.0
 	split = split and _ground_link(map, Vector2(-32.0, 96.0), Vector2(0.0, 96.0)) and _ground_link(map, Vector2(0.0, 96.0), Vector2(32.0, 96.0))
 	checks.check(split, "Caldera's plug splits the crater floor into two ski runs")
+
+
+## Nightline Foundry: the furnaces split the yard round an open cross aisle,
+## and each flag stands under its covered loading bay.
+func _check_foundry(map: MapBuilder) -> void:
+	var split := map.blocked_at(-28.0, 0.0) and map.blocked_at(28.0, 0.0)
+	var aisle := _ground_link(map, Vector2(0.0, -32.0), Vector2(0.0, 32.0)) or (_ground_link(map, Vector2(0.0, -32.0), Vector2(0.0, 0.0)) and _ground_link(map, Vector2(0.0, 0.0), Vector2(0.0, 32.0)))
+	var roofed := true
+	for team in 2:
+		var stand := map.stand_point(team)
+		var ray := PhysicsRayQueryParameters3D.create(stand + Vector3.UP * 14.0, stand + Vector3.UP * 2.0, 1)
+		roofed = roofed and not map.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+	checks.check(split and aisle and roofed, "Nightline Foundry's furnaces split the yard round a cross aisle, with each flag under a roof")
+
+
+## Greenfall Terraces: the terrace steps rise as cliffs off the spillway,
+## and a sluice beam crosses each bend high over the spillway's floor.
+func _check_sluices(map: MapBuilder) -> void:
+	var steps := true
+	for step in GreenfallTerraces.STEPS:
+		for side: float in [-1.0, 1.0]:
+			for z: float in [-100.0, 100.0]:
+				steps = steps and map.height_at(side * (step.x + 15.0), z) - map.height_at(side * (step.x - 15.0), z) > step.y * 0.7
+	var beams := true
+	for x: float in [-GreenfallTerraces.TURN_X, 0.0, GreenfallTerraces.TURN_X]:
+		var z := GreenfallTerraces.spillway_z(x)
+		var bed := map.height_at(x, z)
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(x, bed + 30.0, z), Vector3(x, bed + 1.0, z), 1)
+		var hit := map.get_world_3d().direct_space_state.intersect_ray(ray)
+		beams = beams and not hit.is_empty() and hit.position.y - bed > 9.0
+	checks.check(steps and beams, "Greenfall's terraces step up as cliffs, with a sluice beam high over each bend of the spillway")
+
+
+## Beacon Wreck: the collapsed drive breaks the cargo spine, the gaps
+## between the bays lead out to the dunes and the way round the drive is
+## open.
+func _check_wreck(map: MapBuilder) -> void:
+	var graph := map.route_graph
+	var west := graph.nearest(Vector3(-32.0, map.surface_at(-32.0, 0.0), 0.0))
+	var east := graph.nearest(Vector3(32.0, map.surface_at(32.0, 0.0), 0.0))
+	var severed := map.blocked_at(0.0, 0.0) and graph.link_between(west, east) == null and graph.link_between(east, west) == null
+	var exits := _ground_link(map, Vector2(-64.0, 0.0), Vector2(-64.0, 32.0)) and _ground_link(map, Vector2(64.0, 0.0), Vector2(64.0, 32.0))
+	var around := _ground_link(map, Vector2(-32.0, 64.0), Vector2(0.0, 64.0)) and _ground_link(map, Vector2(0.0, 64.0), Vector2(32.0, 64.0))
+	var spine := _ground_link(map, Vector2(-64.0, 0.0), Vector2(-32.0, 0.0)) and _ground_link(map, Vector2(64.0, 0.0), Vector2(32.0, 0.0))
+	checks.check(severed and exits and around and spine, "Beacon Wreck's drive breaks the cargo spine, with exits between the bays and a way round")
