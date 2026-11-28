@@ -33,29 +33,22 @@ func _run() -> void:
 		if map == null:
 			match_scene.free()
 			continue
-		checks.check(game.flags.size() == 2 and game.fleet.hulls.size() == 10 and game.generators.size() == 2, "%s has both flags, power and all ten vehicles (%d vehicles)" % [map.title, game.fleet.hulls.size()])
+		# Ten vehicles, or on a kit map as many as its pads.
+		var hulls := 10
+		if map is MapBuilder:
+			hulls = (map as MapBuilder).spec.pad_list().filter(func(pad: Dictionary) -> bool: return pad.team >= 0).size()
+		checks.check(game.flags.size() == 2 and game.fleet.hulls.size() == hulls and game.generators.size() == 2, "%s has both flags, power and all %d vehicles (%d vehicles)" % [map.title, hulls, game.fleet.hulls.size()])
 		var grounded: bool = match_scene.bots.brains.size() == 2 and match_scene.player.grounded
 		for brain: BotBrain in match_scene.bots.brains:
 			grounded = grounded and brain.soldier.grounded
 		checks.check(grounded, "%s starts the player and bots on the ground" % map.title)
 		_check_routes(map)
-		if map is WhiteSignal:
-			_check_centre_lane(arena)
-			_check_snow_routes(arena)
-		if map is GlassRavine:
-			_check_bridge_routes(arena)
-			_check_service_span(arena)
 		if map is BeaconWreck:
 			_check_wreck_routes(arena)
 		if map is GreenfallTerraces:
 			_check_spillway_routes(arena)
-		if map is CalderaRelay:
-			_check_crater_routes(arena)
 		if map is NightlineFoundry:
 			_check_foundry_routes(arena)
-		if map is CopperSteps:
-			_check_ferry_pads(arena, game)
-		if map is CopperSteps or map is NightlineFoundry:
 			_check_reworked_base(arena, game)
 			var defender: BotBrain = match_scene.bots.brains[0]
 			defender.role = BotBrain.Role.DEFENCE
@@ -98,21 +91,6 @@ func _check_routes(map: GameMap) -> void:
 		checks.check(path_ok, "%s team %d can reach both flags and every local objective" % [map.title, team])
 
 
-func _check_centre_lane(map: ArenaMap) -> void:
-	var graph := map.route_graph
-	var previous := -1
-	var clear := true
-	for step in range(-4, 5):
-		var x := step * ArenaMap.ROUTE_STEP
-		var floor_point := Vector3(x, map.ground_height(x, 0.0), 0.0)
-		var point := graph.nearest(floor_point)
-		clear = clear and point >= 0 and graph.points[point].is_equal_approx(floor_point)
-		if step > -4 and clear:
-			clear = graph.link_between(previous, point) != null and graph.link_between(point, previous) != null
-		previous = point
-	checks.check(clear, "%s has an unbroken bot route through its sheltered middle" % map.title)
-
-
 func _check_reworked_base(map: ArenaMap, game: Match) -> void:
 	var graph := map.route_graph
 	var clear := true
@@ -128,18 +106,15 @@ func _check_reworked_base(map: ArenaMap, game: Match) -> void:
 		var stand := map.stand_point(team)
 		var deck := stand - Vector3.UP * (GameMap.STAND_HEIGHT + 0.5)
 		var roof := game.world_ray(deck + Vector3.UP * 14.0, deck + Vector3.UP * 3.0, Match.WORLD_LAYER)
-		clear = clear and roof.is_empty() == (map is CopperSteps)
+		clear = clear and not roof.is_empty()
 		var start := graph.interest_points(RouteGraph.FLAG_STAND, team)[0]
 		exits = exits and graph.interest_points(RouteGraph.FLAG_EXIT, team).size() == 2
 		for side: float in [-1.0, 1.0]:
-			var inner := 14.0 if map is CopperSteps else 12.0
-			var outer := 35.0 if map is CopperSteps else 19.0
+			var inner := 12.0
+			var outer := 19.0
 			var a := graph.nearest(Vector3(deck.x, deck.y, side * inner))
 			var b := graph.nearest(Vector3(deck.x, map.surface_at(deck.x, side * outer), side * outer))
 			exits = exits and graph.link_between(start, a) != null and graph.link_between(a, b) != null
-			if map is CopperSteps:
-				exits = exits and graph.interest_points(RouteGraph.FLAG_EXIT, team).any(
-					func(id: int) -> bool: return side * graph.points[id].z > outer and graph.link_between(b, id) != null)
 			var z := side * 27.0
 			var y := map.surface_at(deck.x, z)
 			var surface := game.world_ray(Vector3(deck.x, y + 1, z), Vector3(deck.x, y - 1, z), Match.WORLD_LAYER)
@@ -177,17 +152,6 @@ func _check_reworked_base(map: ArenaMap, game: Match) -> void:
 	stolen.send_home()
 	runner.global_position = old_at
 
-
-
-func _check_bridge_routes(map: ArenaMap) -> void:
-	var graph := map.route_graph
-	var correct := true
-	for z: float in [-112, -84, 0, 84, 112]:
-		var from := graph.nearest(Vector3(56.0, map.ground_height(56.0, z), z))
-		var to := graph.nearest(Vector3(112.0, map.ground_height(112.0, z), z))
-		var across := graph.link_between(from, to) != null
-		correct = correct and across == (absf(z) != 84.0)
-	checks.check(correct, "Glass Ravine routes bots around bridge rails while keeping the ledges and floor open")
 
 
 func _ground_point(map: ArenaMap, at: Vector2) -> int:
@@ -230,47 +194,9 @@ func _check_spillway_routes(map: ArenaMap) -> void:
 	checks.check(clear, "Greenfall has a continuous low route that switches banks")
 
 
-func _check_crater_routes(map: ArenaMap) -> void:
-	var peak := map.ground_height(0.0, 0.0)
-	var split := true
-	for z: float in [-84.0, 84.0]:
-		split = split and peak - map.ground_height(0.0, z) > 45.0
-		split = split and _ground_link(map, Vector2(-28, z), Vector2(28, z))
-	checks.check(split, "Caldera's plug divides two usable ski runs across the crater")
-
-
 func _check_foundry_routes(map: ArenaMap) -> void:
 	var split := map.blocked_at(-28, 0) and map.blocked_at(28, 0)
 	var aisle := _ground_link(map, Vector2(0, -28), Vector2(0, 28))
 	var roads := _ground_link(map, Vector2(-28, -56), Vector2(28, -56))
 	roads = roads and _ground_link(map, Vector2(-28, 56), Vector2(28, 56))
 	checks.check(split and aisle and roads, "Foundry has a cross aisle between furnaces and two open service roads")
-
-
-func _check_snow_routes(map: ArenaMap) -> void:
-	var cornice := map.ground_height(0, -112) - map.ground_height(0, 112) > 20.0
-	var snowfield := _ground_link(map, Vector2(-28, 112), Vector2(28, 112))
-	checks.check(cornice and snowfield, "White Signal has distinct high and low routes outside its tunnel")
-
-
-func _check_service_span(map: ArenaMap) -> void:
-	var graph := map.route_graph
-	var north := graph.nearest(Vector3(0, GlassRavine.SPAN_DECK, -GlassRavine.SPAN_BANK))
-	var south := graph.nearest(Vector3(0, GlassRavine.SPAN_DECK, GlassRavine.SPAN_BANK))
-	var span := graph.nearest(Vector3(0, GlassRavine.SPAN_DECK, 0))
-	var crossings := graph.connected(north, span) and graph.connected(span, south)
-	var floor_open := _ground_link(map, Vector2(-28, 0), Vector2(28, 0))
-	var ray := PhysicsRayQueryParameters3D.create(Vector3(0, 60, 0), Vector3(0, 50, 0), 1)
-	var hit := map.get_world_3d().direct_space_state.intersect_ray(ray)
-	checks.check(crossings and floor_open and not hit.is_empty() and is_equal_approx(hit.position.y, GlassRavine.SPAN_DECK), "Glass Ravine has a usable high crossing above the open floor")
-
-
-func _check_ferry_pads(map: ArenaMap, game: Match) -> void:
-	var shelves := 0
-	for pad: VehiclePad in game.fleet.pads.values():
-		if pad.kind != Vehicle.Kind.TRANSPORT:
-			continue
-		var at := pad.position
-		if is_equal_approx(at.x, -map.front(pad.team) * CopperSteps.PAD_X) and is_equal_approx(at.z, CopperSteps.PAD_Z):
-			shelves += 1
-	checks.check(shelves == 2, "Copper Steps launches both troop ferries from the forward shelves")

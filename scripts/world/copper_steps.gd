@@ -1,25 +1,111 @@
 class_name CopperSteps
-extends ArenaMap
+extends MapBuilder
 
-## Three rock steps on each side of the basin. Two ramps wind up to the
-## shelves below the flag decks. The troop ferries start on those shelves.
+## Copper Steps, a medium map: a copper basin with three rock steps up each
+## side to clifftop bases at x = ±400 m, built from a MapSpec:
+##   - The straight climb up the middle, over each step's cliff face: the
+##     quick way down and the hard way home, jetting up every step.
+##   - Two ramp roads, north and south, winding up through cuts in the steps
+##     at an even grade: the long downhill haul and the tow lanes.
+##   - The old landing shelves and perch cover on the steps.
+## A light wind blows across the basin. The map is mirrored in x.
 
-const FLAG_X := 402.0
-const SUMMIT := 91.0
+const CELLS := 304
+const CELL := 4.0
+const BASE_X := 400.0
+const BASE_GROUND := 58.0
+const MAP_SEED := 73
+const PLAY_X := 500.0
+const PLAY_Z := 290.0
+const WALL := 555.0
+const ROUTES_FILE := "res://maps/copper_steps.routes"
+## Each step's cliff along x, how high it is and how wide its face.
+const STEPS: Array[Vector3] = [Vector3(95.0, 18.0, 18.0), Vector3(185.0, 19.0, 18.0), Vector3(275.0, 21.0, 20.0)]
+## The old landing shelves beside each base.
 const PAD_X := 359.0
-const PAD_Z := 126.0
-const EXIT_START := 14.0
-const EXIT_END := 34.0
-const EXIT_HALF_WIDTH := 5.0
-const EXIT_ALONG := 7.0
+const PAD_Z := 140.0
+## How far out the relay point is along the south road, from the middle.
+const RELAY_X := 245.0
+const COPPER := Color("945c53")
+const PALE := Color("edc9a7")
 
 
-func _init() -> void:
-	super("Copper Steps", FLAG_X, SUMMIT, 96.0, 73, _copper_palette(), Vector2(501.0, 290.0),
-		["north ledge", "straight climb", "south ledge"])
+## with_graph false leaves out the route graph, for a backdrop with no bots.
+func _init(colours: Palette = null, with_graph := true) -> void:
+	super(CopperSteps.make_spec(), colours, with_graph)
 
 
-static func _copper_palette() -> Palette:
+static func make_spec() -> MapSpec:
+	var s := MapSpec.new()
+	s.key = "copper_steps"
+	s.title = "Copper Steps"
+	s.seed = MAP_SEED
+	s.cells = CELLS
+	s.cell = CELL
+	s.play_half = Vector2(PLAY_X, PLAY_Z)
+	s.wall = WALL
+	s.edge_height = 90.0
+	s.base_x = BASE_X
+	s.base_ground = BASE_GROUND
+	s.base_flat = 45.0
+	s.base_blend = 100.0
+	s.spawn_side = 80.0
+	s.spawn_back = 14.0
+	s.deck_depth = 5.0
+	s.broad_amount = 2.0
+	s.detail_amount = 0.8
+	s.palette = palette_for_map()
+	s.routes_file = ROUTES_FILE
+
+	# The three steps, each a cliff across the map, higher towards the base
+	# and slanting a little, so the two sides meet in a chevron.
+	for k in STEPS.size():
+		var step := STEPS[k]
+		var slant := 30.0 if k % 2 == 0 else -30.0
+		s.add_cliff(Vector2(step.x - slant, -400.0), Vector2(step.x + slant, 400.0), step.y, step.z)
+	# The ramp roads, cut through the steps.
+	for side: float in [-1.0, 1.0]:
+		var road := MapSpec.curve(func(x: float) -> float: return side * CopperSteps.road_z(x), -40.0, 440.0, 20.0)
+		s.add_channel(road, MapSpec.along_path(road, CopperSteps.road_floor), 16.0, 34.0, 0.4, 18.0)
+
+	s.add_base_site(RouteGraph.DEFENCE, 30.0, 24.0)
+	s.add_base_site(RouteGraph.DEFENCE, 30.0, -24.0)
+	s.add_base_site(RouteGraph.VEHICLE_PAD, -60.0, 0.0)
+	for team in 2:
+		for spot in [Vector2(-20.0, 30.0), Vector2(-20.0, -30.0), Vector2(34.0, 0.0)]:
+			s.add_site(RouteGraph.DEPLOY, team, s.base_place(team, spot.x, spot.y))
+	# The relay on the south road below the top step, where a runner coming
+	# down the steps hands over for the climb or a Sled tows it up the road.
+	s.relays.assign([Vector2(-RELAY_X, road_z(RELAY_X)), Vector2(RELAY_X, road_z(RELAY_X))])
+	for spot in [Vector2(137.0, 40.0), Vector2(233.0, -45.0), Vector2(RELAY_X, road_z(RELAY_X))]:
+		s.add_mirrored_site(RouteGraph.HIGH_GROUND, spot)
+	for spot in [Vector2(290.0, 0.0), Vector2(PAD_X, -PAD_Z)]:
+		s.add_mirrored_site(RouteGraph.SNIPER, spot)
+	# Haul's pod on the basin floor, a drop behind each base, and the hold
+	# points on each road and in the middle.
+	s.add_site(RouteGraph.POD, -1, Vector2(0.0, 55.0))
+	s.add_base_site(RouteGraph.DROP, -30.0, -40.0)
+	for z in [-road_z(0.0), 0.0, road_z(0.0)]:
+		s.add_site(RouteGraph.HOLD, -1, Vector2(0.0, z))
+
+	var middle := PackedVector2Array()
+	for x in [-350.0, -230.0, -140.0, -50.0, 50.0, 140.0, 230.0, 350.0]:
+		middle.append(Vector2(x, 0.0))
+	for side: float in [-1.0, 1.0]:
+		var road := PackedVector2Array([Vector2(-345.0, side * 50.0)])
+		for x in [-320.0, -220.0, -110.0, 0.0, 110.0, 220.0, 320.0]:
+			road.append(Vector2(x, side * road_z(x)))
+		road.append(Vector2(345.0, side * 50.0))
+		s.add_lane("north ledge" if side < 0.0 else "south ledge", road)
+		if side < 0.0:
+			s.add_lane("straight climb", middle)
+
+	s.add_props(MapSpec.ROCKS, 12, 300, Rect2(30.0, -260.0, 420.0, 520.0), Vector2(2.0, 4.5))
+	s.add_wind(90.0, 30.0, Vector2(2.0, 7.0), 16.0)
+	return s
+
+
+static func palette_for_map() -> Palette:
 	var made := Palette.paperback()
 	made.title = "Copper Steps"
 	made.zenith = Color(0.19, 0.39, 0.48)
@@ -40,9 +126,9 @@ static func _copper_palette() -> Palette:
 	made.strata = 7.8
 	made.strata_fade_distance = 340.0
 	made.low = Color(0.96, 0.69, 0.48)
-	made.low_height = 19.0
+	made.low_height = 6.0
 	made.high = Color(0.92, 0.61, 0.42)
-	made.high_height = 79.0
+	made.high_height = BASE_GROUND - 6.0
 	made.patch_colour = Color(0.73, 0.49, 0.46)
 	made.patch_amount = 0.15
 	made.patch_size = 13.0
@@ -52,153 +138,34 @@ static func _copper_palette() -> Palette:
 	return made
 
 
-func _lane_offsets() -> Vector3:
-	return Vector3(-120.0, 0.0, 120.0)
+## Where the south road runs, its middle in z for a spot along x, winding
+## and bending in to the base at the top. The north road is its mirror in z.
+static func road_z(x: float) -> float:
+	var ax := absf(x)
+	return 125.0 + 18.0 * sin(ax * 0.02 - 0.8) - 65.0 * smoothstep(300.0, 390.0, ax)
 
 
-func ctf_respawn_points(team: int, count: int) -> Array[Transform3D]:
-	return flank_spawns(team, count, 106.0, 151.0)
+## The road's floor along x: the basin in the middle, rising evenly to the
+## clifftop at no more than about 1 in 4.
+static func road_floor(x: float) -> float:
+	return BASE_GROUND * smoothstep(40.0, 395.0, absf(x))
 
 
-func stand_top(team: int) -> Vector3:
-	return base_place(team, EXIT_ALONG, 0, deck_height() + STAND_HEIGHT)
-
-
-func generator_offset() -> Vector2:
-	return Vector2(-4, -48)
-
-
-func turret_points(team: int) -> Array[Vector3]:
-	return [base_place(team, 29, 8, SUMMIT), base_place(team, 5, -36, SUMMIT)]
-
-
-func surface_at(x: float, z: float) -> float:
-	if absf(z) >= EXIT_START and absf(z) <= EXIT_END:
-		var team := 0 if x < 0.0 else 1
-		var along := (x - base_x(team)) * front(team)
-		if absf(along - EXIT_ALONG) <= EXIT_HALF_WIDTH:
-			return deck_height() if absf(z) <= BASE_SIZE * 0.5 else deck_height() - (absf(z) - BASE_SIZE * 0.5) * _exit_slope()
-	return super(x, z)
-
-
-func _exit_slope() -> float:
-	return (deck_height() - SUMMIT) / (EXIT_END - BASE_SIZE * 0.5)
-
-
-func _build_base(team: int) -> void:
-	super(team)
-	var base := get_node("Base%d" % team) as Node3D
-	var deck := deck_height()
-	var structure := Cel.material(palette.structure.darkened(0.16))
-	var trim := Cel.team_material(Palette.team(team).lerp(palette.structure, 0.55))
-	var glow := Cel.glow(Palette.team(team))
-	for side: float in [-1.0, 1.0]:
-		var start := BASE_SIZE * 0.5
-		var run := EXIT_END - start
-		var tilt := -side * atan(_exit_slope())
-		var basis := Basis(Vector3.RIGHT, -tilt)
-		var at := base_place(team, EXIT_ALONG, side * (start + run * 0.5), (deck + SUMMIT) * 0.5)
-		at -= basis.y * 0.4
-		var bridge := _box(base, Vector3(EXIT_HALF_WIDTH * 2, 0.8, run / cos(tilt)), Transform3D(basis, at), structure)
-		for edge: float in [-1.0, 1.0]:
-			var tracer := MeshInstance3D.new()
-			tracer.mesh = Cel.box(Vector3(0.22, 0.03, run / cos(tilt) - 1.0))
-			tracer.position = Vector3(edge * 4.6, 0.42, 0.0)
-			tracer.material_override = glow
-			tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			bridge.add_child(tracer)
-		# Cover at the lip lets defenders watch one descent without seeing both.
-		base_piece(base, team, Vector3(11.5, deck + 1.45, side * 8.6), Vector3(2.8, 2.9, 5.0), trim, true)
-		base_piece(base, team, Vector3(EXIT_ALONG + EXIT_HALF_WIDTH + 5.0, SUMMIT + 1.8, side * 28.0), Vector3(1.3, 3.6, 13.0), structure, true)
-	var gen := generator_offset()
-	var shed := Cel.material(Color("78565d"))
-	base_piece(base, team, Vector3(gen.x, SUMMIT + 5.8, gen.y), Vector3(15.5, 0.8, 14.5), trim)
-	for end: float in [-1.0, 1.0]:
-		for side: float in [-1.0, 1.0]:
-			base_piece(base, team, Vector3(gen.x + end * 6.0, SUMMIT + 2.7, gen.y + side * 6.0), Vector3(1.3, 5.4, 1.3), shed, true)
-	base_piece(base, team, Vector3(gen.x - 7, SUMMIT + 7.5, gen.y - 6), Vector3(1.0, 4.2, 1.0), trim)
-	base_piece(base, team, Vector3(gen.x - 7, SUMMIT + 9.7, gen.y - 6), Vector3(3.8, 0.38, 1.0), glow)
-	base_piece(base, team, Vector3(gen.x, SUMMIT + 1.5, gen.y - 7.0), Vector3(7.0, 3.0, 1.0), shed, true)
-
-
-func add_base_points(graph: RouteGraph) -> void:
-	super(graph)
-	for team in 2:
-		for side: float in [-1.0, 1.0]:
-			for edge: float in [14.0, 35.0, 47.0]:
-				var at := base_place(team, EXIT_ALONG, side * edge, 0)
-				var point := _point(graph, at.x, at.z)
-				graph.add_interest(RouteGraph.WAY_IN, team, point)
-				if edge == 14.0:
-					graph.add_interest(RouteGraph.FLAG_ENTRY, team, point)
-				# Keep the carrier going past the ramp before it turns for home.
-				if edge == 47.0:
-					graph.add_interest(RouteGraph.FLAG_EXIT, team, point)
-
-
-func _vehicle_pad_at(team: int, kind: Vehicle.Kind, at: Vector2) -> Vector2:
-	if kind == Vehicle.Kind.TRANSPORT:
-		return Vector2(-front(team) * PAD_X, PAD_Z)
-	return at
-
-
-func _routes() -> RouteGraph:
-	var graph := super()
-	for team in 2:
-		var at := _vehicle_pad_at(team, Vehicle.Kind.TRANSPORT, Vector2.ZERO)
-		var nearest := graph.nearest(Vector3(at.x, surface_at(at.x, at.y), at.y))
-		graph.add_interest(RouteGraph.VEHICLE_PAD, team, nearest)
-	return graph
-
-
-func _land(x: float, z: float) -> float:
-	var along := absf(x)
-	var across := absf(z)
-	var ledge_z := 119.0 + 22.0 * sin(along * 0.023 - 0.8)
-	var lane_distance := minf(across, absf(across - ledge_z))
-	# The steep face spreads out into a ski slope along each lane.
-	var ramp_width := lerpf(71.0, 16.0, smoothstep(24.0, 62.0, lane_distance))
-	var bend := 20.0 * sin(z * 0.022)
-	var level := 12.0
-	level += _riser(along, 91.0 + bend, ramp_width) * 24.0
-	level += _riser(along, 180.0 - bend * 0.8, ramp_width) * 27.0
-	level += _riser(along, 268.0 + bend * 0.6, ramp_width) * 28.0
-	level += 2.6 * cos(along * 0.028) * sin(z * 0.012)
-	# Four level shelves are wide enough for a loaded ferry to touch down.
-	var shelf := (1.0 - smoothstep(30.0, 64.0, absf(along - PAD_X))) * (
-		1.0 - smoothstep(27.0, 63.0, absf(across - PAD_Z)))
-	level = lerpf(level, SUMMIT - 1.5, shelf)
-	# Far from the approaches, weathered side walls rise above the basin.
-	level += smoothstep(207.0, 283.0, across) * (20.0 + 8.0 * cos(along * 0.025))
-	return level
-
-
-static func _riser(along: float, centre: float, width: float) -> float:
-	var half := width * 0.5
-	return smoothstep(centre - half, centre + half, along)
-
-
+## Perch cover on the steps and the old landing shelves' marks and pylons.
 func _dress(parent: Node3D) -> void:
-	var copper := Color("945c53")
-	var pale := Color("edc9a7")
 	for direction: float in [-1.0, 1.0]:
 		for side: float in [-1.0, 1.0]:
-			_landing_marks(parent, Vector2(direction * PAD_X, side * PAD_Z), pale)
-			# Perch cover on the terrace between the direct and side routes.
-			prop(parent, Vector2(direction * 137.0, side * 61.0),
-				Vector3(10.0, 4.4, 5.0), copper, side * 0.22)
-			prop(parent, Vector2(direction * 233.0, side * 74.0),
-				Vector3(7.0, 5.8, 9.0), copper.darkened(0.12), side * -0.27)
-			prop(parent, Vector2(direction * 325.0, side * 174.0),
-				Vector3(9.0, 6.5, 7.0), copper)
-			# The low pylons mark the back edge of the landing area.
-			prop(parent, Vector2(direction * (PAD_X + 22.0), side * (PAD_Z + 21.0)),
-				Vector3(2.8, 2.2, 2.8), pale)
+			_landing_marks(parent, Vector2(direction * PAD_X, side * PAD_Z))
+			cover_box(parent, Vector2(direction * 137.0, side * 61.0), Vector3(10.0, 4.4, 5.0), COPPER, side * 0.22)
+			cover_box(parent, Vector2(direction * 233.0, side * 74.0), Vector3(7.0, 5.8, 9.0), COPPER.darkened(0.12), side * -0.27)
+			cover_box(parent, Vector2(direction * (PAD_X + 22.0), side * (PAD_Z + 21.0)), Vector3(2.8, 2.2, 2.8), PALE)
+		cover_box(parent, Vector2(direction * 50.0, 22.0), Vector3(9.0, 3.2, 4.0), COPPER, direction * 0.3)
+		cover_box(parent, Vector2(direction * 50.0, -22.0), Vector3(9.0, 3.2, 4.0), COPPER, direction * -0.3)
 
 
-func _landing_marks(parent: Node3D, at: Vector2, pale: Color) -> void:
+func _landing_marks(parent: Node3D, at: Vector2) -> void:
 	var strips := []
-	var paint := Color(pale, 0.0)
+	var paint := Color(PALE, 0.0)
 	for side: float in [-1.0, 1.0]:
 		var bar := Cel.box(Vector3(22.0, 0.035, 0.52))
 		strips.append([bar, Transform3D(Basis.IDENTITY, Vector3(0, 0, side * 7.8)), paint])
@@ -210,7 +177,3 @@ func _landing_marks(parent: Node3D, at: Vector2, pale: Color) -> void:
 	view.position = Vector3(at.x, ground_height(at.x, at.y) + 0.045, at.y)
 	view.visibility_range_end = 355.0
 	parent.add_child(view)
-
-
-func control_sites() -> Array[Vector2]:
-	return [Vector2(0, -104), Vector2.ZERO, Vector2(0, 104)]

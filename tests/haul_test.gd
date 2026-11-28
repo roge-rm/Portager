@@ -369,17 +369,17 @@ func _sites() -> void:
 	await ticks(2)
 	holder = Node3D.new()
 	root.add_child(holder)
-	var steps := GameMap.make("copper_steps")
-	holder.add_child(steps)
-	checks.check(not steps is MapBuilder, "Copper Steps has no pod or drop sites of its own")
-	var fallback := ArenaMatch.make(holder, steps, 5, 3, 1, 8, false, false, false, true)
+	var foundry := GameMap.make("nightline_foundry")
+	holder.add_child(foundry)
+	checks.check(not foundry is MapBuilder, "Nightline Foundry has no pod or drop sites of its own")
+	var fallback := ArenaMatch.make(holder, foundry, 5, 3, 1, 8, false, false, false, true)
 	fallback.running = false
 	var middle := fallback.pod().home
 	var by_pod := false
 	for pad: VehiclePad in fallback.fleet.pads.values():
 		by_pod = by_pod or (pad.neutral() and Vector2(pad.position.x, pad.position.z).length() < 30.0)
 	checks.check(by_pod, "a map without sites also gets a neutral Sled pad by the pod")
-	checks.check(Vector2(middle.x, middle.z).is_zero_approx() and absf(middle.y - steps.surface_at(0.0, 0.0) - Flag.POD_LENGTH * 0.5 - 0.1) < 0.01, "without sites the pod sits on the ground in the middle")
-	checks.check(fallback.drops[0] == steps.stand_point(0) and fallback.drops[1] == steps.stand_point(1), "and the drops are at the flag stands")
+	checks.check(Vector2(middle.x, middle.z).is_zero_approx() and absf(middle.y - foundry.surface_at(0.0, 0.0) - Flag.POD_LENGTH * 0.5 - 0.1) < 0.01, "without sites the pod sits on the ground in the middle")
+	checks.check(fallback.drops[0] == foundry.stand_point(0) and fallback.drops[1] == foundry.stand_point(1), "and the drops are at the flag stands")
 	holder.free()
 	await ticks(2)

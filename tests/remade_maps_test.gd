@@ -4,16 +4,21 @@ extends SceneTree
 ## downhill haul off the enemy's ground, a hard climb home, a relay point at
 ## the foot of it, a tow lane gentle and clear enough for a Sled to tow up,
 ## Haul's pod and drops and three hold points, dry at high tide, its world
-## feature and its pads. Saltwake Flats and Gannet Reach also pass the map
+## feature and its pads. The maps other than Ochre Fold also pass the map
 ## checks and load their route links from the baked files, which match fresh
-## ones. Ochre Fold's own map checks are in map_spec_test and ochre_fold_test.
+## ones, and each has a check of its own landmark. Ochre Fold's own map
+## checks are in map_spec_test and ochre_fold_test.
 ##   tools/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path . -s tests/remade_maps_test.gd
 
-## Each map's tow lane, its middle lane and its world feature.
+## Each map's tow lane, its middle lane and its world feature, "" for none.
 const MAPS := {
 	"ochre_fold": ["north canyon", "middle", MapSpec.STORM],
 	"saltwake_flats": ["drainage cut", "salt pan", MapSpec.WIND],
 	"gannet_reach": ["causeway", "causeway", MapSpec.TIDE],
+	"white_signal": ["south snowfield", "signal tunnel", MapSpec.STORM],
+	"glass_ravine": ["south ledge", "ravine floor", MapSpec.WIND],
+	"copper_steps": ["south ledge", "straight climb", MapSpec.WIND],
+	"caldera_relay": ["crater floor", "crater floor", ""],
 }
 ## The steepest a tow lane may get, rise over run along it.
 const TOW_GRADE := 0.3
@@ -38,9 +43,25 @@ func _run() -> void:
 		var plan: Array = MAPS[map_name]
 		_check_layout(map, plan[0], plan[1])
 		_check_sites(map)
-		checks.check(_has_feature(map.spec, plan[2]), "%s has a %s" % [map.title, plan[2]])
+		if plan[2] == "":
+			checks.check(map.spec.features.is_empty(), "%s has no world feature" % map.title)
+		else:
+			checks.check(_has_feature(map.spec, plan[2]), "%s has a %s" % [map.title, plan[2]])
 		if map_name != "ochre_fold":
 			_check_kit(map)
+		# The landmark checks cast rays, which need the map's bodies in the
+		# physics world.
+		await physics_frame
+		await physics_frame
+		match map_name:
+			"white_signal":
+				_check_tunnel(map)
+			"glass_ravine":
+				_check_span(map)
+			"copper_steps":
+				_check_steps(map)
+			"caldera_relay":
+				_check_plug(map)
 		map.free()
 		await process_frame
 	checks.finish(self)
@@ -163,3 +184,65 @@ func _check_kit(map: MapBuilder) -> void:
 				break
 	checks.check(same and fresh.route_key == map.route_key, "%s's baked links equal freshly built ones (%d links)" % [map.title, a.links.size()])
 	fresh.free()
+
+
+## Two lattice points, by where they are, joined both ways by ground links.
+## Keep clear of sites, whose points can sit on a lattice point's spot.
+func _ground_link(map: MapBuilder, a: Vector2, b: Vector2) -> bool:
+	var graph := map.route_graph
+	var from := graph.nearest(Vector3(a.x, map.surface_at(a.x, a.y), a.y))
+	var to := graph.nearest(Vector3(b.x, map.surface_at(b.x, b.y), b.y))
+	if from < 0 or to < 0 or Vector2(graph.points[from].x, graph.points[from].z).distance_to(a) > 1.0 or Vector2(graph.points[to].x, graph.points[to].z).distance_to(b) > 1.0:
+		return false
+	var there := graph.link_between(from, to)
+	var back := graph.link_between(to, from)
+	return there != null and back != null and there.kind != RouteGraph.Kind.JET and back.kind != RouteGraph.Kind.JET
+
+
+## White Signal's tunnel: routes run along it but not through its walls, and
+## its roof covers the floor.
+func _check_tunnel(map: MapBuilder) -> void:
+	var along := true
+	for x in [-64.0, 32.0]:
+		along = along and _ground_link(map, Vector2(x, 0.0), Vector2(x + 32.0, 0.0))
+	var walls := map.blocked_at(0.0, WhiteSignal.TUNNEL_WALL) and map.blocked_at(0.0, -WhiteSignal.TUNNEL_WALL)
+	var through := _ground_link(map, Vector2(32.0, 0.0), Vector2(32.0, 32.0)) or _ground_link(map, Vector2(32.0, 0.0), Vector2(32.0, -32.0))
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(0, 40, 0), Vector3(0, 5, 0), 1)
+	var roof := map.get_world_3d().direct_space_state.intersect_ray(ray)
+	checks.check(along and walls and not through and not roof.is_empty(), "White Signal's tunnel is roofed and walled, with a clear route along it")
+
+
+## Glass Ravine's service span: its deck at ledge height joined into the
+## routes from ledge to ledge, over an open ravine floor.
+func _check_span(map: MapBuilder) -> void:
+	var graph := map.route_graph
+	var north := graph.nearest(Vector3(0, GlassRavine.SPAN_DECK, -GlassRavine.SPAN_BANK + 4.0))
+	var south := graph.nearest(Vector3(0, GlassRavine.SPAN_DECK, GlassRavine.SPAN_BANK - 4.0))
+	var span := graph.nearest(Vector3(0, GlassRavine.SPAN_DECK, 0))
+	var crossing := graph.connected(north, span) and graph.connected(span, south) and absf(graph.points[span].y - GlassRavine.SPAN_DECK) < 0.01
+	var floor_open := _ground_link(map, Vector2(-64.0, 0.0), Vector2(-32.0, 0.0)) and _ground_link(map, Vector2(32.0, 0.0), Vector2(64.0, 0.0))
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(0, 60, 0), Vector3(0, 30, 0), 1)
+	var hit := map.get_world_3d().direct_space_state.intersect_ray(ray)
+	var deep := GlassRavine.SPAN_DECK - map.height_at(0.0, 0.0) > 30.0
+	checks.check(crossing and floor_open and deep and not hit.is_empty() and absf(hit.position.y - GlassRavine.SPAN_DECK) < 0.01, "Glass Ravine has a high span over the open ravine floor")
+
+
+## Copper Steps: each step a cliff along the straight climb, and the roads
+## cut through them.
+func _check_steps(map: MapBuilder) -> void:
+	var cliffs := true
+	for step in CopperSteps.STEPS:
+		for side: float in [-1.0, 1.0]:
+			cliffs = cliffs and map.height_at(side * (step.x + 15.0), 0.0) - map.height_at(side * (step.x - 15.0), 0.0) > step.y * 0.8
+	checks.check(cliffs, "Copper Steps climbs three cliff steps up the middle")
+
+
+## Caldera Relay's plug stands high between the two ski runs, each open
+## across the floor.
+func _check_plug(map: MapBuilder) -> void:
+	var peak := map.height_at(0.0, 0.0)
+	var split := true
+	for z: float in [-96.0, 96.0]:
+		split = split and peak - map.height_at(0.0, z) > 45.0
+	split = split and _ground_link(map, Vector2(-32.0, 96.0), Vector2(0.0, 96.0)) and _ground_link(map, Vector2(0.0, 96.0), Vector2(32.0, 96.0))
+	checks.check(split, "Caldera's plug splits the crater floor into two ski runs")

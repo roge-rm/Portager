@@ -115,11 +115,11 @@ Fast hull impacts can hurt enemy soldiers. Hard crashes into terrain, buildings 
 | Ochre Fold | Long ski runs across sand ridges between hilltop bases, a canyon road to tow up and the odd dust storm. |
 | Saltwake Flats | A salt pan running down from steep terrace rims, a drainage cut to tow up and a wind berm, in a crosswind. |
 | Nightline Foundry | The flags are under covered loading bays. The service roads lead to separate reactor sheds. |
-| Copper Steps | The clifftop flags have two flank ramps, with the generators set back from the decks. |
-| Caldera Relay | Take the crater floor or stay high on either rim. |
+| Copper Steps | Three cliff steps up to clifftop bases, with ramp roads to tow up through cuts in the steps, in a light wind. |
+| Caldera Relay | A large crater with a plug in the middle, a road down through the rim past a relay mast, and high routes round both rims. |
 | Gannet Reach | Cross by the cliff path, the raised causeway or the tidal flats, which flood at high tide. A sand spit leads to the island point. |
-| White Signal | A tunnel through the snow, with open routes to either side. |
-| Glass Ravine | A high bridge, broken crossings and routes along the canyon ledges. |
+| White Signal | A tunnel through the snow, an open snowfield to tow up and a high cornice, with a storm now and then. |
+| Glass Ravine | A ravine floor ending at steep headwalls, a shelf road to tow up, and a high span and broken bridges between the ledges, in a crosswind. |
 | Greenfall Terraces | Switchbacks through green terraces, with routes along both banks. |
 | Beacon Wreck | Cargo bays through a wreck, with dune routes on either side. |
 
