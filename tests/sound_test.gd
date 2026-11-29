@@ -129,7 +129,11 @@ func _check_music() -> void:
 func _files_test() -> void:
 	var before := SoundBank.get_stream("flag_grab")
 	checks.check(SoundBank.load_files("res://art/sfx_missing") == 0 and SoundBank.get_stream("flag_grab") == before, "no recorded files keeps the synthesised sounds")
-	checks.check(SoundBank.get_stream("pod_grab") == null, "a new event sound with no file is empty")
+	var all_there := true
+	for file_name: String in SoundBank.FILES:
+		all_there = all_there and SoundBank.get_stream(SoundBank.FILES[file_name]) != null
+	checks.check(all_there, "every sound in art/sfx loads")
+	var pod_before := SoundBank.get_stream("pod_grab")
 	var dir := "user://sound_test_files"
 	DirAccess.make_dir_recursive_absolute(dir)
 	var tiny := AudioStreamWAV.new()
@@ -145,4 +149,4 @@ func _files_test() -> void:
 		DirAccess.remove_absolute("%s/%s.tres" % [dir, file_name])
 	DirAccess.remove_absolute(dir)
 	SoundBank._streams["flag_grab"] = before
-	SoundBank._streams.erase("pod_grab")
+	SoundBank._streams["pod_grab"] = pod_before

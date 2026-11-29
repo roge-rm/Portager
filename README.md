@@ -170,4 +170,4 @@ Use the Godot 4.7.2 Linux editor at `tools/godot/Godot_v4.7.2-stable_linux.x86_6
 
 GPLv3 or later. See [LICENSE](LICENSE). Big Shoulders Display and IBM Plex Serif are under the SIL Open Font License 1.1. Their licence files are in [art/fonts](art/fonts).
 
-The downtempo industrial soundtrack was made in Acidulous. `tools/make-music.py` renders the prototype soundtrack.
+The downtempo industrial soundtrack and the jingles and stings in `art/sfx` were made in Acidulous. `tools/make-music.py` renders the prototype soundtrack.
