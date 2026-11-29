@@ -71,6 +71,7 @@ func _run() -> void:
 	voice.stream = null
 	audio.queue_free()
 	await _check_music()
+	_files_test()
 	checks.finish(self)
 
 
@@ -121,3 +122,27 @@ func _check_music() -> void:
 	checks.check(Settings.music_volume == 0.0 and AudioServer.is_bus_mute(music) and not AudioServer.is_bus_mute(effects), "music volume persists and mutes just the Music bus")
 	Settings.path = original
 	DirAccess.remove_absolute("user://sound-test-settings.cfg")
+
+
+## Recorded files replace the synthesised sound of the same meaning, and a
+## missing directory changes nothing.
+func _files_test() -> void:
+	var before := SoundBank.get_stream("flag_grab")
+	checks.check(SoundBank.load_files("res://art/sfx_missing") == 0 and SoundBank.get_stream("flag_grab") == before, "no recorded files keeps the synthesised sounds")
+	checks.check(SoundBank.get_stream("pod_grab") == null, "a new event sound with no file is empty")
+	var dir := "user://sound_test_files"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var tiny := AudioStreamWAV.new()
+	tiny.format = AudioStreamWAV.FORMAT_16_BITS
+	tiny.mix_rate = 22050
+	tiny.data = PackedByteArray([0, 0, 16, 0, 32, 0, 16, 0])
+	for file_name in ["flag-grab", "pod-grab"]:
+		ResourceSaver.save(tiny, "%s/%s.tres" % [dir, file_name])
+	var used := SoundBank.load_files(dir, "tres")
+	checks.check(used == 2 and SoundBank.get_stream("flag_grab").data == tiny.data and SoundBank.get_stream("pod_grab") != null, "a recorded file replaces the matching sound")
+	checks.check(SoundBank.get_stream("flag_alarm").data.size() > 100, "sounds with no file stay synthesised")
+	for file_name in ["flag-grab", "pod-grab"]:
+		DirAccess.remove_absolute("%s/%s.tres" % [dir, file_name])
+	DirAccess.remove_absolute(dir)
+	SoundBank._streams["flag_grab"] = before
+	SoundBank._streams.erase("pod_grab")

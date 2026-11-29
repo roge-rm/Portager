@@ -97,6 +97,7 @@ func _ready() -> void:
 	audio = GameAudio.new()
 	add_child(audio)
 	audio.watch(game, player, map)
+	Sound.event("match_start")
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -335,6 +336,12 @@ func _on_said(team: int, speaker_id: int, line: int, text: String) -> void:
 
 
 func _on_match_over(winner: int) -> void:
+	if winner < 0:
+		Sound.event("match_draw")
+	elif winner != player.team:
+		Sound.event("match_lose")
+	else:
+		Sound.event("ladder_win" if ladder_round != BotLadder.Round.NONE else "match_win")
 	if team_map != null and team_map.visible:
 		_close_team_map()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

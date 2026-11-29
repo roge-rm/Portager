@@ -9,6 +9,7 @@ const VOICES_BUS := &"Voices"
 const MUSIC_BUS := &"Music"
 
 static var _ui: AudioStreamPlayer
+static var _event: AudioStreamPlayer
 static var _voice: AudioStreamPlayer
 static var _music: MusicRotation
 
@@ -60,6 +61,19 @@ static func click(back := false) -> void:
 	_ui.stream = SoundBank.get_stream("back" if back else "click")
 	_ui.volume_db = -6.0
 	_ui.play()
+
+
+## A recorded event sound (match start, drill result and so on). Plays nothing
+## if there's no file for it, or on a headless run.
+static func event(sound_name: String, volume_db := -4.0) -> void:
+	var stream := SoundBank.get_stream(sound_name)
+	if stream == null or DisplayServer.get_name() == "headless":
+		return
+	if not is_instance_valid(_event):
+		_event = _player(EFFECTS_BUS, 4)
+	_event.stream = stream
+	_event.volume_db = volume_db
+	_event.play()
 
 
 ## A bot's line over the team radio, pitched a little per speaker.

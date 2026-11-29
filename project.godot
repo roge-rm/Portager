@@ -166,6 +166,12 @@ textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
 
+[importer_defaults]
+
+wav={
+"compress/mode": 2
+}
+
 [shader_globals]
 
 glow_points={

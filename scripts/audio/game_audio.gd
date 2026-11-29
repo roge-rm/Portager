@@ -56,6 +56,7 @@ var _fall_velocity := Vector3.ZERO
 var _last_chaingun: Dictionary[int, int] = {}
 ## Sounds dropped because every voice was busy with something that mattered more.
 var dropped := 0
+var _low_health := false
 
 
 func _init() -> void:
@@ -130,6 +131,7 @@ func watch(match_node: Match, who: Soldier, world: GameMap = null) -> void:
 	game.flag_returned.connect(_on_flag.bind("returned"))
 	game.flag_captured.connect(_on_flag.bind("captured"))
 	game.flag_passed.connect(_on_flag_passed)
+	game.respawned.connect(_on_respawned)
 	game.power_lost.connect(_on_power.bind("power_down"))
 	game.power_back.connect(_on_power.bind("power_up"))
 	game.turret_fired.connect(_on_turret_fired)
@@ -213,7 +215,10 @@ func voices_in_use() -> int:
 func play_flat(sound_name: String, volume_db := 0.0, pitch := 1.0) -> void:
 	var player := _flat[_next_flat]
 	_next_flat = (_next_flat + 1) % FLAT_VOICES
-	player.stream = SoundBank.get_stream(sound_name)
+	var stream := SoundBank.get_stream(sound_name)
+	if stream == null:
+		return
+	player.stream = stream
 	player.volume_db = volume_db
 	player.pitch_scale = pitch
 	player.play()
@@ -324,6 +329,17 @@ func _on_flag_passed(team: int, from_id: int, to_id: int) -> void:
 		play_flat("flag_grab", -6.0)
 
 
+## The pod's own sounds if there are files for them, else the flag ones.
+func _pod_sound(sound_name: String, flag_sound: String) -> String:
+	return sound_name if SoundBank.get_stream(sound_name) != null else flag_sound
+
+
+func _on_respawned(soldier_id: int) -> void:
+	if soldier != null and soldier_id == soldier.entity_id:
+		play_flat("respawn", -4.0)
+		_low_health = false
+
+
 func _on_flag(team: int, soldier_id: int, what: String) -> void:
 	if soldier == null:
 		return
@@ -334,14 +350,20 @@ func _on_flag(team: int, soldier_id: int, what: String) -> void:
 		ours = grabber != null and grabber.team != soldier.team
 	match what:
 		"taken":
-			play_flat("flag_alarm" if ours else "flag_grab", -4.0)
+			if team < 0 and not ours:
+				play_flat(_pod_sound("pod_grab", "flag_grab"), -4.0)
+			else:
+				play_flat("flag_alarm" if ours else "flag_grab", -4.0)
 		"dropped":
 			play_flat("flag_dropped", -4.0)
 		"returned":
 			play_flat("flag_returned" if ours else "flag_dropped", -4.0)
 		"captured":
 			# team is the scorer's.
-			play_flat("flag_captured" if ours else "flag_lost", -2.0)
+			if game.pod() != null:
+				play_flat(_pod_sound("pod_delivered", "flag_captured") if ours else "flag_lost", -2.0)
+			else:
+				play_flat("flag_captured" if ours else "flag_lost", -2.0)
 
 
 func _process(delta: float) -> void:
@@ -355,6 +377,13 @@ func _process(delta: float) -> void:
 
 
 func _own_sounds(delta: float) -> void:
+	var share := soldier.health / soldier.tuning.health_max
+	if soldier.dead or share > 0.25:
+		if not soldier.dead and share > 0.25:
+			_low_health = false
+	elif not _low_health:
+		_low_health = true
+		play_flat("low_health", -4.0)
 	var alive := not soldier.dead
 	var hull_id := soldier.vehicle_id
 	if _last_hull != hull_id:

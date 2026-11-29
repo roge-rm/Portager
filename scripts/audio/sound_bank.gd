@@ -26,6 +26,18 @@ const SYLLABLES := 12
 static var _streams: Dictionary[String, AudioStreamWAV] = {}
 ## Line voices by line * 2 + team.
 static var _voices: Dictionary[int, AudioStreamWAV] = {}
+## Recorded files in art/sfx and the sound each one replaces. Names with no
+## synthesised version (the right-hand side is the same) play only if the file is there.
+const FILES := {
+	"flag-grab": "flag_grab", "flag-alarm": "flag_alarm", "flag-dropped": "flag_dropped",
+	"flag-returned": "flag_returned", "flag-captured": "flag_captured", "flag-lost": "flag_lost",
+	"menu-click": "click", "menu-back": "back",
+	"pod-grab": "pod_grab", "pod-delivered": "pod_delivered", "match-start": "match_start",
+	"countdown": "countdown", "match-win": "match_win", "match-lose": "match_lose",
+	"match-draw": "match_draw", "drill-complete": "drill_complete", "drill-fail": "drill_fail",
+	"ladder-win": "ladder_win", "respawn": "respawn", "low-health": "low_health",
+}
+const FILE_DIR := "res://art/sfx"
 ## Milliseconds the last build took.
 static var build_ms := 0.0
 
@@ -118,7 +130,23 @@ static func build() -> void:
 	for i in latch.size():
 		swing[shut + i] += latch[i]
 	_streams["dray_fold"] = _wav(swing)
+	load_files()
 	build_ms = (Time.get_ticks_usec() - started) / 1000.0
+
+
+## Uses the recorded file for each name in FILES that exists in dir, in place
+## of the synthesised sound. Returns how many it used.
+static func load_files(dir := FILE_DIR, extension := "wav") -> int:
+	var used := 0
+	for file_name: String in FILES:
+		var path := "%s/%s.%s" % [dir, file_name, extension]
+		if not ResourceLoader.exists(path):
+			continue
+		var stream := load(path) as AudioStreamWAV
+		if stream != null:
+			_streams[FILES[file_name]] = stream
+			used += 1
+	return used
 
 
 static func get_stream(sound_name: String) -> AudioStreamWAV:

@@ -601,6 +601,7 @@ func _finish(success: bool, words: String) -> void:
 	_hint.hide()
 	_readout.hide()
 	_crosshair.hide()
+	Sound.event("drill_complete" if success else "drill_fail")
 	_result_band.title = "DRILL COMPLETE" if success else "TRY AGAIN"
 	_result_band.queue_redraw()
 	_result_words.text = words
