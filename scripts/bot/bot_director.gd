@@ -51,8 +51,12 @@ const SHOT_RANGE := 120.0
 const BLAST_RANGE := 160.0
 
 ## Bots work out their commands on WorkerThreadPool when true, one after
-## another on the main thread when false. Both give the same match.
-static var threads := true
+## another on the main thread when false. Both give the same match. Off,
+## since Godot 4.7's GDScript sets up an operator's cached evaluator the first
+## time it runs without making other threads wait for it: two bots running a
+## line for the first time at once can call a null pointer and crash (an
+## enum `match` or a Variant `==`). Serial is no slower on the PC.
+static var threads := false
 ## Threads the bots' work is spread over at most. More is slower here: GDScript
 ## threads fight over Godot's object lookups, and the work is small.
 const MAX_THREADS := 4

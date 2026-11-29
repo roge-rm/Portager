@@ -18,8 +18,8 @@ static var _lock := Mutex.new()
 
 
 ## Only kept on the main thread: from bot threads the lock would be fought
-## over and the times would show the waiting. Time the bot parts with
-## tools/bot-match.sh --serial-bots.
+## over and the times would show the waiting. Bots work on the main thread
+## unless tools/bot-match.sh has --threaded-bots.
 static func add(part: String, usec: int) -> void:
 	if OS.get_thread_caller_id() != OS.get_main_thread_id():
 		return

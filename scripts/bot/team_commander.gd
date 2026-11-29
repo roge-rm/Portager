@@ -711,12 +711,14 @@ func _plan_push(team_brains: Array[BotBrain], situation: Dictionary, offence: in
 		return 0
 	var runner := director.brain_of(push_runner)
 	# A runner hurt before it goes hands over to a healthy one if there is one.
-	if not _push_candidate(runner) or (not push_launched and _hurt(runner) and _healthy_runner(team_brains)):
+	var hand_over := _push_candidate(runner) and not push_launched and _hurt(runner) and _healthy_runner(team_brains)
+	if not _push_candidate(runner) or hand_over:
 		runner = null
 		var stand: Vector3 = game.stands[1 - team]
 		var best := INF
 		for brain in team_brains:
-			if not _push_candidate(brain):
+			# Handing over, only a healthy bot can take it.
+			if not _push_candidate(brain) or (hand_over and _hurt(brain)):
 				continue
 			var soldier := brain.soldier
 			var health_share := soldier.health / soldier.tuning.health_max

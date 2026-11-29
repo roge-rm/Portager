@@ -19,8 +19,9 @@ extends Node
 ##   --crew-share N  share of living bots that can crew vehicles (0.25)
 ##   --no-waves    use the four-second respawn for comparison
 ##   --no-raids    the commanders send no raids on the enemy base
-##   --serial-bots bots work one after another on the main thread instead of
-##                 on worker threads, for comparing; the match is the same
+##   --threaded-bots  bots work on worker threads instead of one after
+##                 another on the main thread, for comparing; the match is the
+##                 same, but it can crash (see BotDirector.threads)
 ##   --profile     time each part of every tick and the map build, and print
 ##                 a table of them at the end
 ##   --check       print a CHECK line for tools/bot-check.sh, and exit with an
@@ -86,7 +87,7 @@ func _ready() -> void:
 	track = args.has("--track")
 	haul = args.has("--haul")
 	Prof.on = profile
-	BotDirector.threads = not args.has("--serial-bots")
+	BotDirector.threads = args.has("--threaded-bots")
 	for k in args.size() - 1:
 		match args[k]:
 			"--bots":
@@ -619,7 +620,7 @@ func _print_profile() -> void:
 
 	var ticks := Prof.ticks
 	var tick_mean: float = Prof.stats("t:tick").mean
-	print("\nBots on %s" % ("worker threads" if BotDirector.threads else "the main thread (--serial-bots)"))
+	print("\nBots on %s" % ("worker threads (--threaded-bots)" if BotDirector.threads else "the main thread"))
 	print("Per tick over %d ticks (us): mean, p95, max, share of the Match tick, ticks it ran in" % ticks)
 	var order := [
 		"frame", "physics_process_monitor", "tick",
