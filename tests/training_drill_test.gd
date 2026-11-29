@@ -51,6 +51,25 @@ func _run() -> void:
 	menu = current_scene as MainMenu
 	checks.check(menu.drills.visible and root.gui_get_focus_owner() == menu.drills.buttons[TrainingDrill.Kind.LANDING],
 		"leaving Jet landing returns focus to its Play button")
+	checks.check(menu.drills.buttons.size() == TrainingDrill.Kind.size() and DrillsScreen.GOALS.size() == DrillsScreen.TITLES.size(),
+		"every drill is listed with a goal")
+	drill = await _start(menu, TrainingDrill.Kind.CARGO)
+	await _cargo(drill)
+	drill._quit()
+	await scene_changed
+	menu = current_scene as MainMenu
+	drill = await _start(menu, TrainingDrill.Kind.PASS)
+	await _pass(drill)
+	drill._quit()
+	await scene_changed
+	menu = current_scene as MainMenu
+	drill = await _start(menu, TrainingDrill.Kind.TOW)
+	await _tow(drill)
+	drill._quit()
+	await scene_changed
+	menu = current_scene as MainMenu
+	checks.check(menu.drills.visible and root.gui_get_focus_owner() == menu.drills.buttons[TrainingDrill.Kind.TOW],
+		"leaving Tow pickup returns focus to its Play button")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	checks.finish(self)
 
@@ -190,3 +209,101 @@ func _ski_off_ridge(drill: TrainingDrill, brake: bool) -> void:
 	Input.action_release("move_forward")
 	Input.action_release("jump")
 	Input.action_release("ski")
+
+
+func _cargo(drill: TrainingDrill) -> void:
+	checks.check(drill.kind == TrainingDrill.Kind.CARGO and not drill.touch.button_shown(0) and drill.touch.button_shown(2),
+		"Cargo run opens with movement controls")
+	Input.action_press("move_forward")
+	Input.action_press("jump")
+	Input.action_press("ski")
+	for i in 900:
+		if drill.finished:
+			break
+		await physics_frame
+	Input.action_release("move_forward")
+	Input.action_release("jump")
+	Input.action_release("ski")
+	var took := drill._seconds(drill._grabbed)
+	checks.check(drill.passed and drill.game.scores[0] == 1,
+		"skiing the flag down the slope clears the cargo run (%s, %.1f s)" % [drill._result_words.text, took])
+	checks.check(not drill.game.settings.classic_flag, "the cargo run carries the flag's weight")
+	drill.reset_run()
+	drill.player.global_position = Vector3(DrillMap.CARGO_X, drill.player.global_position.y, 0.0)
+	for i in 15:
+		await physics_frame
+	drill.game.tick += int((TrainingDrill.CARGO_SECONDS + 1.0) * 60.0)
+	await physics_frame
+	checks.check(drill.finished and not drill.passed and drill._result_words.text.begins_with("Too slow"),
+		"a haul that runs out of time ends the attempt")
+
+
+func _pass(drill: TrainingDrill) -> void:
+	checks.check(drill.kind == TrainingDrill.Kind.PASS and drill.touch.button_shown(TouchControls.PASS_BUTTON) and drill.mate != null,
+		"Pass and catch starts with the flag in hand and a teammate in front")
+	await _throw_to_mate(drill)
+	checks.check(drill._pass_stage == 1 and drill.flag.carrier_id == drill.mate.entity_id,
+		"your teammate catches your pass")
+	for i in 400:
+		if drill.finished:
+			break
+		await physics_frame
+	checks.check(drill.passed and drill.flag.carrier_id == drill.player.entity_id and drill.game.results.counts.get(drill.mate.entity_id, MatchResults.empty_row())[MatchResults.Stat.PASSES] == 1,
+		"you catch their pass back and clear the drill (%s)" % drill._result_words.text)
+	drill.reset_run()
+	for i in 15:
+		await physics_frame
+	checks.check(not drill.finished and drill._pass_stage == 0 and drill.flag.carrier_id == drill.player.entity_id and drill.mate.global_position.distance_to(drill.map.pose(DrillMap.PASS_MATE).origin) < 1.0,
+		"retry puts the flag back in your hands and the teammate in place")
+	drill.input.source.yaw = PI
+	drill.input.source.pitch = 0.0
+	drill.input._pass_pending = true
+	for i in 400:
+		if drill.finished:
+			break
+		await physics_frame
+	checks.check(drill.finished and not drill.passed and drill._result_words.text.begins_with("Nobody caught"),
+		"a pass that misses ends the attempt")
+
+
+func _throw_to_mate(drill: TrainingDrill) -> void:
+	for i in 15:
+		await physics_frame
+	var aim := Flag.pass_aim(drill.player.global_position, drill.mate.global_position, drill.player.velocity)
+	drill.input.source.yaw = aim.x
+	drill.input.source.pitch = aim.y
+	drill.input._pass_pending = true
+	for i in 200:
+		if drill._pass_stage == 1:
+			break
+		await physics_frame
+
+
+func _tow(drill: TrainingDrill) -> void:
+	checks.check(drill.kind == TrainingDrill.Kind.TOW and drill.touch.button_shown(TouchControls.BOARD_BUTTON) and drill.flag.mode == Flag.Mode.DROPPED,
+		"Tow pickup starts beside the sled with the flag lying dropped")
+	var hull: Vehicle = drill.game.fleet.hulls.get(drill.sled.hull_id)
+	checks.check(hull != null and drill.player.vehicle_id == 0, "the sled waits on its pad")
+	Input.action_press("board")
+	await physics_frame
+	await physics_frame
+	Input.action_release("board")
+	checks.check(drill.player.vehicle_id == hull.entity_id, "the player boards the sled")
+	Input.action_press("move_forward")
+	for i in 1500:
+		if drill.finished:
+			break
+		var goal := DrillMap.TOW_MARKER if drill.flag.mode == Flag.Mode.TOWED else DrillMap.TOW_FLAG
+		var to := goal - Vector2(hull.position.x, hull.position.z)
+		drill.input.source.yaw = atan2(-to.x, -to.y)
+		await physics_frame
+	Input.action_release("move_forward")
+	checks.check(drill.passed and drill.flag.mode == Flag.Mode.TOWED,
+		"hooking the flag and towing it to the marker clears the drill (%s)" % drill._result_words.text)
+	drill.reset_run()
+	await physics_frame
+	checks.check(not drill.finished and drill.player.vehicle_id == 0 and drill.flag.mode == Flag.Mode.DROPPED and hull.empty(),
+		"retry puts the sled and the flag back")
+	drill.game.tick += int((TrainingDrill.TOW_SECONDS + 1.0) * 60.0)
+	await physics_frame
+	checks.check(drill.finished and not drill.passed, "running out of time ends the tow attempt")

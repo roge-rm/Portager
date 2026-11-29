@@ -4,12 +4,15 @@ extends Control
 signal closed
 signal drill_pressed(index: int)
 
-const TITLES: Array[String] = ["Air shots", "Flag run", "Restore power", "Jet landing"]
+const TITLES: Array[String] = ["Air shots", "Flag run", "Restore power", "Jet landing", "Cargo run", "Pass and catch", "Tow pickup"]
 const GOALS: Array[String] = [
 	"Lead a flying target with the disc launcher.",
 	"Grab the flag at speed and ski through the exit.",
 	"Use cover and a repair pack to bring a generator back online.",
 	"Save jet energy to slow down before touchdown.",
+	"Ski the flag downhill to your gate, with its weight, against the clock.",
+	"Pass the flag to a teammate, then catch their pass back.",
+	"Hook a dropped flag with the sled and tow it to the marker.",
 ]
 
 var buttons: Array[MenuKit.CoverButton] = []

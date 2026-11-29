@@ -1,13 +1,19 @@
 class_name TrainingDrill
 extends Node
 
-enum Kind { AIR, FLAG, REPAIR, LANDING }
+enum Kind { AIR, FLAG, REPAIR, LANDING, CARGO, PASS, TOW }
 
 const MENU_SCENE := "res://scenes/menu.tscn"
 const FLAG_SPEED := 18.0
 const ESCAPE_SECONDS := 4.0
 const AIR_SECONDS := 30.0
 const REPAIR_SECONDS := 32.0
+## Cargo run: seconds from the grab to the way out, with the flag's weight.
+const CARGO_SECONDS := 9.0
+const PASS_SECONDS := 30.0
+## Ticks your teammate holds the flag before throwing it back.
+const MATE_HOLD_TICKS := 60
+const TOW_SECONDS := 50.0
 const MOTION := PlayerCommand.JUMP | PlayerCommand.SKI | PlayerCommand.JET
 
 static var selected := Kind.AIR
@@ -20,6 +26,9 @@ var player: Soldier
 var target: Soldier
 var generator: BaseAsset
 var turret: BaseAsset
+var mate: Soldier
+var sled: VehiclePad
+var flag: Flag
 var input: DrillInput
 var touch: DrillTouch
 var camera: FirstPersonCamera
@@ -37,6 +46,13 @@ var _result: Control
 var _result_band: MenuKit.Band
 var _result_words: Label
 var _repair_link: MeshInstance3D
+var _mate_source: PassMate
+## Pass and catch: 0 waiting for your pass, 1 your teammate has it, and the
+## tick they caught it.
+var _pass_stage := 0
+var _mate_caught := 0
+var _mate_threw := false
+var _taken_once := false
 
 
 class DrillInput:
@@ -55,6 +71,17 @@ class DrillTouch:
 
 	func button_shown(index: int) -> bool:
 		return BUTTONS[index][1] & allowed != 0 and super(index)
+
+
+class PassMate:
+	extends CommandSource
+	var buttons := 0
+
+	func make_command(delta: float) -> PlayerCommand:
+		var command := super(delta)
+		command.buttons = buttons
+		buttons = 0
+		return command
 
 
 class AirTarget:
@@ -86,11 +113,12 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var choice := args.find("--drill")
 	if choice >= 0 and choice + 1 < args.size():
-		var value := ["air", "flag", "repair", "landing"].find(args[choice + 1])
+		var value := ["air", "flag", "repair", "landing", "cargo", "pass", "tow"].find(args[choice + 1])
 		if value >= 0:
 			kind = value as Kind
 
-	map = DrillMap.new(kind == Kind.FLAG, kind == Kind.REPAIR, kind == Kind.LANDING)
+	var dress := {Kind.CARGO: "cargo", Kind.PASS: "pass", Kind.TOW: "tow"}.get(kind, "") as String
+	map = DrillMap.new(kind in [Kind.FLAG, Kind.CARGO], kind == Kind.REPAIR, kind == Kind.LANDING, dress)
 	add_child(map)
 	game = Match.new()
 	game.terrain = map.terrain
@@ -103,6 +131,10 @@ func _ready() -> void:
 		allowed |= PlayerCommand.FIRE
 	if kind == Kind.REPAIR:
 		allowed |= PlayerCommand.USE
+	if kind == Kind.PASS:
+		allowed |= PlayerCommand.PASS
+	elif kind == Kind.TOW:
+		allowed |= PlayerCommand.PASS | PlayerCommand.BOARD
 	input = DrillInput.new()
 	input.allowed = allowed
 	add_child(input)
@@ -190,11 +222,31 @@ func _add_objective() -> void:
 			game.asset_repaired.connect(_asset_repaired)
 		Kind.LANDING:
 			game.landed.connect(_landed)
+		Kind.CARGO:
+			flag = _add_flag(1, DrillMap.CARGO_X)
+			_add_flag(0, DrillMap.EXIT_X)
+			game.flag_taken.connect(_flag_taken)
+			game.flag_captured.connect(_flag_captured)
+		Kind.PASS:
+			flag = _add_flag_at(1, DrillMap.PASS_START)
+			_mate_source = PassMate.new()
+			var spot := map.pose(DrillMap.PASS_MATE, PI)
+			game.spawns[1] = [spot]
+			mate = game.add_soldier(0, spot, _mate_source, Loadout.make(Loadout.Armour.MEDIUM, [Weapon.DISC]))
+			game.flag_passed.connect(_flag_passed)
+		Kind.TOW:
+			flag = _add_flag_at(1, DrillMap.TOW_FLAG)
+			var at := Vector3(DrillMap.TOW_SLED.x, 0.0, DrillMap.TOW_SLED.y)
+			sled = game.fleet.add_pad(0, Vehicle.Kind.BIKE, at, 0.0)
 
 
-func _add_flag(team: int, x: float) -> void:
-	var stand := Vector3(x, map.terrain.height_at(x, 0.0), 0.0)
-	game.add_flag(team, stand, stand + Vector3.UP * (Flag.POLE * 0.5))
+func _add_flag(team: int, x: float) -> Flag:
+	return _add_flag_at(team, Vector2(x, 0.0))
+
+
+func _add_flag_at(team: int, at: Vector2) -> Flag:
+	var stand := Vector3(at.x, map.terrain.height_at(at.x, at.y), at.y)
+	return game.add_flag(team, stand, stand + Vector3.UP * (Flag.POLE * 0.5))
 
 
 func _build_hud(layer: CanvasLayer) -> void:
@@ -265,6 +317,48 @@ func _physics_process(_delta: float) -> void:
 		Kind.REPAIR:
 			if _seconds(_started) >= REPAIR_SECONDS:
 				_finish(false, "Get behind the wall and finish the repair.")
+		Kind.CARGO:
+			if player.position.x > DrillMap.CARGO_X + 4.0 and _grabbed < 0:
+				_finish(false, "Pass through the flag instead of going around it.")
+			elif _grabbed >= 0 and _seconds(_grabbed) > CARGO_SECONDS:
+				_finish(false, "Too slow. Ski the slope and keep your speed with the weight.")
+		Kind.PASS:
+			_step_pass()
+		Kind.TOW:
+			_step_tow()
+
+
+func _step_pass() -> void:
+	if flag.carrier_id == player.entity_id:
+		_taken_once = true
+	var lying := flag.mode == Flag.Mode.DROPPED and not flag.in_flight()
+	if _taken_once and lying:
+		_finish(false, "Nobody caught it. Aim at your teammate and pass.")
+	elif _seconds(_started) >= PASS_SECONDS:
+		_finish(false, "Pass to your teammate, then catch their pass back.")
+	if finished or _pass_stage != 1:
+		return
+	# Your teammate throws it back to where you stand.
+	var to_player := player.global_position - mate.global_position
+	if not _mate_threw and game.tick - _mate_caught >= MATE_HOLD_TICKS and flag.carrier_id == mate.entity_id:
+		var aim := Flag.pass_aim(mate.global_position, player.global_position, mate.velocity)
+		_mate_source.yaw = aim.x
+		_mate_source.pitch = aim.y
+		_mate_source.buttons = PlayerCommand.PASS
+		_mate_threw = true
+	elif not _mate_threw:
+		_mate_source.yaw = atan2(-to_player.x, -to_player.z)
+
+
+func _step_tow() -> void:
+	if flag.carrier_id == player.entity_id:
+		_finish(false, "Hook it with the sled instead of carrying it.")
+		return
+	var marker := Vector3(DrillMap.TOW_MARKER.x, flag.global_position.y, DrillMap.TOW_MARKER.y)
+	if flag.mode == Flag.Mode.TOWED and flag.global_position.distance_to(marker) <= DrillMap.TOW_MARKER_RADIUS:
+		_finish(true, "Flag towed to the marker in %.1f s." % _seconds(_started))
+	elif _seconds(_started) >= TOW_SECONDS:
+		_finish(false, "Hook the flag with the sled and tow it to the marker.")
 
 
 func _process(_delta: float) -> void:
@@ -287,6 +381,16 @@ func _process(_delta: float) -> void:
 			var energy := ceili(player.energy * 100.0 / player.tuning.energy_max)
 			var descent := maxf(-player.velocity.y, 0.0) if not player.grounded else 0.0
 			_readout.text = "Jet %d%%  ·  Down %.0f m/s" % [energy, descent]
+			_update_hint()
+		Kind.CARGO:
+			var speed := "%d m/s" % roundi(player.horizontal_speed())
+			_readout.text = speed if _grabbed < 0 else "%s  ·  %d s" % [speed, _left(CARGO_SECONDS, _grabbed)]
+			_update_hint()
+		Kind.PASS:
+			_readout.text = "%d s" % _left(PASS_SECONDS, _started)
+			_update_hint()
+		Kind.TOW:
+			_readout.text = "%d s" % _left(TOW_SECONDS, _started)
 			_update_hint()
 
 
@@ -311,18 +415,46 @@ func _update_hint() -> void:
 		Kind.FLAG:
 			_hint.text = "Ski downhill and grab the flag at speed" if _grabbed < 0 else "Carry the flag through your gate"
 		Kind.REPAIR:
-			var control := "E"
-			match input.device:
-				LocalInput.Device.TOUCH:
-					control = "PACK"
-				LocalInput.Device.GAMEPAD:
-					control = "X"
-			_hint.text = "Use cover, face the generator and hold %s" % control
+			_hint.text = "Use cover, face the generator and hold %s" % _control("E", "X", "PACK")
+		Kind.CARGO:
+			_hint.text = "Grab the flag at the top and ski it down to your gate" if _grabbed < 0 else "Ski downhill to carry the weight home"
+		Kind.PASS:
+			if _pass_stage == 0:
+				_hint.text = "Aim at your teammate and press %s to pass" % _control("X", "D-pad down", "PASS")
+			else:
+				_hint.text = "Get under their pass to catch it"
+		Kind.TOW:
+			if player.vehicle_id == 0:
+				_hint.text = "Press %s beside the sled to board" % _control("R", "B", "BOARD")
+			elif flag.mode == Flag.Mode.TOWED:
+				_hint.text = "Tow the flag to the marker"
+			else:
+				_hint.text = "Drive over the flag to hook it"
 		Kind.LANDING:
 			if player.position.x < DrillMap.LANDING_LIP:
 				_hint.text = "Ski off the ridge and save your jet energy"
 			else:
 				_hint.text = "Jet before touching down inside the lit lane"
+
+
+## The control for the device in use.
+func _control(keyboard: String, gamepad: String, touch: String) -> String:
+	match input.device:
+		LocalInput.Device.TOUCH:
+			return touch
+		LocalInput.Device.GAMEPAD:
+			return gamepad
+	return keyboard
+
+
+func _flag_passed(_team: int, from: int, to: int) -> void:
+	if finished:
+		return
+	if _pass_stage == 0 and from == player.entity_id and to == mate.entity_id:
+		_pass_stage = 1
+		_mate_caught = game.tick
+	elif _pass_stage == 1 and from == mate.entity_id and to == player.entity_id:
+		_finish(true, "Pass caught and returned in %.1f s." % _seconds(_started))
 
 
 func _air_hit(attacker: int, victim: int) -> void:
@@ -333,6 +465,10 @@ func _air_hit(attacker: int, victim: int) -> void:
 func _flag_taken(team: int, by: int) -> void:
 	if team != 1 or by != player.entity_id:
 		return
+	if kind == Kind.CARGO:
+		_grabbed = game.tick
+		_update_hint()
+		return
 	grab_speed = player.horizontal_speed()
 	_grabbed = game.tick
 	if grab_speed < FLAG_SPEED:
@@ -342,6 +478,11 @@ func _flag_taken(team: int, by: int) -> void:
 
 
 func _flag_captured(team: int, by: int) -> void:
+	if kind == Kind.CARGO:
+		if team == 0 and by == player.entity_id and _grabbed >= 0:
+			var carried := _seconds(_grabbed)
+			_finish(carried <= CARGO_SECONDS, "Hauled the flag home in %.1f s." % carried)
+		return
 	if team == 0 and by == player.entity_id and _grabbed >= 0:
 		var seconds := _seconds(_grabbed)
 		_finish(seconds <= ESCAPE_SECONDS, "Grab at %d m/s. Exit in %.1f s." % [roundi(grab_speed), seconds])
@@ -390,6 +531,16 @@ func reset_run() -> void:
 	if target != null:
 		game.respawn(target)
 		_flight.started = game.tick
+	_pass_stage = 0
+	_mate_caught = 0
+	_mate_threw = false
+	_taken_once = false
+	if mate != null:
+		mate.revive(map.pose(DrillMap.PASS_MATE, PI))
+		_mate_source.yaw = PI
+		_mate_source.pitch = 0.0
+	if sled != null:
+		_reset_tow()
 	if generator != null:
 		generator.health = 0.0
 		generator.destroyed = true
@@ -405,7 +556,7 @@ func reset_run() -> void:
 	_result.hide()
 	_hint.show()
 	_readout.show()
-	_crosshair.visible = kind in [Kind.AIR, Kind.REPAIR]
+	_crosshair.visible = kind in [Kind.AIR, Kind.REPAIR, Kind.PASS]
 	input.held_off = false
 	touch.blocked = false
 	touch.release_all()
@@ -413,6 +564,23 @@ func reset_run() -> void:
 	if pause_menu.visible:
 		pause_menu.resume()
 	_capture_mouse()
+
+
+## Puts the sled back on its pad and the flag down on its spot.
+func _reset_tow() -> void:
+	var hull: Vehicle = game.fleet.hulls.get(sled.hull_id)
+	if hull != null:
+		game.release_tow(hull.entity_id)
+		hull.crew.fill(0)
+		hull.position = Vector3(sled.position.x, Vehicle.ride_height(hull.kind), sled.position.z)
+		hull.velocity = Vector3.ZERO
+		hull.kick = Vector3.ZERO
+		hull.yaw = sled.yaw
+		hull.rotation.y = sled.yaw
+	player.mount(0, -1)
+	var spot := Vector3(DrillMap.TOW_FLAG.x, 0.25, DrillMap.TOW_FLAG.y)
+	flag.global_transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), spot)
+	flag.drop(Vector3.ZERO, Vector3.ZERO, 100000.0)
 
 
 func _finish(success: bool, words: String) -> void:

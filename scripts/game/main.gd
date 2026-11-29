@@ -43,7 +43,7 @@ func _ready() -> void:
 	setup = MatchSetup.current
 	var connection := OnlineClient.active
 	var selected := GameMap.chosen_name(setup.map) if connection == null else connection.map_name
-	if connection == null and BotLadder.active in [BotLadder.Round.FLAG, BotLadder.Round.HOLD]:
+	if connection == null and BotLadder.active in [BotLadder.Round.FLAG, BotLadder.Round.HOLD, BotLadder.Round.HAUL]:
 		ladder_round = BotLadder.active
 		setup = BotLadder.match_setup(ladder_round)
 		selected = setup.map
@@ -339,7 +339,7 @@ func _on_match_over(winner: int) -> void:
 		_close_team_map()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if ladder_round != BotLadder.Round.NONE and winner == player.team and BotLadder.record_clear(ladder_round):
-		hud.show_ladder_clear("Ladder complete" if ladder_round == BotLadder.Round.HOLD else "Capture and hold unlocked")
+		hud.show_ladder_clear(["", "Capture and hold unlocked", "Haul unlocked", "Ladder complete"][ladder_round])
 
 
 ## Starts the match again from the beginning.

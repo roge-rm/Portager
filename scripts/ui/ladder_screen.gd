@@ -4,11 +4,12 @@ extends Control
 signal closed
 signal round_pressed(round_index: int)
 
-const TITLES: Array[String] = ["Ski practice", "Capture the flag", "Capture and hold"]
+const TITLES: Array[String] = ["Ski practice", "Capture the flag", "Capture and hold", "Haul"]
 const GOALS: Array[String] = [
 	"Jet over the crest and grab the flag.",
 	"Saltwake Flats · 4v4 · Easy bots · First capture wins",
 	"Gannet Reach · 6v6 · Hard bots · Win the 4-minute round",
+	"Ochre Fold · 5v5 · Normal bots · First haul wins, or most in 5 minutes",
 ]
 
 var buttons: Array[MenuKit.CoverButton] = []
@@ -42,7 +43,7 @@ func _init() -> void:
 
 func open() -> void:
 	var cleared := BotLadder.completed()
-	var next := mini(cleared + 1, BotLadder.Round.HOLD)
+	var next := mini(cleared + 1, BotLadder.Round.HAUL)
 	for round_index in buttons.size():
 		var button := buttons[round_index]
 		button.disabled = not BotLadder.unlocked(round_index, cleared)

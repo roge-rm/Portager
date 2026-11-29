@@ -16,18 +16,37 @@ const ATTACKER := Vector3(15.0, 0.0, 4.0)
 const LANDING_LIP := -36.0
 const LANDING_START := -26.0
 const LANDING_END := 78.0
+## Cargo run: the flag at the top of the slope, then the way out at EXIT_X.
+const CARGO_X := -66.0
+## Pass and catch: you stand at PASS_START and your teammate at PASS_MATE.
+const PASS_START := Vector2(0.0, 18.0)
+const PASS_MATE := Vector2(0.0, -14.0)
+## Tow pickup: the sled, the dropped flag and the marker to bring it to.
+const TOW_SLED := Vector2(-18.0, 18.0)
+const TOW_FLAG := Vector2(-16.0, -10.0)
+const TOW_MARKER := Vector2(18.0, 16.0)
+const TOW_MARKER_RADIUS := 5.0
 ## Far enough past the ground that the cliffs' ends never show.
 const REACH := 1000.0
 
 var start := Transform3D.IDENTITY
 
 
-func _init(flag_run: bool, repair: bool, landing := false) -> void:
+## dress is "cargo" on the flag run's slope, or "pass" or "tow" on the range's
+## flat square, and empty for the other drills.
+func _init(flag_run: bool, repair: bool, landing := false, dress := "") -> void:
 	super(DrillMap.make_spec(flag_run, landing), null, false)
 	name = "DrillMap"
-	if flag_run:
+	if dress == "pass":
+		start = pose(PASS_START)
+		_pad(PASS_START, Palette.team(0))
+		_pad(PASS_MATE, Palette.team(0))
+	elif dress == "tow":
+		start = pose(TOW_SLED + Vector2(2.6, 0.0))
+		_build_tow_ground()
+	elif flag_run:
 		start = pose(Vector2(-72.0, 0.0), -PI * 0.5)
-		_build_flag_lane()
+		_build_flag_lane(dress == "cargo")
 	elif repair:
 		start = pose(Vector2(0.0, 14.0))
 		_build_repair_bay()
@@ -83,13 +102,13 @@ func pose(at: Vector2, yaw := 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, terrain.height_at(at.x, at.y) + 0.3, at.y))
 
 
-func _build_flag_lane() -> void:
+func _build_flag_lane(cargo := false) -> void:
 	var post := Cel.material(palette.structure)
 	for x: float in [-66.0, -53.0, -40.0, -27.0, -14.0, 7.0, 19.0]:
 		for side: float in [-1.0, 1.0]:
 			var at := pose(Vector2(x, side * LANE_HALF_WIDTH)).origin
 			_view(at + Vector3.UP * 0.25, Vector3(0.3, 1.1, 0.9), post)
-	_gate(FLAG_X, Palette.team(1))
+	_gate(CARGO_X if cargo else FLAG_X, Palette.team(1))
 	_gate(EXIT_X, Palette.team(0))
 
 
@@ -100,6 +119,26 @@ func _gate(x: float, colour: Color) -> void:
 		_view(Vector3(x, 2.0, side * LANE_HALF_WIDTH), Vector3(0.7, 4.0, 0.7), frame)
 		_view(Vector3(x, 3.8, side * LANE_HALF_WIDTH), Vector3(0.9, 0.45, 0.9), light)
 	_view(Vector3(x, 4.2, 0.0), Vector3(0.34, 0.24, LANE_HALF_WIDTH * 2.0), light)
+
+
+## A flat glowing square on the ground, 4 m across.
+func _pad(at: Vector2, colour: Color) -> void:
+	var light := Cel.glow(colour)
+	for side: float in [-1.0, 1.0]:
+		_view(Vector3(at.x, 0.05, at.y + side * 2.0), Vector3(4.0, 0.1, 0.24), light)
+		_view(Vector3(at.x + side * 2.0, 0.05, at.y), Vector3(0.24, 0.1, 4.0), light)
+
+
+func _build_tow_ground() -> void:
+	var light := Cel.glow(Palette.team(0))
+	var r := TOW_MARKER_RADIUS
+	for side: float in [-1.0, 1.0]:
+		_view(Vector3(TOW_MARKER.x, 0.05, TOW_MARKER.y + side * r), Vector3(r * 2.0, 0.1, 0.5), light)
+		_view(Vector3(TOW_MARKER.x + side * r, 0.05, TOW_MARKER.y), Vector3(0.5, 0.1, r * 2.0), light)
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			_view(Vector3(TOW_MARKER.x + x * r, 1.2, TOW_MARKER.y + z * r), Vector3(0.5, 2.4, 0.5), light)
+	_pad(TOW_FLAG, Palette.team(1))
 
 
 func _build_range() -> void:

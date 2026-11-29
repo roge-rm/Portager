@@ -37,7 +37,7 @@ func _run() -> void:
 	entry.pressed.emit()
 	checks.check(menu.training.visible, "Training opens from the cover")
 	menu.training.ladder_button.pressed.emit()
-	checks.check(menu.ladder.visible and not menu.ladder.buttons[0].disabled and menu.ladder.buttons[1].disabled and menu.ladder.buttons[2].disabled,
+	checks.check(menu.ladder.visible and not menu.ladder.buttons[0].disabled and menu.ladder.buttons[1].disabled and menu.ladder.buttons[2].disabled and menu.ladder.buttons[3].disabled,
 		"only Ski Practice is available at the start, even with a saved best time")
 	await process_frame
 	await process_frame
@@ -57,7 +57,7 @@ func _run() -> void:
 	practice._ladder_button.pressed.emit()
 	await scene_changed
 	menu = current_scene as MainMenu
-	checks.check(menu.ladder.visible and menu.ladder.buttons[0].words == "REPLAY" and menu.ladder.buttons[1].words == "PLAY" and menu.ladder.buttons[2].disabled,
+	checks.check(menu.ladder.visible and menu.ladder.buttons[0].words == "REPLAY" and menu.ladder.buttons[1].words == "PLAY" and menu.ladder.buttons[2].disabled and menu.ladder.buttons[3].disabled,
 		"returning to the ladder shows the new unlock and allows replay")
 	checks.check(root.gui_get_focus_owner() == menu.ladder.buttons[1], "focus moves to the newly unlocked round")
 
@@ -95,8 +95,47 @@ func _run() -> void:
 	game.scores[battle.player.team] = 1
 	game.time_left = 0.0
 	game._step_clock(0.0)
-	checks.check(game.over and BotLadder.completed() == BotLadder.Round.HOLD and battle.hud._ladder_status.text == "Ladder complete",
-		"the final round clears the ladder when your team wins")
+	checks.check(game.over and BotLadder.completed() == BotLadder.Round.HOLD and battle.hud._ladder_status.text == "Haul unlocked",
+		"a Hold win unlocks the Haul round")
+	var back0 := InputEventJoypadButton.new()
+	back0.button_index = JOY_BUTTON_B
+	back0.pressed = true
+	Input.parse_input_event(back0)
+	await scene_changed
+	var released0 := back0.duplicate() as InputEventJoypadButton
+	released0.pressed = false
+	Input.parse_input_event(released0)
+
+	menu = current_scene as MainMenu
+	checks.check(menu.ladder.visible and menu.ladder.buttons[3].words == "PLAY", "gamepad Back returns to the ladder with Haul open")
+	menu.ladder.buttons[3].pressed.emit()
+	await scene_changed
+	battle = current_scene
+	game = battle.game
+	checks.check(battle.map is OchreFold and game.haul() and game.entities.size() == 10 and game.settings.time_limit == 300.0 and game.settings.capture_limit == 1,
+		"the Haul round is a five-minute 5v5 Haul on Ochre Fold, first haul wins")
+	checks.check(battle.bots.skill_levels == [BotDirector.NORMAL, BotDirector.NORMAL], "the Haul opponents are Normal")
+	game.time_left = 0.0
+	game._step_clock(0.0)
+	checks.check(game.over and game.scores == [0, 0] and BotLadder.completed() == BotLadder.Round.HOLD,
+		"a Haul round that times out with no hauls is a draw and doesn't clear it")
+	battle.hud._restart_button.pressed.emit()
+	await scene_changed
+	battle = current_scene
+	game = battle.game
+	game.scores[1 - battle.player.team] = 1
+	game.time_left = 0.0
+	game._step_clock(0.0)
+	checks.check(game.over and BotLadder.completed() == BotLadder.Round.HOLD, "a Haul round lost on hauls doesn't clear it")
+	battle.hud._restart_button.pressed.emit()
+	await scene_changed
+	battle = current_scene
+	game = battle.game
+	game.scores[battle.player.team] = 1
+	game.time_left = 0.0
+	game._step_clock(0.0)
+	checks.check(game.over and BotLadder.completed() == BotLadder.Round.HAUL and battle.hud._ladder_status.text == "Ladder complete",
+		"the final round clears the ladder when your team has more hauls")
 	var back := InputEventJoypadButton.new()
 	back.button_index = JOY_BUTTON_B
 	back.pressed = true
@@ -105,26 +144,25 @@ func _run() -> void:
 	var released := back.duplicate() as InputEventJoypadButton
 	released.pressed = false
 	Input.parse_input_event(released)
-
 	menu = current_scene as MainMenu
 	checks.check(menu.ladder.visible, "gamepad Back returns to the ladder from the final result")
 	menu.ladder.buttons[0].pressed.emit()
 	await scene_changed
 	practice = current_scene as SkiPractice
-	checks.check(practice != null and practice.stage == SkiPractice.Stage.SKI and BotLadder.completed() == BotLadder.Round.HOLD,
+	checks.check(practice != null and practice.stage == SkiPractice.Stage.SKI and BotLadder.completed() == BotLadder.Round.HAUL,
 		"an earlier round remains replayable without losing progress")
 	practice._pause()
 	practice.pause_menu.quit_pressed.emit()
 	await scene_changed
 	menu = current_scene as MainMenu
-	checks.check(menu.ladder.visible and not paused and menu.ladder.buttons[2].words == "REPLAY",
+	checks.check(menu.ladder.visible and not paused and menu.ladder.buttons[3].words == "REPLAY",
 		"quitting a paused run returns to the ladder")
 	menu.ladder.close()
 	menu.show_setup()
 	checks.check(menu.setup_screen.setup.map == saved.map and menu.setup_screen.setup.team == saved.team and MatchSetup.current == saved,
 		"the ladder keeps the saved and in-memory free-play setup")
 	Settings.save_file()
-	checks.check(BotLadder.completed() == BotLadder.Round.HOLD, "saving settings keeps completed ladder progress")
+	checks.check(BotLadder.completed() == BotLadder.Round.HAUL, "saving settings keeps completed ladder progress")
 	_finish()
 
 
