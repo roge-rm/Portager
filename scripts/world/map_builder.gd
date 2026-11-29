@@ -593,6 +593,9 @@ func spec_problems() -> Array[String]:
 		var at: Vector2 = site.at
 		if blocked_at(at.x, at.y):
 			problems.append("%s site at %s is inside a blocker" % [site.kind, at])
+		# Sites stand above high water on a map with a tide.
+		if height_at(at.x, at.y) <= spec.high_water_at(at) + 1.0:
+			problems.append("%s site at %s is below the high-water line" % [site.kind, at])
 	for lane in spec.lanes:
 		var path: PackedVector2Array = lane.path
 		var chain: Array[int] = [stands[0]]

@@ -148,6 +148,9 @@ func _rotation() -> void:
 	var mixed := ServerRotation.new("ochre_fold:haul,copper_steps:hold,white_signal,nowhere:haul,test:sprint", "ochre_fold", "haul")
 	checks.check(mixed.entries == [{"map": "ochre_fold", "mode": "haul"}, {"map": "copper_steps", "mode": "hold"}, {"map": "white_signal", "mode": "haul"}],
 		"a server rotation mixes in Haul and takes MODE for entries without one")
+	var cased := ServerRotation.new("white_signal:Haul", "ochre_fold", "ctf")
+	checks.check(cased.entries == [{"map": "white_signal", "mode": "haul"}], "a rotation mode is lowercased")
+	checks.check("dray_folded" in MatchReplica.SIGNALS and "deploy_result" in MatchReplica.SIGNALS, "online clients get the Dray fold and deploy messages")
 	var plain := ServerRotation.new("", "copper_steps", "haul")
 	checks.check(plain.current() == {"map": "copper_steps", "mode": "haul"} and plain.entries.size() == GameMap.NAMES.size() - 1, "a blank rotation runs every map in Haul")
 	plain.align("white_signal", "haul")

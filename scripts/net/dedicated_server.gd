@@ -320,6 +320,8 @@ func _watch_events() -> void:
 		if speed > Soldier.FALL_SAFE_SPEED:
 			_event(["landed", id, speed]))
 	game.vehicle_crashed.connect(func(id: int, at: Vector3, loss: float) -> void: _event(["vehicle_crashed", id, at, loss]))
+	game.dray_folded.connect(func(a: int, b: bool) -> void: _event(["dray_folded", a, b]))
+	game.deploy_result.connect(func(a: int, b: String) -> void: _event(["deploy_result", a, b]))
 	game.killed.connect(func(a: int, b: int, c: int) -> void: _event(["killed", a, b, c]))
 	game.air_hit.connect(func(a: int, b: int) -> void: _event(["air_hit", a, b]))
 	game.hit.connect(func(a: int, b: int, c: int) -> void: _event(["hit", a, b, c]))

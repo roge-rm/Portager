@@ -23,7 +23,7 @@ func _init(setting: String, initial: String, mode: String) -> void:
 		var parts := item.strip_edges().split(":")
 		if parts.size() > 2 or parts[0] not in GameMap.NAMES:
 			continue
-		var entry := {"map": parts[0], "mode": parts[1] if parts.size() == 2 else mode}
+		var entry := {"map": parts[0], "mode": parts[1].strip_edges().to_lower() if parts.size() == 2 else mode}
 		if entry.mode in MatchSettings.MODE_KEYS and entry not in entries:
 			entries.append(entry)
 

@@ -324,10 +324,14 @@ func _on_flag_passed(team: int, from_id: int, to_id: int) -> void:
 		play_flat("flag_grab", -6.0)
 
 
-func _on_flag(team: int, _soldier_id: int, what: String) -> void:
+func _on_flag(team: int, soldier_id: int, what: String) -> void:
 	if soldier == null:
 		return
 	var ours := team == soldier.team
+	# A neutral pod belongs to nobody, so an enemy grab counts as the alarm.
+	if team < 0:
+		var grabber := game.soldier(soldier_id)
+		ours = grabber != null and grabber.team != soldier.team
 	match what:
 		"taken":
 			play_flat("flag_alarm" if ours else "flag_grab", -4.0)
