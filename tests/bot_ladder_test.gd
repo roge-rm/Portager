@@ -18,6 +18,8 @@ func _run() -> void:
 	saved.team = 1
 	saved.save()
 	MatchSetup.current = saved
+	# The ladder's matches would get random seeds; keep them the same each run.
+	MatchSetup.forced_seed = 1
 	var old_save := ConfigFile.new()
 	old_save.load(TEST_SETTINGS)
 	old_save.set_value("practice", "best_ticks", 300)

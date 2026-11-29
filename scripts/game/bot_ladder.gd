@@ -53,4 +53,5 @@ static func match_setup(round_index: int) -> MatchSetup:
 	setup.enemy_skill = BotDirector.NORMAL + 1 if setup.hold else (BotDirector.NORMAL if setup.haul else BotDirector.NORMAL - 1)
 	setup.time_limit = 240.0 if setup.hold else 300.0
 	setup.capture_limit = 1
+	setup.seed = MatchSetup.RANDOM_SEED
 	return setup

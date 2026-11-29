@@ -216,6 +216,7 @@ func start_match(setup: MatchSetup) -> void:
 	if _starting:
 		return
 	MatchSetup.current = setup.duplicate()
+	MatchSetup.current.seed = MatchSetup.RANDOM_SEED
 	_load_match(setup.map)
 
 

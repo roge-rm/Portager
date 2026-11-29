@@ -323,7 +323,13 @@ func _start_collision_tasks() -> void:
 	_bodies.resize(count * count)
 	_faces.resize(count * count)
 	_tasks.resize(count * count)
-	for k in count * count:
+	# The first chunk's faces are made here, so every line of _make_faces()
+	# has run once before the workers run it at the same time: Godot 4.7's
+	# GDScript can crash when two threads run a line for the first time at
+	# once (see BotDirector.threads). Every chunk takes the same lines.
+	_make_collision(0, count)
+	_tasks[0] = -1
+	for k in range(1, count * count):
 		_tasks[k] = WorkerThreadPool.add_task(_make_collision.bind(k, count))
 
 

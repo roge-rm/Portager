@@ -4,13 +4,18 @@ extends GameMap
 ## A map built from a MapSpec: the ground from its height layers and noise,
 ## the two bases, its props and walls, and the bots' route graph from its
 ## lattice, sites and lanes. The route links come from the spec's baked file
-## when it matches, or are worked out at load on worker threads.
+## when it matches, or are worked out at load.
 
 ## False builds the route links from the ground, as the baking tool does.
 static var use_baked_routes := true
-## False works the route links out on this thread through surface_at() and
-## blocked_at(), for checking the threaded way against.
+## False works the route links out through surface_at() and blocked_at(),
+## for checking the sampled way (RouteGraph._link_pairs_threaded()) against.
 static var threaded_links := true
+## The ground's rows are worked out on WorkerThreadPool when true, one after
+## another on this thread when false. Off, since Godot 4.7's GDScript can
+## crash when two threads run a line for the first time at once (see
+## BotDirector.threads).
+static var threads := false
 
 var spec: MapSpec
 var broad := FastNoiseLite.new()
@@ -262,9 +267,9 @@ func _build_ground() -> void:
 	# levels of detail keep the ground as it was, so they show no dip by the
 	# base from far off.
 	var dropped := room_floor() - 1.5
-	# A mirrored map works out the +x half and copies it over. Rows are worked
-	# out on worker threads, which only read the noise and each fill their own
-	# slot of rows.
+	# A mirrored map works out the +x half and copies it over. With threads,
+	# rows are worked out on worker threads, which only read the noise and
+	# each fill their own slot of rows.
 	var rows: Array = []
 	rows.resize(row)
 	var fill_row := func(j: int) -> void:
@@ -288,7 +293,11 @@ func _build_ground() -> void:
 				p[cells - i] = pv
 				d[cells - i] = dv
 		rows[j] = [h, p, d]
-	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(fill_row, row))
+	if threads:
+		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(fill_row, row))
+	else:
+		for j in row:
+			fill_row.call(j)
 	for j in row:
 		heights.append_array(rows[j][0])
 		patches.append_array(rows[j][1])
@@ -516,7 +525,7 @@ func build_route_graph() -> RouteGraph:
 		if spec.mirrored:
 			_cliff_list.append(Vector4(-c.a.x, c.a.y, -c.b.x, c.b.y))
 	# blocked_at() sorts its obstacles the first time; do that here, before
-	# the worker threads call it.
+	# any worker threads call it.
 	blocked_at(0.0, 0.0)
 	route_first_link = graph.links.size()
 	route_key = RouteBake.key_for(graph.points, "%d %d %s %s %s %s" % [spec.seed, graph.links.size(), spec.link_reach, spec.link_step, spec.link_flat_step, _probe()])

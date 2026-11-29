@@ -10,7 +10,12 @@ const TIME_LIMITS: Array[float] = [300.0, 600.0, 900.0, 1200.0, 1800.0]
 const CAPTURE_LIMITS: Array[int] = [1, 3, 5, 7, 10]
 const MAX_OWN_BOTS := 7
 const MAX_ENEMY_BOTS := 8
+## A seed of this picks a random one when the match starts.
+const RANDOM_SEED := 0
 
+## A seed tests set for matches that would get a random one, such as those
+## the menu and the ladder start. RANDOM_SEED leaves them random.
+static var forced_seed := RANDOM_SEED
 ## The match the main scene starts. The menu sets it; tests and tools that
 ## load the main scene directly get the defaults.
 static var current := MatchSetup.new()
@@ -32,6 +37,10 @@ var haul := false
 var resupply := false
 ## No weight on a carried flag.
 var classic_flag := false
+## The match seed, for the tide, wind and storm timeline and the match's
+## random numbers. RANDOM_SEED picks a new one for each match, as the menu
+## does; tests and tools that load the main scene directly keep 1.
+var seed := 1
 
 
 ## The last choices saved, or the defaults.
@@ -95,6 +104,6 @@ func skill_levels() -> Array[int]:
 
 func duplicate() -> MatchSetup:
 	var made := MatchSetup.new()
-	for key: String in ["map", "team", "own_bots", "enemy_bots", "own_skill", "enemy_skill", "time_limit", "capture_limit", "hold", "haul", "resupply", "classic_flag"]:
+	for key: String in ["map", "team", "own_bots", "enemy_bots", "own_skill", "enemy_skill", "time_limit", "capture_limit", "hold", "haul", "resupply", "classic_flag", "seed"]:
 		made.set(key, get(key))
 	return made

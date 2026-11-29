@@ -144,6 +144,7 @@ func _station_and_spawn() -> void:
 	checks.check(mate.spawn_hull == dray.entity_id, "a command picks the Dray to respawn at")
 	game.damage(mate, 1000.0, enemy.entity_id, Weapon.DISC, mate.global_position)
 	game.damage(other, 1000.0, enemy.entity_id, Weapon.DISC, other.global_position)
+	_pending_spawn_pick(mate, dray)
 	await ticks(int(Match.RESPAWN_DELAY * 60.0) + 10)
 	checks.check(not mate.dead and mate.global_position.distance_to(dray.global_position) < 6.0, "it respawns beside the Dray (%.1f m off)" % mate.global_position.distance_to(dray.global_position))
 	checks.check(not other.dead and other.global_position.distance_to(BASE_SPAWN) < 1.0, "one with no pick respawns at the base")
@@ -196,6 +197,32 @@ func _station_and_spawn() -> void:
 	checks.check(pad.remaining > 0.0 and pad.remaining <= Vehicle.RESPAWN[Vehicle.Kind.DRAY], "its pad makes a new one after %.0f s" % Vehicle.RESPAWN[Vehicle.Kind.DRAY])
 	game.queue_free()
 	await process_frame
+
+
+## Online the soldier's spawn_hull only changes when a snapshot comes, so
+## the local input keeps its pick while dead, cycles on from it and the HUD
+## shows it. The match here never runs the commands, as a server not heard
+## from yet.
+func _pending_spawn_pick(mate: Soldier, dray: Vehicle) -> void:
+	var input := LocalInput.new()
+	input.soldier = mate
+	var hud := Hud.new(false)
+	hud.soldier = mate
+	hud.game = game
+	hud.input = input
+	input.cycle_spawn()
+	var sent := input.make_command(1.0 / 60.0)
+	checks.check(sent.spawn == 0 and input.spawn_choice() == 0 and mate.spawn_hull == dray.entity_id and hud.spawn_label().contains("Base"), "a pick not yet in a snapshot is sent and shown (%s)" % hud.spawn_label())
+	input.cycle_spawn()
+	checks.check(input.make_command(1.0 / 60.0).spawn == dray.entity_id and input.spawn_choice() == dray.entity_id and hud.spawn_label().contains("Dray"), "a second pick cycles on from the first, not from the soldier's")
+	mate.spawn_hull = 0
+	checks.check(input.make_command(1.0 / 60.0).spawn == dray.entity_id and input.spawn_choice() == dray.entity_id, "a snapshot with only the first pick keeps the second")
+	mate.dead = false
+	checks.check(input.make_command(1.0 / 60.0).spawn == -1 and input.spawn_choice() == 0, "alive again, the pick is dropped for the soldier's own")
+	mate.dead = true
+	mate.spawn_hull = dray.entity_id
+	hud.free()
+	input.free()
 
 
 func _slope() -> void:

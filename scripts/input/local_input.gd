@@ -51,8 +51,9 @@ var _order_arg := 0
 var _order_point := Vector2.ZERO
 ## A loadout picked on the loadout screen, sent in the next command.
 var _loadout: Dictionary = {}
-## A respawn spot picked while dead (see PlayerCommand.spawn), sent in the
-## next command.
+## A respawn spot picked while dead (see PlayerCommand.spawn), or -1. It's
+## sent in each command and shown until the soldier is alive again, as online
+## the soldier's spawn_hull only takes it when a snapshot comes back.
 var _spawn := -1
 ## While true, as when the loadout screen is open, commands only keep looking
 ## where they were and carry orders and loadouts.
@@ -126,12 +127,25 @@ func cycle_spawn() -> void:
 
 
 ## Where the soldier will respawn now: an open Dray's hull id, or 0 for the
-## base. A pick not sent yet counts.
+## base. A pick the server hasn't agreed to yet counts.
 func spawn_choice() -> int:
 	if soldier == null or soldier.game == null:
 		return 0
-	var wanted := _spawn if _spawn >= 0 else soldier.spawn_hull
+	var wanted := _pending_spawn()
+	if wanted < 0:
+		wanted = soldier.spawn_hull
 	return wanted if soldier.game.spawn_dray(soldier.team, wanted) != null else 0
+
+
+## The pick made while dead, or -1. It's dropped once it's no longer an
+## open Dray or once the soldier is alive again. It's kept after the soldier
+## has it, since a snapshot can bring back an earlier pick.
+func _pending_spawn() -> int:
+	if _spawn < 0:
+		return -1
+	if soldier == null or soldier.game == null or not soldier.dead or (_spawn != 0 and soldier.game.spawn_dray(soldier.team, _spawn) == null):
+		_spawn = -1
+	return _spawn
 
 
 ## V and the D-pad up open the menu; while it's open the number keys pick from
@@ -258,8 +272,7 @@ func make_command(delta: float) -> PlayerCommand:
 	_order_arg = 0
 	command.loadout = _loadout
 	_loadout = {}
-	command.spawn = _spawn
-	_spawn = -1
+	command.spawn = _pending_spawn()
 	if held_off:
 		_next_presses = 0
 		_prev_presses = 0

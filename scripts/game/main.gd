@@ -57,7 +57,13 @@ func _ready() -> void:
 	var haul: bool = setup.haul if connection == null else connection.initial.get("flags", {}).has(Flag.NEUTRAL)
 	var resupply := setup.resupply if connection == null else false
 	var classic_flag: bool = setup.classic_flag if connection == null else connection.classic_flag
-	game = ArenaMatch.make(self, map, minutes, captures, 1, 8, hold, resupply, classic_flag, haul)
+	# Online the seed comes from the server's snapshot.
+	var match_seed := 1
+	if connection == null:
+		match_seed = setup.seed
+		if match_seed == MatchSetup.RANDOM_SEED:
+			match_seed = MatchSetup.forced_seed if MatchSetup.forced_seed != MatchSetup.RANDOM_SEED else randi_range(1, 0x7fffffff)
+	game = ArenaMatch.make(self, map, minutes, captures, match_seed, 8, hold, resupply, classic_flag, haul)
 	game.match_over.connect(_on_match_over)
 	input = LocalInput.new()
 	add_child(input)
@@ -103,6 +109,7 @@ func _ready() -> void:
 	add_child(layer)
 	hud = Hud.new(ladder_round != BotLadder.Round.NONE)
 	hud.soldier = player
+	hud.input = input
 	hud.watch(game)
 	hud.restart_requested.connect(restart)
 	hud.menu_requested.connect(quit_to_menu)

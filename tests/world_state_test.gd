@@ -74,6 +74,7 @@ func _run() -> void:
 	await _check_skiing()
 	await _check_match(spec)
 	_check_snapshots(spec)
+	_check_shot_drift()
 	checks.finish(self)
 
 
@@ -246,3 +247,64 @@ func _check_snapshots(spec: MapSpec) -> void:
 	steady.step(steady.tick + 600)
 	checks.check([joined.tide_cm, joined.wind_dm, joined.sight] == [steady.tide_cm, steady.wind_dm, steady.sight],
 		"a client works the tide, wind and visibility out from the seed and the tick")
+
+
+## Online, a shot between snapshots is drawn carried on by the same gravity,
+## wind and drag the server steps it with, from where it was drawn before.
+func _check_shot_drift() -> void:
+	var game := Match.new(3)
+	game.world_state.wind_dm = Vector2i(100, 0)
+	var replica := MatchReplica.new()
+	replica.game = game
+	var shot := Projectile.new()
+	shot.id = 1
+	shot.weapon = Weapon.MORTAR
+	shot.position = Vector3(0.0, 50.0, 0.0)
+	shot.velocity = Vector3(0.0, 20.0, -30.0)
+	shot.age = 1.0
+	var weapon := Weapon.all[Weapon.MORTAR]
+	var delta := 1.0 / 60.0
+	var at := shot.position
+	var velocity := shot.velocity
+	var ticks := 4
+	for k in ticks:
+		velocity += Vector3.DOWN * weapon.gravity * delta
+		velocity += game.world_state.wind_at(at) * weapon.wind * delta
+		if weapon.drag > 0.0:
+			velocity *= maxf(1.0 - weapon.drag * delta, 0.0)
+		at += velocity * delta
+	var drawn := replica.projectile_ahead(shot, shot.position, ticks * delta)
+	checks.check(drawn.distance_to(at) < 0.05, "a shot is drawn where the server steps it (%.3f m off)" % drawn.distance_to(at))
+	var still := game.world_state.wind_dm
+	game.world_state.wind_dm = Vector2i.ZERO
+	var calm := replica.projectile_ahead(shot, shot.position, ticks * delta)
+	game.world_state.wind_dm = still
+	checks.check(drawn.x - calm.x > 0.001, "the wind carries a drawn mortar shell along (%.3f m)" % (drawn.x - calm.x))
+	var before := Vector3(0.5, 50.0, 0.0)
+	replica.shot_origins = {1: before}
+	replica.elapsed = 0.0
+	checks.check(replica.projectile_position(shot).distance_to(before) < 0.001, "a new snapshot doesn't move a drawn shot")
+	replica.elapsed = MatchReplica.SNAP_SECONDS
+	checks.check(replica.projectile_position(shot).distance_to(shot.position) < 0.001, "after a snapshot's time it's at the snapshot, a snapshot behind like the soldiers")
+	replica.elapsed = MatchReplica.SNAP_SECONDS * 3.0
+	checks.check(replica.projectile_position(shot).distance_to(shot.position) < 0.001, "a late snapshot doesn't carry it past the last one")
+	replica.shot_origins = {}
+	replica.elapsed = MatchReplica.SNAP_SECONDS * 0.5
+	checks.check(replica.projectile_position(shot).distance_to(replica.projectile_ahead(shot, shot.position, -MatchReplica.SNAP_SECONDS * 0.5)) < 0.001, "between snapshots it's on the arc")
+	# A young shot's muzzle offset fades along the same clock, so the next
+	# snapshot starts where this one left off.
+	shot.age = 0.05
+	shot.muzzle_offset = Vector3(0.3, -0.2, 0.0)
+	replica.elapsed = MatchReplica.SNAP_SECONDS
+	var left_off := replica.projectile_position(shot)
+	var next := Projectile.new()
+	next.id = 1
+	next.weapon = shot.weapon
+	next.muzzle_offset = shot.muzzle_offset
+	next.age = shot.age + MatchReplica.SNAP_SECONDS
+	next.velocity = shot.velocity + (Vector3.DOWN * weapon.gravity + game.world_state.wind_at(shot.position) * weapon.wind) * MatchReplica.SNAP_SECONDS
+	next.position = replica.projectile_ahead(shot, shot.position, MatchReplica.SNAP_SECONDS)
+	replica.shot_origins = {}
+	replica.elapsed = 0.0
+	checks.check(replica.projectile_position(next).distance_to(left_off) < 0.02, "a young shot's muzzle offset doesn't step at a snapshot (%.3f m)" % replica.projectile_position(next).distance_to(left_off))
+	game.free()

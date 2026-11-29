@@ -122,10 +122,44 @@ func render(delta: float) -> void:
 			flag.global_transform = pose[0].interpolate_with(pose[1], weight)
 
 
+## Where to draw a shot between snapshots, a snapshot behind like the
+## soldiers: on the arc through its latest snapshot that the same gravity,
+## wind and drag Match._step_projectiles() uses give, and never past that
+## snapshot, with the gap from where it was drawn before the snapshot closing
+## over one snapshot. Only for drawing.
 func projectile_position(shot: Projectile) -> Vector3:
-	var target := shot.visual_position()
-	var start: Vector3 = shot_origins.get(shot.id, target - shot.velocity * minf(SNAP_SECONDS, shot.age))
-	return start.lerp(target, clampf(elapsed / SNAP_SECONDS, 0.0, 1.0))
+	var weight := clampf(elapsed / SNAP_SECONDS, 0.0, 1.0)
+	var first := _shot_time(shot, 0.0)
+	var on_arc := _shot_on_arc(shot, first)
+	var start: Vector3 = shot_origins.get(shot.id, on_arc)
+	return _shot_on_arc(shot, _shot_time(shot, elapsed)) + (start - on_arc) * (1.0 - weight)
+
+
+## Seconds from the latest snapshot to draw a shot at, so many seconds after
+## it came: a snapshot behind, no earlier than when it was fired and no later
+## than the snapshot.
+func _shot_time(shot: Projectile, since: float) -> float:
+	return clampf(since - SNAP_SECONDS, -shot.age, 0.0)
+
+
+## A shot on its arc t seconds from the latest snapshot, with its muzzle
+## offset faded for its age then.
+func _shot_on_arc(shot: Projectile, t: float) -> Vector3:
+	var fade := maxf(1.0 - (shot.age + t) / Projectile.OFFSET_FADE, 0.0)
+	return projectile_ahead(shot, shot.position, t) + shot.muzzle_offset * fade
+
+
+## A shot's position from at, t seconds on in flight, or back for a
+## negative t.
+func projectile_ahead(shot: Projectile, at: Vector3, t: float) -> Vector3:
+	var weapon := Weapon.all[shot.weapon]
+	var pull := Vector3.DOWN * weapon.gravity
+	if weapon.wind > 0.0:
+		pull += game.world_state.wind_at(shot.position) * weapon.wind
+	var moved := shot.velocity * t + pull * (0.5 * t * t)
+	if weapon.drag > 0.0:
+		moved *= maxf(1.0 - 0.5 * weapon.drag * t, 0.0)
+	return at + moved
 
 
 func events(voice: Callable) -> void:

@@ -46,6 +46,9 @@ const STORM_WARNING := 30.0
 
 var soldier: Soldier
 var device := LocalInput.Device.KEYBOARD
+## The local input, read for the respawn spot you've picked, which online
+## shows before the server's snapshot has it.
+var input: LocalInput
 var game: Match
 ## The touch controls, which the HUD keeps clear of while they show.
 var touch: TouchControls
@@ -436,9 +439,17 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## Where you'll respawn: an open Dray's hull id or 0 for the base, from the
+## input's pick when it drives this soldier.
+func _spawn_choice() -> int:
+	if input != null and input.soldier == soldier:
+		return input.spawn_choice()
+	return soldier.spawn_hull
+
+
 ## The SPAWN button's words: where you'll respawn, and its key.
 func spawn_label() -> String:
-	var at := "Dray" if game.spawn_dray(soldier.team, soldier.spawn_hull) != null else "Base"
+	var at := "Dray" if game.spawn_dray(soldier.team, _spawn_choice()) != null else "Base"
 	match device:
 		LocalInput.Device.KEYBOARD: return "Spawn: %s [E]" % at
 		LocalInput.Device.GAMEPAD: return "Spawn: %s [X]" % at
@@ -1100,6 +1111,7 @@ func _draw_dray_markers(u: float) -> void:
 	if camera == null:
 		return
 	var bounds := Rect2(Vector2(85 * u, _top_edge + 20 * u), Vector2(size.x - 170 * u, size.y * 0.72 - _top_edge))
+	var spawn_at := _spawn_choice()
 	for hull in game.spawn_drays(soldier.team):
 		if hull.entity_id == soldier.vehicle_id:
 			continue
@@ -1113,7 +1125,7 @@ func _draw_dray_markers(u: float) -> void:
 		elif not bounds.has_point(at):
 			continue
 		var colour := Palette.team(hull.team)
-		var chosen := soldier.dead and soldier.spawn_hull == hull.entity_id
+		var chosen := soldier.dead and spawn_at == hull.entity_id
 		var half := (11.0 if chosen else 8.0) * u
 		var box := Rect2(at - Vector2(half, half), Vector2(half, half) * 2.0)
 		draw_rect(box.grow(2.0 * u), InkUi.INK, false, 3.0 * u)

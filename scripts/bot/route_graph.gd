@@ -32,6 +32,12 @@ const POD := "pod"
 const DROP := "drop"
 const HOLD := "hold"
 
+## auto_link_pairs() samples its batches on WorkerThreadPool when true, one
+## after another on this thread when false, for the same links. Off, since
+## Godot 4.7's GDScript can crash when two threads run a line for the first
+## time at once (see BotDirector.threads).
+static var threads := false
+
 ## Energy a jet climb costs per metre of height, from standing. The jet lifts
 ## you at about 8 m/s on average and drains 40 a second.
 const ENERGY_PER_METRE := 5.0
@@ -435,8 +441,8 @@ func auto_link(max_length: float, surface: Callable, blocked: Callable, step := 
 ## holds each point's twin on a map mirrored in x (or -1), and a pair's twin
 ## gets the same links without sampling again. Links come out a to b, then
 ## b to a. Given sampling, the ground as GameMap.route_sampling() gives it,
-## the pairs are sampled from that on worker threads instead of through
-## surface and blocked, with the same links in the same order.
+## the pairs are sampled from that instead of through surface and blocked,
+## on worker threads if threads is on, with the same links in the same order.
 func auto_link_pairs(max_length: float, surface: Callable, blocked: Callable, step: float, coarse_step: float, near: Callable, mirror := PackedInt32Array(), sampling := {}) -> void:
 	var cells := {}
 	for k in points.size():
@@ -493,8 +499,8 @@ func auto_link_pairs(max_length: float, surface: Callable, blocked: Callable, st
 				_add_pair(ma, mb, both)
 
 
-## auto_link_pairs() with the sampling spread over worker threads, for the
-## same links in the same order. The pairs are listed in the plain loop's
+## auto_link_pairs() sampling from the ground data, in batches spread over
+## worker threads if threads is on, for the same links in the same order. The pairs are listed in the plain loop's
 ## order, then sampled in batches straight from the ground data in sampling
 ## (see GameMap.route_sampling()), copied for each batch, since script calls
 ## and shared arrays slow each other down across threads.
@@ -542,8 +548,11 @@ func _link_pairs_threaded(cells: Dictionary, max_length: float, step: float, coa
 			done.append(_profile_sampled(local_points[local_pairs[n + 1]], local_points[local_pairs[n + 2]], local, step if fine else coarse_step, fine))
 		for n in range(0, local_pairs.size(), 4):
 			results[local_pairs[n]] = done[n / 4]
-	if batches > 0:
+	if threads and batches > 0:
 		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(sample, batches))
+	else:
+		for batch in batches:
+			sample.call(batch)
 	for k in count:
 		var a := firsts[k]
 		var b := seconds[k]
