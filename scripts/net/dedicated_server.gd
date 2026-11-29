@@ -307,6 +307,8 @@ func _send(id: int, message: Dictionary, channel: int, reliable := false) -> voi
 	var data := MatchProtocol.encode(message)
 	if data.size() <= MatchProtocol.SNAPSHOT_MAX:
 		link.send(id, data, channel, reliable)
+	elif message.get("kind") == "welcome":
+		push_warning("Welcome for player %d is %d bytes, over the %d limit; they can't join." % [id, data.size(), MatchProtocol.SNAPSHOT_MAX])
 
 
 func _watch_events() -> void:
