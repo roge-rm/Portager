@@ -157,6 +157,10 @@ sensors/enable_gyroscope=true
 common/physics_ticks_per_second=60
 common/max_physics_steps_per_frame=3
 
+[portager]
+
+directory/url="https://play.hunke.ws/portager/servers"
+
 [rendering]
 
 environment/defaults/default_clear_color=Color(0.55, 0.7, 0.85, 1)

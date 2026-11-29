@@ -35,7 +35,7 @@ LAN discovery and direct connect work without a directory. To host a public list
 
 Game servers list themselves when their `.env` has `DIRECTORY_URL=https://your-directory.example/servers`, the shared `DIRECTORY_TOKEN` and a reachable `PUBLIC_HOST` or `PUBLIC_WS`. Use a `wss://` address for browsers. Share the token only with server operators you want listed. They can see and update the public server list without signing players in. The service removes entries after 100 seconds without a heartbeat.
 
-Players can paste the directory URL under **Online → Browse servers** and refresh. The list shows the map, mode, humans and slots, and measures the round trip to each responding server. A client build can ship with a default by setting `portager/directory/url` in Project Settings.
+Players can paste the directory URL under **Online → Browse servers** and refresh. The list shows the map, mode, humans and slots, and measures the round trip to each responding server. Builds ship with the public directory at `https://play.hunke.ws/portager/servers` as the default (`portager/directory/url` in Project Settings). Ask for its token to list a public server.
 
 ## Play in a browser
 
