@@ -93,6 +93,16 @@ const HAUL_SPAWN_COST := 14.0
 const GRAB_HEALTH_SHARE := 0.6
 ## How far a healthy teammate can be from the flag or pod for that, in metres.
 const GRAB_MATE_RANGE := 80.0
+const GRAB_MATE_SLACK := 25.0
+## An escort more than CATCH_UP_RANGE metres from the carrier it covers jets
+## to catch up. A carrier with nobody after it within PACE_THREAT metres eases
+## to running speed while its nearest helper is more than PACE_GAP metres
+## off but within PACE_REACH, until it's PACE_HOME metres from scoring.
+const CATCH_UP_RANGE := 30.0
+const PACE_GAP := 45.0
+const PACE_REACH := 220.0
+const PACE_THREAT := 55.0
+const PACE_HOME := 90.0
 ## Energy an escape jet needs to start; below it the bot stands and refills.
 const ESCAPE_ENERGY := 25.0
 ## An aggressive bot holding the middle goes after an enemy it's fighting
@@ -496,7 +506,7 @@ func work(delta: float) -> void:
 ## thread in bot order.
 func wanted_loadout() -> Loadout:
 	if not kit_picks.has(role):
-		kit_picks[role] = BotLoadouts.pick(role, personality, kit_rng, _ctf())
+		kit_picks[role] = BotLoadouts.pick(role, personality, kit_rng, _ctf(), game.haul())
 	var worn := BotLoadouts.loadout(kit_picks[role])
 	if role_slot != 0 or director.deploy_open[soldier.team].is_empty():
 		return worn
@@ -876,11 +886,16 @@ func _role_goal() -> Array:
 	var theirs_loose := theirs != null and (theirs.mode == Flag.Mode.DROPPED or theirs.mode == Flag.Mode.TOWED)
 	if pickup == team and own_loose:
 		return [Goal.RETURN_FLAG, own.at()]
+	# Hurt near their loose flag, it leaves it to a healthy teammate.
+	var hurt_mate := _grab_mate(theirs.at(), true) if theirs_loose and not own_loose else null
+	if hurt_mate != null and theirs.at().distance_to(pos) < RETURN_RANGE:
+		return [Goal.ESCORT, _escort_spot(hurt_mate)]
 	if pickup == 1 - team and theirs_loose:
 		return [Goal.TAKE_FLAG, theirs.at()]
 	var holding_theirs := theirs != null and theirs.mode == Flag.Mode.CARRIED
 	if own_loose:
-		if role in [Role.DEFENCE, Role.LIGHT_DEFENCE, Role.CHASE] or own.at().distance_to(pos) < RETURN_RANGE:
+		# Midfield too, since nobody scores while their own flag is away.
+		if role in [Role.DEFENCE, Role.LIGHT_DEFENCE, Role.CHASE, Role.MIDFIELD] or own.at().distance_to(pos) < RETURN_RANGE:
 			return [Goal.RETURN_FLAG, own.at()]
 	if theirs_loose and theirs.at().distance_to(pos) < RETURN_RANGE:
 		if role in [Role.OFFENCE, Role.ESCORT] or (theirs.mode == Flag.Mode.TOWED and pos.distance_to(game.stands[team]) < RETURN_RANGE):
@@ -905,6 +920,10 @@ func _role_goal() -> Array:
 		var covering_carrier := holding_theirs and not locked
 		var runner := game.soldier(theirs.carrier_id if covering_carrier else role_target)
 		if runner != null and not runner.dead:
+			# The runner went in and got hurt: the nearest healthy escort takes
+			# the flag instead.
+			if boss != null and not covering_carrier and not locked and role_target == boss.push_runner and boss.push_launched and _takes_over_grab(runner):
+				return [Goal.TAKE_FLAG, game.stands[1 - team] + Vector3.DOWN * 0.5]
 			# Escorts screen in front of the stand before the runner goes, and
 			# then stay with it.
 			if boss != null and not covering_carrier and not locked and role_target == boss.push_runner and not boss.push_launched:
@@ -958,12 +977,13 @@ func _role_goal() -> Array:
 				return [Goal.RALLY, _midfield_spot()]
 			# Their flag turret first, while it's up and powered.
 			var turret := director.asset_info(role_target)
-			if not turret.is_empty() and not turret.destroyed and turret.team != team and director.power[turret.team] and (boss == null or not boss.push_launched or role_slot % 2 == 1):
+			# Hurt, the runner takes the turret out too.
+			var hurt := soldier.health < soldier.tuning.health_max * GRAB_HEALTH_SHARE
+			if not turret.is_empty() and not turret.destroyed and turret.team != team and director.power[turret.team] and (boss == null or not boss.push_launched or role_slot % 2 == 1 or hurt):
 				return [Goal.RAID, turret.raid]
-			if boss == null or me != boss.push_runner:
-				var mate := _grab_mate(at)
-				if mate != null:
-					return [Goal.ESCORT, _escort_spot(mate)]
+			var mate := _grab_mate(at)
+			if mate != null:
+				return [Goal.ESCORT, _escort_spot(mate)]
 		return [Goal.TAKE_FLAG, at]
 	if role == Role.LIGHT_DEFENCE and boss != null:
 		var post := boss.watch_point(role_slot)
@@ -1054,6 +1074,9 @@ func _haul_goal() -> Array:
 				return [Goal.CHASE, where + velocity * lead]
 	var loose := pod.mode == Flag.Mode.DROPPED or (pod.mode == Flag.Mode.TOWED and holder != team)
 	if loose and (boss != null and boss.pickups.has(me) or pod.at().distance_to(pos) < RETURN_RANGE):
+		var mate := _grab_mate(pod.at(), true)
+		if mate != null:
+			return [Goal.ESCORT, _escort_spot(mate)]
 		return [Goal.TAKE_FLAG, pod.at()]
 	if role == Role.DEFENCE or role == Role.LIGHT_DEFENCE:
 		var ids := perception.contacts.keys()
@@ -1079,19 +1102,21 @@ func _haul_goal() -> Array:
 	return [Goal.MIDFIELD, _midfield_spot()]
 
 
-## While this bot is hurt, the nearest healthy teammate on foot that's
-## closer to a flag or pod at a spot than it is, within GRAB_MATE_RANGE, to
-## leave the grab to; else null.
-func _grab_mate(at: Vector3) -> Soldier:
+## While this bot is hurt, the nearest healthy teammate on foot within
+## GRAB_MATE_RANGE of a flag or pod at a spot, and no more than GRAB_MATE_SLACK
+## metres further from it than this bot, to leave the grab to; else null.
+## Lying loose, anyone within RETURN_RANGE goes for it.
+func _grab_mate(at: Vector3, loose := false) -> Soldier:
 	if soldier.health >= soldier.tuning.health_max * GRAB_HEALTH_SHARE:
 		return null
 	var mine := soldier.at().distance_to(at)
 	var best: Soldier = null
-	var best_distance := minf(mine, GRAB_MATE_RANGE)
+	var best_distance := minf(mine + GRAB_MATE_SLACK, RETURN_RANGE if loose else GRAB_MATE_RANGE)
 	for brain in director.brains:
 		var other := brain.soldier
 		# Only roles that go for it themselves, or the two could wait on each other.
-		var grabs := brain.role == Role.OFFENCE or (game.haul() and brain.role in [Role.ESCORT, Role.CHASE])
+		var grabs := loose or brain.role == Role.OFFENCE or (game.haul() and brain.role in [Role.ESCORT, Role.CHASE]) \
+				or (brain.role == Role.ESCORT and brain.role_target == soldier.entity_id)
 		if brain == self or other.team != soldier.team or other.dead or other.vehicle_id != 0 or not grabs:
 			continue
 		if other.health < other.tuning.health_max * GRAB_HEALTH_SHARE:
@@ -1101,6 +1126,30 @@ func _grab_mate(at: Vector3) -> Soldier:
 			best = other
 			best_distance = distance
 	return best
+
+
+## True for the healthy escort of a hurt runner nearest their flag at home,
+## within GRAB_MATE_RANGE, which takes the flag in its place.
+func _takes_over_grab(runner: Soldier) -> bool:
+	var theirs: Flag = game.flags.get(1 - soldier.team)
+	if theirs == null or theirs.mode != Flag.Mode.HOME or soldier.vehicle_id != 0:
+		return false
+	if runner.health >= runner.tuning.health_max * GRAB_HEALTH_SHARE or soldier.health < soldier.tuning.health_max * GRAB_HEALTH_SHARE:
+		return false
+	var stand: Vector3 = game.stands[1 - soldier.team]
+	var mine := soldier.at().distance_to(stand)
+	if mine > GRAB_MATE_RANGE:
+		return false
+	for brain in director.brains:
+		var other := brain.soldier
+		if brain == self or other.team != soldier.team or other.dead or other.vehicle_id != 0 or brain.role != Role.ESCORT or brain.role_target != runner.entity_id:
+			continue
+		if other.health < other.tuning.health_max * GRAB_HEALTH_SHARE:
+			continue
+		var distance := other.at().distance_to(stand)
+		if distance < mine or (distance == mine and other.entity_id < soldier.entity_id):
+			return false
+	return true
 
 
 ## A spot round a point for a slot, spread on a ring 10 m out.
@@ -1220,7 +1269,7 @@ func _pass_flag(command: PlayerCommand) -> void:
 
 ## Hurt, under fire or with a climb ahead on its route.
 func _wants_to_pass() -> bool:
-	if combat.hurt_recently(game.tick) or soldier.health < low_health():
+	if combat.hurt_recently(game.tick) or soldier.health < low_health() or soldier.health < soldier.tuning.health_max * GRAB_HEALTH_SHARE:
 		return true
 	var pos := soldier.at()
 	var gone := 0.0
@@ -1248,6 +1297,7 @@ func open_mate() -> int:
 	var my_home := pos.distance_to(home)
 	var boss := director.commander(team)
 	var calls := game.team_calls.active(team)
+	var hurt := soldier.health < soldier.tuning.health_max * GRAB_HEALTH_SHARE
 	var best := 0
 	var best_score := -INF
 	var ids := game.entities.keys()
@@ -1263,11 +1313,13 @@ func open_mate() -> int:
 			continue
 		var gain := my_home - at.distance_to(home)
 		var drop := pos.y - at.y
-		if gain < PASS_GAIN and drop < PASS_DROP:
+		# Hurt, it passes to a healthy teammate whichever way they are.
+		var fresher := hurt and mate.health >= mate.tuning.health_max * GRAB_HEALTH_SHARE
+		if gain < PASS_GAIN and drop < PASS_DROP and not fresher:
 			continue
 		if boss != null and _enemy_near(boss, at):
 			continue
-		var score := gain + drop - flat * 0.2
+		var score := gain + drop - flat * 0.2 + (PASS_REACH if fresher else 0.0)
 		for call: Dictionary in calls.values():
 			if call.by == id and call.kind in [Orders.Kind.OPEN, Orders.Kind.PASS_TO_ME]:
 				score += 30.0
@@ -1327,6 +1379,51 @@ func _escort_spot(runner: Soldier) -> Vector3:
 		3:
 			spot += heading * 36.0
 	return spot
+
+
+## Our team's carrier of the flag or pod this bot can cover, or null.
+func _carrier_to_cover() -> Soldier:
+	var cargo := game.cargo_for(soldier.team)
+	if cargo == null or cargo.mode != Flag.Mode.CARRIED or cargo.carrier_id == soldier.entity_id:
+		return null
+	var carrier := game.soldier(cargo.carrier_id)
+	if carrier == null or carrier.dead or carrier.team != soldier.team:
+		return null
+	return carrier
+
+
+## True for an escort that's fallen behind the carrier it covers.
+func _behind_carrier() -> bool:
+	if goal != Goal.ESCORT or soldier.vehicle_id != 0:
+		return false
+	var carrier := _carrier_to_cover()
+	return carrier != null and soldier.at().distance_squared_to(carrier.at()) > CATCH_UP_RANGE * CATCH_UP_RANGE
+
+
+## Top speed for a carrier waiting for its escort to catch up, or INF. Only
+## with no enemy known near and while a helper on foot is on its way.
+func pace_limit() -> float:
+	if goal != Goal.CAPTURE or soldier.vehicle_id != 0 or not game.haul():
+		return INF
+	var at := soldier.at()
+	if at.distance_squared_to(goal_target) < PACE_HOME * PACE_HOME or combat.target_id != 0 or combat.hurt_recently(game.tick):
+		return INF
+	var boss := director.commander(soldier.team)
+	if boss == null:
+		return INF
+	for id: int in boss.known:
+		var seen: Vector3 = boss.known[id].position
+		if seen.distance_squared_to(at) < PACE_THREAT * PACE_THREAT:
+			return INF
+	var nearest := INF
+	for brain in director.brains:
+		var other := brain.soldier
+		if brain == self or other.team != soldier.team or other.dead or other.vehicle_id != 0 or brain.role in [Role.DEFENCE, Role.REPAIR, Role.SNIPER]:
+			continue
+		nearest = minf(nearest, other.at().distance_to(at))
+	if nearest <= PACE_GAP or nearest > PACE_REACH:
+		return INF
+	return soldier.tuning.run_speed
 
 
 ## Offence goes for a flag at home together: it waits at the rally point
@@ -1432,8 +1529,12 @@ func wants_run_boost(leg_distance: float, heading_error: float) -> bool:
 			heading_error < deg_to_rad(35.0) and leg_distance >= 25.0
 			and at.distance_squared_to(goal_target) > 65.0 * 65.0
 			and at.distance_squared_to(game.stands[1 - soldier.team]) > 100.0 * 100.0
-			and combat.target_id == 0 and not combat.hurt_recently(game.tick)
+			# The pod is slow, so its carrier jets on under fire too.
+			and (game.haul() or (combat.target_id == 0 and not combat.hurt_recently(game.tick)))
+			and pace_limit() == INF
 		)
+	if _behind_carrier():
+		return true
 	if goal == Goal.ESCORT and role_slot % 4 == 1 and _runner_is_fast():
 		# Jets to catch up with the draft spot.
 		return soldier.at().distance_squared_to(goal_target) > 7.0 * 7.0
@@ -1456,7 +1557,7 @@ func wants_run_boost(leg_distance: float, heading_error: float) -> bool:
 
 ## Slows to a stop at the end of the route, where a flag goal runs through.
 func slow_at_end() -> bool:
-	if goal == Goal.ESCORT and _runner_is_fast():
+	if goal == Goal.ESCORT and (_runner_is_fast() or _behind_carrier()):
 		return false
 	return goal not in [Goal.TAKE_FLAG, Goal.RETURN_FLAG, Goal.CHASE, Goal.BREAKOUT, Goal.FLAG_ENTRY]
 

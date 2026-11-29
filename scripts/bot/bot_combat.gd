@@ -70,6 +70,8 @@ const LOB_REACH := 12.0
 ## How far off the floor point, in metres, a shot through an opening may go.
 const LOB_SPOT := 0.5
 const RAID_SELF_DEFENCE := 25.0
+## How near their stand a push's runner and escorts go for its turrets, in metres.
+const PUSH_TURRET_REACH := 120.0
 
 ## The soldier being fought, or 0 for none.
 var target_id := 0
@@ -210,7 +212,8 @@ func think(brain: BotBrain) -> void:
 			best_score = score
 			best = id
 	var machine := _pick_asset(brain)
-	if machine != 0 and best != 0 and (brain.role != BotBrain.Role.GENERATOR or s.at().distance_to(perception.guess_position(best, game.tick)) < RAID_SELF_DEFENCE):
+	var keep_machine := brain.role == BotBrain.Role.GENERATOR or pushing(brain)
+	if machine != 0 and best != 0 and (not keep_machine or s.at().distance_to(perception.guess_position(best, game.tick)) < RAID_SELF_DEFENCE):
 		machine = 0
 	if machine != 0:
 		best = 0
@@ -253,6 +256,8 @@ func _pick_asset(brain: BotBrain) -> int:
 	var me := s.entity_id
 	var pos := s.at()
 	var raid := brain.role == BotBrain.Role.GENERATOR or (brain.role == BotBrain.Role.OFFENCE and brain.goal == BotBrain.Goal.RAID)
+	var push := pushing(brain)
+	var stand: Vector3 = brain.game.stands.get(1 - s.team, Vector3.INF)
 	var best := 0
 	var best_score := INF
 	var ids := brain.director.base_assets.keys()
@@ -273,6 +278,8 @@ func _pick_asset(brain: BotBrain) -> int:
 				score -= 100.0
 			elif id == brain.role_target:
 				score -= 50.0
+		elif push and info.kind == BaseAsset.Kind.TURRET and info.powered and info.centre.distance_to(stand) < BaseAsset.TURRET_RANGE and distance < BaseAsset.TURRET_RANGE + 10.0:
+			score -= 60.0 if shooting_me else 30.0
 		else:
 			if not shooting_me or hurt_by != id or not hurt_recently(brain.game.tick) or distance > BaseAsset.TURRET_RANGE:
 				continue
@@ -286,6 +293,22 @@ func _pick_asset(brain: BotBrain) -> int:
 			best_score = score
 			best = id
 	return best
+
+
+## True for the runner of a push under way and its escorts near their stand,
+## who shoot the turrets covering it before soldiers further off.
+static func pushing(brain: BotBrain) -> bool:
+	var boss := brain.director.commander(brain.soldier.team)
+	if boss == null or not boss.push_launched or brain.soldier.vehicle_id != 0:
+		return false
+	var me := brain.soldier.entity_id
+	if me != boss.push_runner and not (brain.role == BotBrain.Role.ESCORT and brain.role_target == boss.push_runner):
+		return false
+	var theirs: Flag = brain.game.flags.get(1 - brain.soldier.team)
+	if theirs == null or theirs.mode != Flag.Mode.HOME:
+		return false
+	var stand: Vector3 = brain.game.stands.get(1 - brain.soldier.team, Vector3.INF)
+	return brain.soldier.at().distance_squared_to(stand) < PUSH_TURRET_REACH * PUSH_TURRET_REACH
 
 
 ## True for shooting a generator through an opening from above: it has

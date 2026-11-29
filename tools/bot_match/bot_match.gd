@@ -15,6 +15,7 @@ extends Node
 ##                 comparing
 ##   --no-vehicles no vehicle pads, for comparing
 ##   --haul        play Haul with the neutral pod instead of flags
+##   --out PATH    write the report there instead
 ##   --crew-share N  share of living bots that can crew vehicles (0.25)
 ##   --no-waves    use the four-second respawn for comparison
 ##   --no-raids    the commanders send no raids on the enemy base
@@ -51,6 +52,10 @@ var build_parts := {}
 var build_counts := {}
 ## Every flag event, in order.
 var flag_events: Array[Dictionary] = []
+## Where the report goes, from --out, or empty for REPORTS.
+var out_path := ""
+## Carriers each second, from _observe_carriers.
+var carry_samples: Array[Dictionary] = []
 ## Base assets destroyed and repaired back to working, by kind name, and
 ## every such event in order.
 var destroyed := { "generator": 0, "turret": 0, "sensor": 0 }
@@ -91,6 +96,8 @@ func _ready() -> void:
 				minutes = float(args[k + 1])
 			"--skill0":
 				skills[0] = clampi(int(args[k + 1]), 0, BotDirector.SKILLS.size() - 1)
+			"--out":
+				out_path = args[k + 1]
 			"--crew-share":
 				BotVehicles.crew_share = float(args[k + 1])
 			"--skill1":
@@ -305,6 +312,40 @@ func _on_asset_event(asset_id: int, soldier_id: int, event: String) -> void:
 
 
 ## Living soldiers within 60 m of s, as [its team, the other team], s left out.
+## Each second, every carrier's health, speed, distance to where it scores
+## and teammates and enemies within 30 and 60 m and the nearest of each.
+func _observe_carriers() -> void:
+	for flag: Flag in game.flags.values():
+		if flag.mode != Flag.Mode.CARRIED:
+			continue
+		var s := game.soldier(flag.carrier_id)
+		if s == null:
+			continue
+		var at := s.global_position
+		var counts := [0, 0, 0, 0]
+		var nearest := [INF, INF]
+		for id: int in game.entities:
+			var other := game.soldier(id)
+			if other == null or other == s or other.dead:
+				continue
+			var d := other.global_position.distance_to(at)
+			var side := 0 if other.team == s.team else 1
+			nearest[side] = minf(nearest[side], d)
+			if d < 30.0:
+				counts[side * 2] += 1
+			if d < 60.0:
+				counts[side * 2 + 1] += 1
+		carry_samples.append({
+			"seconds": snappedf(game.tick / 60.0, 0.1),
+			"soldier": s.entity_id,
+			"health": snappedf(s.health, 1.0),
+			"speed": snappedf(s.velocity.length(), 0.1),
+			"to_score": snappedf(at.distance_to(game.score_point(s.team)), 1.0),
+			"mates": [counts[0], counts[1], snappedf(minf(nearest[0], 999.0), 1.0)],
+			"enemies": [counts[2], counts[3], snappedf(minf(nearest[1], 999.0), 1.0)],
+		})
+
+
 func _near_counts(s: Soldier) -> Array:
 	var counts := [0, 0]
 	for id: int in game.entities:
@@ -325,6 +366,7 @@ func _run() -> void:
 			_track_bots()
 			if game.tick % 60 == 0:
 				_observe_runner_support()
+				_observe_carriers()
 			if _vehicle_report != null:
 				_vehicle_report.observe()
 		if profile:
@@ -341,6 +383,8 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(REPORTS))
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
 	var path := ProjectSettings.globalize_path("%s/bots-%d-seed-%d-%s.json" % [REPORTS, bots, seed_value, stamp])
+	if not out_path.is_empty():
+		path = out_path
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify(report, "  "))
 	file.close()
@@ -498,6 +542,7 @@ func _report(ticks: int, wall: float) -> Dictionary:
 		"assets_repaired": repaired,
 		"asset_events": asset_events,
 		"carrier_lives": lives,
+		"carry_samples": carry_samples,
 		"commanders": commanders,
 		"totals": totals,
 		"teams": teams,

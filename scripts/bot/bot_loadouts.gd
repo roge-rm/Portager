@@ -28,9 +28,12 @@ const KITS: Array = [
 
 
 ## The kits a bot in a role with a personality chooses between.
-static func choices(role: int, personality: int, ctf := false) -> Array[int]:
+static func choices(role: int, personality: int, ctf := false, haul := false) -> Array[int]:
 	match role:
 		R.OFFENCE:
+			# The pod slows anyone, so its carriers go medium to last.
+			if haul:
+				return [Kit.MEDIUM_SHIELD, Kit.MEDIUM_AMMO]
 			# Runners are light for speed; careful ones go medium.
 			if personality == P.CAREFUL:
 				return [Kit.MEDIUM_SHIELD, Kit.MEDIUM_AMMO]
@@ -79,8 +82,8 @@ static func loadout(kit: int) -> Loadout:
 
 
 ## Picks one of the choices with rng.
-static func pick(role: int, personality: int, rng: RandomNumberGenerator, ctf := false) -> int:
-	var options := choices(role, personality, ctf)
+static func pick(role: int, personality: int, rng: RandomNumberGenerator, ctf := false, haul := false) -> int:
+	var options := choices(role, personality, ctf, haul)
 	return options[rng.randi_range(0, options.size() - 1)] if options.size() > 1 else options[0]
 
 

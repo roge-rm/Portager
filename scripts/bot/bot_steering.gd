@@ -129,6 +129,8 @@ func steer(brain: BotBrain, _delta: float) -> PlayerCommand:
 			if turn > deg_to_rad(60.0):
 				var corner := lerpf(25.0, CORNER_SPEED, clampf((turn - deg_to_rad(60.0)) / deg_to_rad(90.0), 0.0, 1.0))
 				limit = sqrt(corner * corner + 2.0 * BRAKE * to_target)
+	# A carrier eases off for its escort.
+	limit = minf(limit, brain.pace_limit())
 	var heading_error := vh.angle_to(dir) if speed > 2.0 else 0.0
 	var braking := speed > limit + 2.0 or (s.grounded and speed > 14.0 and heading_error > deg_to_rad(75.0))
 
