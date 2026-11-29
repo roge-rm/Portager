@@ -89,10 +89,10 @@ static func make_spec() -> MapSpec:
 		s.add_mirrored_site(RouteGraph.HIGH_GROUND, spot)
 	for angle in [-60.0, 60.0]:
 		s.add_mirrored_site(RouteGraph.SNIPER, Vector2.from_angle(deg_to_rad(angle)) * RIM_RADIUS)
-	# Haul's pod on the south ski run, a drop behind each base, and the hold
+	# Haul's pod on the south ski run, a drop out from each base, and the hold
 	# points on the north rim, the road across the floor and the south run.
 	s.add_site(RouteGraph.POD, -1, Vector2(0.0, 95.0))
-	s.add_base_site(RouteGraph.DROP, -30.0, -40.0)
+	s.add_drop_sites(-40.0)
 	for at in [Vector2(0.0, -RIM_RADIUS), Vector2(0.0, road_z(0.0)), Vector2(0.0, 95.0)]:
 		s.add_site(RouteGraph.HOLD, -1, at)
 

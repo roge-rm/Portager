@@ -83,10 +83,10 @@ static func make_spec() -> MapSpec:
 	for spot in [Vector2(RIM.y + 20.0, -45.0), Vector2(110.0, 0.0), Vector2(RELAY_X, cut_z(RELAY_X))]:
 		s.add_mirrored_site(RouteGraph.HIGH_GROUND, spot)
 	s.add_mirrored_site(RouteGraph.SNIPER, Vector2(300.0, berm_z(300.0)))
-	# Haul's pod on the pan between the wake and the berm, a drop behind each
+	# Haul's pod on the pan between the wake and the berm, a drop out from each
 	# base, and the hold points in the cut, the wake and on the berm.
 	s.add_site(RouteGraph.POD, -1, Vector2(0.0, 70.0))
-	s.add_base_site(RouteGraph.DROP, -30.0, -40.0)
+	s.add_drop_sites(-40.0)
 	for z in [cut_z(0.0), 0.0, berm_z(0.0)]:
 		s.add_site(RouteGraph.HOLD, -1, Vector2(0.0, z))
 

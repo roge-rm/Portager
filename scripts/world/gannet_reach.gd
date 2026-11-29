@@ -99,11 +99,11 @@ static func make_spec() -> MapSpec:
 	s.add_mirrored_site(RouteGraph.HIGH_GROUND, Vector2(120.0, -70.0))
 	for spot in [Vector2(120.0, -135.0), Vector2(260.0, -130.0)]:
 		s.add_mirrored_site(RouteGraph.SNIPER, spot)
-	# Haul's pod on the north bank by the causeway, a drop behind each base,
+	# Haul's pod on the north bank by the causeway, a drop out from each base,
 	# and the hold points on the cliff top, the causeway and the island, all
 	# above high water.
 	s.add_site(RouteGraph.POD, -1, Vector2(0.0, -42.0))
-	s.add_base_site(RouteGraph.DROP, -30.0, -40.0)
+	s.add_drop_sites(-40.0)
 	for at in [Vector2(0.0, -150.0), Vector2(0.0, 0.0), Vector2(0.0, 150.0)]:
 		s.add_site(RouteGraph.HOLD, -1, at)
 

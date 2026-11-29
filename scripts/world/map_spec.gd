@@ -131,6 +131,9 @@ var link_flat_step := 4.0
 var stand_normal := 0.64
 ## Baked route links, or "" to always build them at load.
 var routes_file := ""
+## How far each Haul drop sits from its base towards the middle, as a share
+## of the base's distance from it.
+const DROP_SHARE := 0.42
 
 
 ## Where a base-relative spot (along towards the other base, side in z) is
@@ -151,6 +154,12 @@ func flag_site(team: int) -> Vector2:
 
 func add_site(kind: String, team: int, at: Vector2) -> void:
 	sites.append({"kind": kind, "team": team, "at": at})
+
+
+## Each team's Haul drop, DROP_SHARE of the way from its base to the
+## middle and side metres off the centre line.
+func add_drop_sites(side: float) -> void:
+	add_base_site(RouteGraph.DROP, base_x * DROP_SHARE, side)
 
 
 ## A site at a base-relative spot, for both teams.

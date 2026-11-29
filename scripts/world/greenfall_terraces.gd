@@ -86,10 +86,10 @@ static func make_spec() -> MapSpec:
 	for spot in [Vector2(RELAY_X, spillway_z(RELAY_X)), Vector2(STEPS[1].x + 25.0, -90.0), Vector2(STEPS[0].x + 25.0, 120.0)]:
 		s.add_mirrored_site(RouteGraph.HIGH_GROUND, spot)
 	s.add_mirrored_site(RouteGraph.SNIPER, Vector2(300.0, -bank_z(300.0)))
-	# Haul's pod in the valley, a drop behind each base, and the hold points
+	# Haul's pod in the valley, a drop out from each base, and the hold points
 	# on the north bank, the valley floor and the spillway's middle bend.
 	s.add_site(RouteGraph.POD, -1, Vector2(0.0, -95.0))
-	s.add_base_site(RouteGraph.DROP, -30.0, -40.0)
+	s.add_drop_sites(-40.0)
 	for z in [-bank_z(0.0), -25.0, spillway_z(0.0)]:
 		s.add_site(RouteGraph.HOLD, -1, Vector2(0.0, z))
 

@@ -39,6 +39,7 @@ var game: Match
 var director: BotDirector
 var bots := 8
 var seed_value := 1
+var wave_seconds := 0.0
 var minutes := 5.0
 var check := false
 var skills: Array[int] = [BotDirector.NORMAL, BotDirector.NORMAL]
@@ -98,6 +99,8 @@ func _ready() -> void:
 				skills[0] = clampi(int(args[k + 1]), 0, BotDirector.SKILLS.size() - 1)
 			"--out":
 				out_path = args[k + 1]
+			"--wave":
+				wave_seconds = float(args[k + 1])
 			"--crew-share":
 				BotVehicles.crew_share = float(args[k + 1])
 			"--skill1":
@@ -135,7 +138,7 @@ func _ready() -> void:
 	if not no_base and not args.has("--no-vehicles"):
 		map.add_neutral_pads(game)
 	if not args.has("--no-waves"):
-		game.settings.respawn_wave_ticks = MatchSettings.CTF_RESPAWN_WAVE_TICKS
+		game.settings.respawn_wave_ticks = roundi(wave_seconds * 60.0) if wave_seconds > 0.0 else MatchSettings.CTF_RESPAWN_WAVE_TICKS
 	game.settings.capture_limit = 1000000
 	game.settings.time_limit = minutes * 60.0 + 10.0
 	game.start_clock()
