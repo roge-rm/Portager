@@ -385,11 +385,14 @@ func aim_on(aim: AimAssist.Aim) -> bool:
 
 
 ## With auto ski on, or always when `always` is true as with two thumbs on
-## touch, skis whenever you're faster than a run or in the air, unless
-## you're pulling back to brake.
+## touch, skis in the air or while jetting, and on the ground while you push
+## to move faster than a run. Letting go stops skiing and pulling back brakes.
 func _auto_ski(command: PlayerCommand, always := false) -> void:
 	if not (Settings.auto_ski or always) or soldier == null or command.move.y < -0.3:
 		return
+	if not soldier.grounded or command.buttons & PlayerCommand.JET:
+		command.buttons |= PlayerCommand.SKI
+		return
 	var speed := Vector2(soldier.velocity.x, soldier.velocity.z).length()
-	if not soldier.grounded or speed > soldier.tuning.run_speed + 1.0:
+	if command.move.length() > 0.3 and speed > soldier.tuning.run_speed + 1.0:
 		command.buttons |= PlayerCommand.SKI

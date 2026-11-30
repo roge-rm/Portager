@@ -380,10 +380,23 @@ func _match() -> void:
 	Settings.auto_ski = true
 	var player: Soldier = main.player
 	player.velocity = Vector3(20.0, 0.0, 0.0)
+	main.input.set_device(LocalInput.Device.KEYBOARD)
+	var grounded := player.grounded
+	player.grounded = true
+	Input.action_press("move_forward")
 	var command: PlayerCommand = main.input.make_command(1.0 / 60.0)
-	checks.check(command.buttons & PlayerCommand.SKI != 0, "auto ski skis when you're faster than a run")
-	Settings.auto_ski = false
+	checks.check(command.buttons & PlayerCommand.SKI != 0, "auto ski skis when you push on faster than a run")
+	Input.action_release("move_forward")
 	command = main.input.make_command(1.0 / 60.0)
+	checks.check(command.buttons & PlayerCommand.SKI == 0, "letting go stops auto ski on the ground")
+	player.grounded = false
+	command = main.input.make_command(1.0 / 60.0)
+	checks.check(command.buttons & PlayerCommand.SKI != 0, "and it skis in the air")
+	player.grounded = grounded
+	Settings.auto_ski = false
+	Input.action_press("move_forward")
+	command = main.input.make_command(1.0 / 60.0)
+	Input.action_release("move_forward")
 	checks.check(command.buttons & PlayerCommand.SKI == 0, "and doesn't with it off")
 	main.free()
 	MatchSetup.current = MatchSetup.new()
