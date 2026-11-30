@@ -14,8 +14,8 @@ const RENDER_SCALES: Array[float] = [0.5, 0.67, 0.8, 1.0]
 const LOOK_SPEEDS: Array[float] = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 const TOUCH_SIZES: Array[float] = [0.8, 0.9, 1.0, 1.15, 1.3]
 ## Opacity steps for the touch buttons; DEFAULT_TOUCH_OPACITY is the original look.
-const TOUCH_OPACITIES: Array[float] = [0.2, 0.3, 0.4, 0.55, 0.7, 0.85, 1.0]
-const DEFAULT_TOUCH_OPACITY := 0.55
+const TOUCH_OPACITIES: Array[float] = [0.2, 0.3, 0.4, 0.5, 0.55, 0.7, 0.85, 1.0]
+const DEFAULT_TOUCH_OPACITY := 0.5
 ## Gyro aim speeds, times the phone's own turn, with 0 for off.
 const GYRO_SPEEDS: Array[float] = [0.0, 0.5, 1.0, 1.5, 2.0]
 
@@ -67,6 +67,7 @@ static var touch_size := 1.0
 static var touch_opacity := DEFAULT_TOUCH_OPACITY
 ## Mirrors the touch controls left to right.
 static var touch_swap := false
+static var touch_low := false
 ## How touch works: 0 jets with the JET button only, 1 adds the move stick
 ## (double-tap and hold, or push past its ring), and TWO_THUMBS puts all
 ## movement on the stick and aiming and firing on the right thumb.
@@ -153,6 +154,7 @@ static func reset() -> void:
 	touch_size = 1.0
 	touch_opacity = DEFAULT_TOUCH_OPACITY
 	touch_swap = false
+	touch_low = false
 	touch_scheme = 0
 	gyro = 0.0
 	invert_gyro = false
@@ -198,6 +200,8 @@ static func value(setting: String) -> Variant:
 			return touch_opacity
 		"touch_swap":
 			return touch_swap
+		"touch_low":
+			return touch_low
 		"touch_scheme":
 			return touch_scheme
 		"gyro":
@@ -251,6 +255,8 @@ static func set_value(setting: String, to: Variant) -> void:
 			touch_opacity = to
 		"touch_swap":
 			touch_swap = to
+		"touch_low":
+			touch_low = to
 		"touch_scheme":
 			touch_scheme = to
 			# Two thumbs starts on medium aim assist unless you picked another.
@@ -294,6 +300,7 @@ static func load_file() -> void:
 		touch_size = clampf(file.get_value("controls", "touch_size", touch_size), 0.5, 2.0)
 		touch_opacity = clampf(file.get_value("controls", "touch_opacity", touch_opacity), 0.2, 1.0)
 		touch_swap = file.get_value("controls", "touch_swap", touch_swap)
+		touch_low = file.get_value("controls", "touch_low", touch_low)
 		touch_scheme = clampi(file.get_value("controls", "touch_scheme", touch_scheme), 0, TWO_THUMBS)
 		gyro = clampf(file.get_value("controls", "gyro", gyro), 0.0, 3.0)
 		invert_gyro = file.get_value("controls", "invert_gyro", invert_gyro)
@@ -329,6 +336,7 @@ static func save_file() -> void:
 	file.set_value("controls", "touch_size", touch_size)
 	file.set_value("controls", "touch_opacity", touch_opacity)
 	file.set_value("controls", "touch_swap", touch_swap)
+	file.set_value("controls", "touch_low", touch_low)
 	file.set_value("controls", "touch_scheme", touch_scheme)
 	file.set_value("controls", "gyro", gyro)
 	file.set_value("controls", "invert_gyro", invert_gyro)

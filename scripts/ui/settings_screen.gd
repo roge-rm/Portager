@@ -105,6 +105,7 @@ func _build() -> void:
 	_choice("Touch button opacity", "touch_opacity", Settings.TOUCH_OPACITIES, MenuKit.percents(Settings.TOUCH_OPACITIES))
 	_choice("Touch layout", "touch_swap", [false, true], ["Normal", "Swapped"])
 	_choice("Touch scheme", "touch_scheme", [0, 1, Settings.TWO_THUMBS], ["Jet button", "Stick and button", "Two thumbs"])
+	_toggle("Low buttons", "touch_low")
 	if OS.has_feature("mobile"):
 		var gyros: Array[String] = ["Off"]
 		gyros.append_array(MenuKit.percents(Settings.GYRO_SPEEDS.slice(1)))

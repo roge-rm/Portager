@@ -7,6 +7,8 @@ extends Control
 ## small PACK, GREN and MINE buttons, PASS while you carry the flag, and a
 ## small second FIRE just above the stick. JUMP, JET and the right FIRE sit
 ## close together on the right, with the small ones in the gaps round them.
+## The default layout puts them about halfway up the screen's sides, and
+## Settings.touch_low keeps the older one down in the corners.
 ## A touch that starts on JUMP or JET holds that button until it lifts, and
 ## also holds whichever of the three it's sliding over, so one thumb can jet
 ## and fire or ski and jet. A touch that starts on a FIRE button also looks
@@ -31,14 +33,17 @@ signal pause_pressed
 ## Left thumb movement for a full push, in design pixels.
 const STICK_REACH := 39.0
 ## The stick's ring when no thumb is on it: centre from the bottom left
-## corner and radius, and the thumb's radius, in design pixels.
+## corner (the low layout, then the middle one) and radius, and the thumb's
+## radius, in design pixels.
 const STICK_HOME := Vector2(89.0, 81.0)
+const STICK_HOME_MIDDLE := Vector2(100.0, 175.0)
 const STICK_RING := 55.0
 const STICK_THUMB := 20.0
 ## Name, command bit, distance of the centre from the bottom corner, radius,
 ## whether the corner is the left one, label size, fill and label colour.
-## Distances and sizes in design pixels. ORDERS is a box at the top right
-## instead, see orders_rect().
+## Distances and sizes in design pixels, for the low layout. MIDDLE_PLACES
+## has the default one. ORDERS is a box at the top right instead, see
+## orders_rect().
 const BUTTONS := [
 	["FIRE", PlayerCommand.FIRE, Vector2(66.0, 162.0), 42.0, false, 20, InkUi.PINK, InkUi.CREAM],
 	["JET", PlayerCommand.JET, Vector2(64.0, 64.0), 40.0, false, 19, InkUi.ORANGE, InkUi.INK],
@@ -78,11 +83,13 @@ const SLIDE_REACH := 1.3
 ## Design pixels the right cluster (FIRE, JET, JUMP and the small ones) takes in from the
 ## bottom right corner, and the stick and left FIRE from the bottom left.
 const RIGHT_SPAN := Vector2(186.0, 238.0)
+const RIGHT_SPAN_MIDDLE := Vector2(186.0, 280.0)
 const LEFT_WIDE := 150.0
 ## Most of the screen each side may take: the right cluster within the right
 ## 30% of the width and the lower 60% of the height, the left side within the
 ## left 25% of the width. Both keep the middle third clear.
 const RIGHT_SHARE := Vector2(0.3, 0.6)
+const RIGHT_SHARE_MIDDLE_Y := 0.75
 const LEFT_SHARE := 0.25
 ## On a phone or tablet, the most a design pixel can be in millimetres at
 ## 100%, so a big tablet doesn't get huge buttons. A 20:9 phone of about 400
@@ -93,6 +100,20 @@ const MM_PER_DESIGN := 0.22
 ## STICK_JET_PUSH times the ring's radius.
 const STICK_TAP_SECONDS := 0.3
 const STICK_JET_PUSH := 1.15
+## Places for the middle layout by BUTTONS index, like TWO_THUMBS_PLACES.
+## The radii and label sizes are the low layout's.
+const MIDDLE_PLACES := {
+	0: [Vector2(70.0, 200.0), 42.0, 20],
+	1: [Vector2(72.0, 108.0), 40.0, 19],
+	2: [Vector2(158.0, 150.0), 35.0, 17],
+	3: [Vector2(150.0, 250.0), 32.0, 16],
+	4: [Vector2(150.0, 236.0), 24.0, 13],
+	6: [Vector2(150.0, 72.0), 15.0, 10],
+	7: [Vector2(88.0, 262.0), 15.0, 10],
+	8: [Vector2(50.0, 262.0), 15.0, 10],
+	9: [Vector2(205.0, 205.0), 24.0, 12],
+	10: [Vector2(205.0, 205.0), 24.0, 12],
+}
 ## Places for Settings.TWO_THUMBS by BUTTONS index: distance of the centre
 ## from the bottom corner, radius and label size, in design pixels. The weapon strip's
 ## radius is half its height, see swap_rect().
@@ -215,9 +236,10 @@ func _short_side() -> float:
 func design_unit() -> float:
 	var s := _short_side() * scale_factor / InkUi.DESIGN_HEIGHT
 	s = minf(s, physical_cap())
-	var span := TWO_THUMBS_SPAN if two_thumbs() else RIGHT_SPAN
+	var span := TWO_THUMBS_SPAN if two_thumbs() else (RIGHT_SPAN_MIDDLE if _middle() else RIGHT_SPAN)
+	var share_y := RIGHT_SHARE_MIDDLE_Y if _middle() else RIGHT_SHARE.y
 	s = minf(s, size.x * RIGHT_SHARE.x / span.x)
-	s = minf(s, size.y * RIGHT_SHARE.y / span.y)
+	s = minf(s, size.y * share_y / span.y)
 	return minf(s, size.x * LEFT_SHARE / LEFT_WIDE)
 
 
@@ -240,11 +262,18 @@ static func two_thumbs() -> bool:
 	return Settings.touch_scheme == Settings.TWO_THUMBS
 
 
+## Whether the middle layout is in use: not Two thumbs and not touch_low.
+static func _middle() -> bool:
+	return not two_thumbs() and not Settings.touch_low
+
+
 ## A button's distance from its bottom corner, radius and label size in
 ## design pixels, for the scheme in use.
 func _place(k: int) -> Array:
 	if two_thumbs() and TWO_THUMBS_PLACES.has(k):
 		return TWO_THUMBS_PLACES[k]
+	if _middle() and MIDDLE_PLACES.has(k):
+		return MIDDLE_PLACES[k]
 	return [BUTTONS[k][2], BUTTONS[k][3], BUTTONS[k][5]]
 
 
@@ -297,8 +326,9 @@ func orders_rect() -> Rect2:
 ## The stick's ring when no thumb is on it, and its radius.
 func stick_home() -> Vector2:
 	var s := design_unit()
-	var x := STICK_HOME.x * s
-	return Vector2(size.x - x if Settings.touch_swap else x, size.y - STICK_HOME.y * s)
+	var home := STICK_HOME_MIDDLE if _middle() else STICK_HOME
+	var x := home.x * s
+	return Vector2(size.x - x if Settings.touch_swap else x, size.y - home.y * s)
 
 
 func stick_radius() -> float:
