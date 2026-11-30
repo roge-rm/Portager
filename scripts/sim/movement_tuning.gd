@@ -20,9 +20,9 @@ extends Resource
 
 @export_group("Skiing")
 ## Slowing on slopes while skiing, in m/s².
-@export var ski_friction := 0.4
+@export var ski_friction := 0.25
 ## Slowing on level ground while skiing, in m/s².
-@export var ski_flat_friction := 1.6
+@export var ski_flat_friction := 1.0
 ## Steering while skiing, towards where you push.
 @export var ski_steer_accel := 6.0
 ## Pushing only adds speed in a direction while you're slower than this in it.
@@ -61,7 +61,7 @@ extends Resource
 ## which would top out at 80 m/s on a 30° slope and past it falling, so the
 ## hard limit is what stops you. Low enough that speed keeps building over
 ## several hills.
-@export var drag_free_speed := 30.0
+@export var drag_free_speed := 36.0
 @export var drag := 0.004
 ## Hard limit on speed, in case something adds more than drag can take off.
 @export var max_speed := 80.0

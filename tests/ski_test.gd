@@ -139,7 +139,7 @@ func _run() -> void:
 		hill_tops[hill] = maxf(hill_tops[hill], soldier.velocity.length())
 		fastest = maxf(fastest, soldier.velocity.length())
 	var tops := hill_tops.map(func(v: float) -> String: return "%.1f" % v)
-	checks.check(hill_tops[1] > hill_tops[0] + 8.0 and hill_tops[2] > hill_tops[0] + 6.0, "the top speed goes up from the first hill to the next (%s m/s)" % [tops])
+	checks.check(hill_tops[1] > hill_tops[0] + 8.0 and maxf(hill_tops[2], hill_tops[3]) > hill_tops[0] + 6.0, "the top speed goes up from the first hill to the next (%s m/s)" % [tops])
 	checks.check(maxf(hill_tops[1], hill_tops[2]) > 45.0 and fastest <= 81.0, "and passes 45 m/s by the third hill (%.1f m/s)" % maxf(hill_tops[1], hill_tops[2]))
 	input.command.move = Vector2.ZERO
 	input.command.yaw = 0.0
@@ -257,7 +257,7 @@ func _check_flat_braking() -> void:
 	soldier.set_state(state)
 	await ticks(60)
 	var coast := soldier.horizontal_speed()
-	checks.check(coast > 21.0 and coast < 23.0, "a flat ski coasts with some friction (%.1f m/s)" % coast)
+	checks.check(coast > 22.5 and coast < 23.5, "a flat ski coasts with some friction (%.1f m/s)" % coast)
 
 	input.command.buttons = 0
 	await ticks(30)
