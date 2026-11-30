@@ -52,6 +52,8 @@ func cross(link: RouteGraph.Link, v0: float, e0: float, armour: int = SoldierBod
 	var run := t.run_speed
 	var d3 := link.distance
 	if link.must_jet:
+		if wall_over_tank(link.energy, link.steep, t.energy_max):
+			return Vector3(TOO_STEEP, run, 0.0)
 		# Walls slow you to running speed, and you may have to wait for energy.
 		var need_jet := BotSteering.wall_energy_for(armour, link.energy, t.energy_max)
 		var wait := 0.0
@@ -311,7 +313,9 @@ func step(search: Search, budget: int) -> bool:
 			# cross(), written out here as it's the inner loop.
 			var e_in := e0
 			var crossed: Vector3
-			if slot_must_jet[s] != 0:
+			if slot_must_jet[s] != 0 and wall_over_tank(slot_energy[s], slot_steep[s], energy_max):
+				crossed = Vector3(TOO_STEEP, run, 0.0)
+			elif slot_must_jet[s] != 0:
 				var need_jet := BotSteering.wall_energy_for(search.armour, slot_energy[s], energy_max)
 				var wait_jet := 0.0
 				if e_in < need_jet:
@@ -394,6 +398,13 @@ func step(search: Search, budget: int) -> bool:
 		at = came[at]
 	search.result.reverse()
 	return true
+
+
+## True if a wall link needs more than a tank of jet: its climb, or its
+## steep part where the ground rises above the link's ends on the way.
+## Partway up you'd fall back down.
+static func wall_over_tank(energy: float, steep: float, tank: float) -> bool:
+	return maxf(energy, steep * RouteGraph.ENERGY_PER_METRE) > tank
 
 
 ## Seconds for the straight line at GUESS_SPEED.

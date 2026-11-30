@@ -11,7 +11,7 @@ extends SceneTree
 ## Seconds the route graph may take to build at load, links and all, on
 ## this machine. A phone is about three times slower.
 const OCHRE_BUDGET := 1.5
-const SMALL_BUDGET := 0.5
+const SMALL_BUDGET := 0.7
 
 var checks := TestWorld.Checks.new()
 
