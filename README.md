@@ -46,7 +46,7 @@ Dan
 
 Portager is available for Android, Linux, Raspberry Pi OS, Windows and macOS. You can also play in a browser.
 
-[F-Droid](https://hunke.ws/fdroid/) · [apt repo](https://hunke.ws/apt/) · [Play in browser](https://hunke.ws/fdroid/play/portager/) · [GitHub releases](https://github.com/roge-rm/Portager/releases)
+[F-Droid](https://hunke.ws/fdroid/) · [apt repo](https://hunke.ws/apt/) · [Play in browser](https://play.hunke.ws/portager/) · [GitHub releases](https://github.com/roge-rm/Portager/releases)
 
 - Android 7.0 and up, on 32-bit or 64-bit ARM. Add my F-Droid repo and install Portager, or open the APK.
 - Debian 13 on 64-bit x86 and Raspberry Pi OS Trixie on 64-bit ARM. Add my apt repo and run `sudo apt install portager`, or download the matching Debian package and open it with your package installer. The x86 build needs OpenGL 3.3 and the Pi build uses OpenGL ES 3.0.

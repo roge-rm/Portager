@@ -41,7 +41,7 @@ Players can paste the directory URL under **Online → Browse servers** and refr
 
 Install the Godot 4.7.2 Web export template and run `tools/build-web.sh` from the repo. It exports to `build/web`, which the web container serves at `/play/`. The dashboard shows **Play in browser** when the export is there. The Web preset runs without WebAssembly threads, so it does not need cross-origin isolation headers.
 
-A standalone export opens the main menu. A dashboard link with `?server=...` opens Online with the server address filled in. The public build is at [Play in browser](https://hunke.ws/fdroid/play/portager/).
+A standalone export opens the main menu. A dashboard link with `?server=...` opens Online with the server address filled in. The public build is at [Play in browser](https://play.hunke.ws/portager/).
 
 Browsers require HTTPS for play over the network. Localhost works over HTTP. Put a TLS reverse proxy in front of the dashboard and proxy `/match` to the game's WebSocket port with WebSocket upgrades enabled. Set `PUBLIC_WS` in `.env` if the public WebSocket address differs.
 
