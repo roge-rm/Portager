@@ -7,12 +7,14 @@ extends RefCounted
 ## gently toward it. It only changes the yaw and pitch a command sends, never
 ## the sim. Main thread, outside the bot phase.
 
-enum Level { OFF, LOW, HIGH }
+## MEDIUM comes last so saved levels keep their numbers.
+enum Level { OFF, LOW, HIGH, MEDIUM }
 
 ## Share of look speed kept near an aim point, by level.
-const SLOWDOWN: Array[float] = [1.0, 0.6, 0.4]
-## Turn toward the aim point in radians per second by level: about 3° and 7°.
-const PULL: Array[float] = [0.0, 0.052, 0.122]
+const SLOWDOWN: Array[float] = [1.0, 0.6, 0.4, 0.5]
+## Turn toward the aim point in radians per second by level: about 3°, 7°
+## and 5°.
+const PULL: Array[float] = [0.0, 0.052, 0.122, 0.087]
 ## Look slows within this many metres of the aim point, held to an angle
 ## between SLOW_ANGLE_MIN and SLOW_ANGLE_MAX in radians (about 2° to 8°).
 const SLOW_RADIUS := 1.5

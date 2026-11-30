@@ -2,7 +2,8 @@ class_name SettingsScreen
 extends Control
 
 ## The settings: look speed for touch, mouse and gamepad, invert look, touch
-## control size, jet scheme, gyro aim on a phone or tablet, aim assist, auto ski, view distance, outlines, ski lines, wind streaks, render scale, commander
+## control size, touch scheme, gyro aim on a phone or tablet, aim assist,
+## auto ski, auto fire, view distance, outlines, ski lines, wind streaks, render scale, commander
 ## mode and the volumes, with Defaults to put them all back. Each change
 ## is saved and applied at once; `changed` tells a running match to pick up
 ## the ones that are its own.
@@ -10,7 +11,10 @@ extends Control
 signal changed
 signal closed
 
+const ASSIST_LEVELS := [AimAssist.Level.OFF, AimAssist.Level.LOW, AimAssist.Level.MEDIUM, AimAssist.Level.HIGH]
+
 var _rows: VBoxContainer
+var _assist_row: HBoxContainer
 
 
 func _init() -> void:
@@ -69,9 +73,16 @@ func _section(words: String) -> void:
 ## A row that sets a setting from a list of values.
 func _choice(words: String, setting: String, values: Array, labels: Array[String]) -> void:
 	var at := MenuKit.nearest(values, float(Settings.value(setting)))
-	_rows.add_child(MenuKit.stepper(words, labels, at, func(k: int) -> void:
+	var row := MenuKit.stepper(words, labels, at, func(k: int) -> void:
+		var assist := Settings.aim_assist
 		Settings.set_value(setting, values[k])
-		_saved(), "meter"))
+		_saved()
+		# Two thumbs can change aim assist too, so its row shows the new level.
+		if Settings.aim_assist != assist and _assist_row != null:
+			_assist_row.get_meta("show").call(ASSIST_LEVELS.find(Settings.aim_assist)), "meter")
+	_rows.add_child(row)
+	if setting == "aim_assist":
+		_assist_row = row
 
 
 func _toggle(words: String, setting: String) -> void:
@@ -93,14 +104,15 @@ func _build() -> void:
 	_choice("Touch controls size", "touch_size", Settings.TOUCH_SIZES, MenuKit.percents(Settings.TOUCH_SIZES))
 	_choice("Touch button opacity", "touch_opacity", Settings.TOUCH_OPACITIES, MenuKit.percents(Settings.TOUCH_OPACITIES))
 	_choice("Touch layout", "touch_swap", [false, true], ["Normal", "Swapped"])
-	_choice("Jet", "touch_scheme", [0, 1], ["Button", "Stick and button"])
+	_choice("Touch scheme", "touch_scheme", [0, 1, Settings.TWO_THUMBS], ["Jet button", "Stick and button", "Two thumbs"])
 	if OS.has_feature("mobile"):
 		var gyros: Array[String] = ["Off"]
 		gyros.append_array(MenuKit.percents(Settings.GYRO_SPEEDS.slice(1)))
 		_choice("Gyro aim", "gyro", Settings.GYRO_SPEEDS, gyros)
 		_toggle("Invert gyro", "invert_gyro")
-	_choice("Aim assist", "aim_assist", [0, 1, 2], ["Off", "Low", "High"])
+	_choice("Aim assist", "aim_assist", ASSIST_LEVELS, ["Off", "Low", "Medium", "High"])
 	_toggle("Auto ski", "auto_ski")
+	_toggle("Auto fire", "auto_fire")
 	_toggle("Commander mode", "commander_mode")
 	_section("Graphics")
 	var distances: Array[String] = []

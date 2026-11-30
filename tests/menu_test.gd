@@ -8,7 +8,10 @@ extends SceneTree
 ## The home screen's footnote follows the chosen match. Saved loadouts round
 ## trip through the settings file. Gyro aim turns only when on, and aim
 ## assist slows look near an enemy, pulls toward its lead and leaves the
-## mouse alone.
+## mouse alone. Two thumbs: a flick up the stick jumps, a still look touch
+## fires after a moment and a quick drag doesn't, FIRE with the disc fires
+## on release, a swipe along the weapon strip changes weapon, skiing is
+## automatic and auto fire is off until turned on.
 ## Uses its own settings file, not yours.
 ##   tools/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path . -s tests/menu_test.gd
 
@@ -93,7 +96,16 @@ func _settings_row() -> void:
 	checks.check(is_equal_approx(root.scaling_3d_scale, 0.8), "the Render scale row applies at once")
 	row = _row(screen, "Aim assist")
 	row.get_meta("step").call(1)
-	checks.check(Settings.aim_assist == 2, "the Aim assist row steps up to High")
+	checks.check(Settings.aim_assist == AimAssist.Level.MEDIUM, "the Aim assist row steps up to Medium")
+	row.get_meta("step").call(1)
+	checks.check(Settings.aim_assist == AimAssist.Level.HIGH, "and then to High")
+	row.get_meta("step").call(-2)
+	row = _row(screen, "Touch scheme")
+	row.get_meta("step").call(2)
+	var assist_words: String = _row(screen, "Aim assist").get_meta("value").words
+	checks.check(Settings.touch_scheme == Settings.TWO_THUMBS and Settings.aim_assist == AimAssist.Level.MEDIUM and assist_words == "MEDIUM",
+		"picking Two thumbs puts aim assist from Low to Medium and shows it (%s)" % assist_words)
+	checks.check(_row(screen, "Auto fire") != null and not Settings.auto_fire, "there's an Auto fire row, off to start with")
 	_pad_layout(screen)
 	screen._reset()
 	checks.check(not Settings.invert_look and Settings.view_distance == 1200.0 and root.scaling_3d_scale == 1.0, "Defaults puts everything back and applies it")
@@ -364,6 +376,7 @@ func _match() -> void:
 	await _check_stick_jet(main)
 	_check_gyro(main)
 	_check_aim_assist(main)
+	await _check_two_thumbs(main)
 	Settings.auto_ski = true
 	var player: Soldier = main.player
 	player.velocity = Vector3(20.0, 0.0, 0.0)
@@ -509,4 +522,196 @@ func _check_aim_assist(main: Node) -> void:
 	input.make_command(1.0 / 60.0)
 	var mouse_full := 10.0 * input.mouse_sensitivity * Settings.look_mouse
 	checks.check(is_equal_approx(wrapf(input.source.yaw - aim.yaw, -PI, PI), mouse_full), "aim assist leaves the mouse alone")
+	Settings.aim_assist = 1
+
+
+## A touch event straight to the touch controls, in their own space, so
+## time only passes when the check moves the clock on.
+func _touch(touch: TouchControls, index: int, at: Vector2, pressed := true) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.pressed = pressed
+	event.position = at
+	touch._input(event)
+
+
+func _drag(touch: TouchControls, index: int, at: Vector2, from: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = at
+	event.relative = at - from
+	touch._input(event)
+
+
+func _check_two_thumbs(main: Node) -> void:
+	var touch: TouchControls = main.touch
+	var input: LocalInput = main.input
+	var player: Soldier = main.player
+	var enemy: Soldier = main.enemy
+	input.set_device(LocalInput.Device.TOUCH)
+	Settings.touch_scheme = Settings.TWO_THUMBS
+	touch.release_all()
+	var s := touch.design_unit()
+	checks.check(not touch.button_shown(1) and not touch.button_shown(2), "two thumbs has no JET or JUMP on foot")
+
+	# A flick up and back jumps; pushes to run don't.
+	var home := touch.stick_home()
+	var flicked := func(steps: Array) -> bool:
+		touch._process(1.0)
+		touch.take_pulses()
+		_touch(touch, 0, home)
+		var was := home
+		for y: float in steps:
+			touch._process(0.03)
+			_drag(touch, 0, home + Vector2(0.0, y * s), was)
+			was = home + Vector2(0.0, y * s)
+		var jumped := touch.take_pulses() & PlayerCommand.JUMP != 0
+		_touch(touch, 0, was, false)
+		return jumped
+	checks.check(flicked.call([-12.0, -26.0, -10.0]), "a quick flick up and back jumps")
+	checks.check(not flicked.call([-20.0, -39.0, -45.0]), "a fast push forward to run doesn't jump")
+	checks.check(not flicked.call([20.0, 5.0, -25.0, -40.0]), "pulling back then pushing forward doesn't jump")
+	checks.check(not flicked.call([-25.0, -45.0, -37.0]), "settling back a little after a push doesn't jump")
+	touch._process(1.0)
+	_touch(touch, 0, home)
+	var at := home
+	for k in 8:
+		touch._process(0.05)
+		_drag(touch, 0, at + Vector2(0.0, -5.0 * s), at)
+		at += Vector2(0.0, -5.0 * s)
+	checks.check(touch.take_pulses() & PlayerCommand.JUMP == 0 and touch.stick.y > 0.9, "a slow push up runs without jumping")
+	_drag(touch, 0, home + Vector2(0.0, -touch.stick_radius() * 1.3), at)
+	checks.check(touch.buttons & PlayerCommand.JET != 0, "pushing past the ring jets")
+	_touch(touch, 0, home, false)
+
+	# Auto ski in two thumbs, with the setting off.
+	Settings.auto_ski = false
+	touch.release_all()
+	player.velocity = Vector3(20.0, 0.0, 0.0)
+	var command := input.make_command(1.0 / 60.0)
+	checks.check(command.buttons & PlayerCommand.SKI != 0, "two thumbs skis by itself when you're fast")
+	Settings.touch_scheme = 0
+	command = input.make_command(1.0 / 60.0)
+	checks.check(command.buttons & PlayerCommand.SKI == 0, "and the other schemes don't")
+	Settings.touch_scheme = Settings.TWO_THUMBS
+
+	# Hold still on the right to fire; a quick drag only looks.
+	var look_at := Vector2(touch.size.x * 0.6, touch.size.y * 0.4)
+	_touch(touch, 1, look_at)
+	touch._process(0.05)
+	checks.check(touch.buttons & PlayerCommand.FIRE == 0, "a look touch doesn't fire at once")
+	touch._process(0.15)
+	checks.check(touch.buttons & PlayerCommand.FIRE != 0, "held still for 0.15 s it fires")
+	_drag(touch, 1, look_at + Vector2(60.0 * s, 0.0), look_at)
+	touch._process(0.02)
+	checks.check(touch.buttons & PlayerCommand.FIRE != 0 and touch.take_look().x > 0.0, "and keeps firing while it drags to aim")
+	_touch(touch, 1, look_at, false)
+	touch._process(0.02)
+	checks.check(touch.buttons & PlayerCommand.FIRE == 0, "lifting it stops firing")
+	_touch(touch, 1, look_at)
+	_drag(touch, 1, look_at + Vector2(30.0 * s, 0.0), look_at)
+	touch._process(0.5)
+	checks.check(touch.buttons & PlayerCommand.FIRE == 0, "a quick drag looks without firing")
+	_touch(touch, 1, look_at, false)
+
+	# FIRE with the disc fires when you let go; with the chaingun while held.
+	player.weapon = player.weapons.find(Weapon.DISC)
+	var fire := touch.button_centre(0)
+	_touch(touch, 2, fire)
+	touch._process(0.3)
+	checks.check(touch.buttons & PlayerCommand.FIRE == 0, "holding FIRE with the disc doesn't fire yet")
+	touch.take_look()
+	_drag(touch, 2, fire + Vector2(-20.0 * s, 0.0), fire)
+	checks.check(touch.take_look().x < 0.0, "dragging from FIRE aims")
+	_touch(touch, 2, fire, false)
+	touch._process(0.01)
+	checks.check(touch.buttons & PlayerCommand.FIRE != 0, "letting go of FIRE with the disc fires")
+	touch._process(0.4)
+	checks.check(touch.buttons & PlayerCommand.FIRE == 0, "for one shot")
+	var chaingun := player.weapons.find(Weapon.CHAINGUN)
+	_touch(touch, 2, fire)
+	_touch(touch, 2, fire, false)
+	if chaingun >= 0:
+		player.weapon = chaingun
+	touch._process(0.01)
+	checks.check(chaingun >= 0 and touch.buttons & PlayerCommand.FIRE == 0, "switching weapon just after letting go cancels the shot")
+	player.weapon = player.weapons.find(Weapon.DISC)
+	var sniper := Weapon.all[Weapon.SNIPER]
+	var weapons_were := player.weapons.duplicate()
+	player.weapons[player.weapon] = Weapon.SNIPER
+	_touch(touch, 1, look_at)
+	touch._process(0.3)
+	checks.check(sniper != null and touch.buttons & PlayerCommand.FIRE == 0, "holding still with the sniper rifle doesn't fire")
+	_touch(touch, 1, look_at, false)
+	player.weapons = weapons_were
+	if chaingun >= 0:
+		player.weapon = chaingun
+		_touch(touch, 2, fire)
+		checks.check(touch.buttons & PlayerCommand.FIRE != 0, "FIRE with the chaingun fires while held")
+		_touch(touch, 2, fire, false)
+
+	# The weapon strip: swipe right for next, left for previous, tap for next.
+	var strip := touch.button_centre(TouchControls.WEAPON_BUTTON)
+	checks.check(touch.swap_rect().end.y < fire.y - touch.button_radius(0), "the weapon strip sits above FIRE")
+	touch.take_pulses()
+	_touch(touch, 3, strip)
+	_drag(touch, 3, strip + Vector2(25.0 * s, 0.0), strip)
+	_touch(touch, 3, strip + Vector2(25.0 * s, 0.0), false)
+	checks.check(touch.take_pulses() == PlayerCommand.NEXT_WEAPON, "a swipe right along the strip is the next weapon")
+	_touch(touch, 3, strip)
+	_drag(touch, 3, strip + Vector2(-25.0 * s, 0.0), strip)
+	_touch(touch, 3, strip + Vector2(-25.0 * s, 0.0), false)
+	checks.check(touch.take_pulses() == PlayerCommand.PREV_WEAPON, "a swipe left is the previous one")
+	_touch(touch, 3, strip)
+	_touch(touch, 3, strip, false)
+	checks.check(touch.take_pulses() == PlayerCommand.NEXT_WEAPON, "a tap on the strip is the next weapon")
+	var pack := touch.button_centre(TouchControls.PACK_BUTTON)
+	checks.check(touch.button_radius(TouchControls.PACK_BUTTON) == 22.0 * s and pack.y < touch.swap_rect().position.y, "PACK, GREN and MINE are bigger, in a row above the strip")
+
+	# Auto fire, with the chaingun on an enemy in front.
+	if chaingun >= 0:
+		player.weapon = chaingun
+		var up := player.global_position + Vector3.UP * 40.0
+		player.global_position = up
+		player.velocity = Vector3.ZERO
+		enemy.global_position = up + Vector3(0.0, 0.0, -25.0)
+		enemy.velocity = Vector3.ZERO
+		# Physics sees moved bodies after a step.
+		await ticks(2)
+		var aim := input.assist.find(player, 0.0, 0.0)
+		if aim != null:
+			input.source.yaw = aim.yaw
+			input.source.pitch = aim.pitch
+		touch.release_all()
+		command = input.make_command(1.0 / 60.0)
+		checks.check(aim != null and command.buttons & PlayerCommand.FIRE == 0, "auto fire is off to start with")
+		Settings.auto_fire = true
+		input.source.yaw = aim.yaw if aim != null else 0.0
+		input.source.pitch = aim.pitch if aim != null else 0.0
+		command = input.make_command(1.0 / 60.0)
+		checks.check(command.buttons & PlayerCommand.FIRE != 0, "with it on the chaingun fires on an enemy")
+		var mate: Soldier = null
+		for node: Node in main.game.entities.values():
+			var other := node as Soldier
+			if other != null and other != player and other.team == player.team and not other.dead:
+				mate = other
+		if mate != null:
+			var mate_was := mate.global_position
+			mate.global_position = up + Vector3(0.0, 0.0, -12.0)
+			await ticks(2)
+			aim = input.assist.find(player, 0.0, 0.0)
+			if aim == null:
+				aim = AimAssist.Aim.new()
+			input.source.yaw = aim.yaw
+			input.source.pitch = aim.pitch
+			command = input.make_command(1.0 / 60.0)
+			checks.check(command.buttons & PlayerCommand.FIRE == 0, "and not with a teammate in the way")
+			mate.global_position = mate_was
+		input.source.yaw = PI
+		input.source.pitch = 0.0
+		command = input.make_command(1.0 / 60.0)
+		checks.check(command.buttons & PlayerCommand.FIRE == 0, "and not looking away")
+		Settings.auto_fire = false
+	touch.release_all()
+	Settings.touch_scheme = 0
 	Settings.aim_assist = 1

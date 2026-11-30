@@ -67,16 +67,22 @@ static var touch_size := 1.0
 static var touch_opacity := DEFAULT_TOUCH_OPACITY
 ## Mirrors the touch controls left to right.
 static var touch_swap := false
-## How touch jets: 0 is the JET button only, 1 adds the move stick (double-tap
-## and hold, or push past its ring). More schemes can follow.
+## How touch works: 0 jets with the JET button only, 1 adds the move stick
+## (double-tap and hold, or push past its ring), and TWO_THUMBS puts all
+## movement on the stick and aiming and firing on the right thumb.
 static var touch_scheme := 0
+const TWO_THUMBS := 2
 ## Turning the phone turns your view, times this, with 0 for off. Touch only.
 static var gyro := 0.0
 static var invert_gyro := false
-## Aim assist for touch and the gamepad, an AimAssist.Level: 0 off, 1 low, 2 high.
+## Aim assist for touch and the gamepad, an AimAssist.Level: 0 off, 1 low,
+## 2 high, 3 medium.
 static var aim_assist := 1
 ## Skis for you whenever you're faster than a run or in the air.
 static var auto_ski := false
+## On touch, fires the chaingun or blaster while the crosshair is on an enemy
+## in range and in sight.
+static var auto_fire := false
 ## Lets you hand out your bots' roles from the order menu.
 static var commander_mode := false
 ## Volumes from 0 to 1.
@@ -152,6 +158,7 @@ static func reset() -> void:
 	invert_gyro = false
 	aim_assist = 1
 	auto_ski = false
+	auto_fire = false
 	commander_mode = false
 	sound_volume = 0.8
 	voice_volume = 0.8
@@ -201,6 +208,8 @@ static func value(setting: String) -> Variant:
 			return aim_assist
 		"auto_ski":
 			return auto_ski
+		"auto_fire":
+			return auto_fire
 		"commander_mode":
 			return commander_mode
 		"sound_volume":
@@ -244,6 +253,9 @@ static func set_value(setting: String, to: Variant) -> void:
 			touch_swap = to
 		"touch_scheme":
 			touch_scheme = to
+			# Two thumbs starts on medium aim assist unless you picked another.
+			if to == TWO_THUMBS and aim_assist == AimAssist.Level.LOW:
+				aim_assist = AimAssist.Level.MEDIUM
 		"gyro":
 			gyro = to
 		"invert_gyro":
@@ -252,6 +264,8 @@ static func set_value(setting: String, to: Variant) -> void:
 			aim_assist = to
 		"auto_ski":
 			auto_ski = to
+		"auto_fire":
+			auto_fire = to
 		"commander_mode":
 			commander_mode = to
 		"sound_volume":
@@ -280,11 +294,12 @@ static func load_file() -> void:
 		touch_size = clampf(file.get_value("controls", "touch_size", touch_size), 0.5, 2.0)
 		touch_opacity = clampf(file.get_value("controls", "touch_opacity", touch_opacity), 0.2, 1.0)
 		touch_swap = file.get_value("controls", "touch_swap", touch_swap)
-		touch_scheme = clampi(file.get_value("controls", "touch_scheme", touch_scheme), 0, 1)
+		touch_scheme = clampi(file.get_value("controls", "touch_scheme", touch_scheme), 0, TWO_THUMBS)
 		gyro = clampf(file.get_value("controls", "gyro", gyro), 0.0, 3.0)
 		invert_gyro = file.get_value("controls", "invert_gyro", invert_gyro)
-		aim_assist = clampi(file.get_value("controls", "aim_assist", aim_assist), 0, 2)
+		aim_assist = clampi(file.get_value("controls", "aim_assist", aim_assist), 0, AimAssist.Level.MEDIUM)
 		auto_ski = file.get_value("controls", "auto_ski", auto_ski)
+		auto_fire = file.get_value("controls", "auto_fire", auto_fire)
 		commander_mode = file.get_value("bots", "commander", commander_mode)
 		sound_volume = clampf(file.get_value("sound", "effects", sound_volume), 0.0, 1.0)
 		voice_volume = clampf(file.get_value("sound", "voices", voice_volume), 0.0, 1.0)
@@ -319,6 +334,7 @@ static func save_file() -> void:
 	file.set_value("controls", "invert_gyro", invert_gyro)
 	file.set_value("controls", "aim_assist", aim_assist)
 	file.set_value("controls", "auto_ski", auto_ski)
+	file.set_value("controls", "auto_fire", auto_fire)
 	file.set_value("bots", "commander", commander_mode)
 	file.set_value("sound", "effects", sound_volume)
 	file.set_value("sound", "voices", voice_volume)

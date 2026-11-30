@@ -14,6 +14,14 @@ extends Control
 ## right, opens the order menu, and while it's open a tap on it picks; the
 ## menu sits clear of the stick's half and the buttons. A small square pause
 ## button sits in the top left corner.
+## With Settings.TWO_THUMBS the left thumb does all moving: the stick jets
+## past its ring and jumps on a quick flick up, and skiing is automatic. JET
+## and JUMP only show as UP and DOWN in a flying vehicle. The right thumb
+## aims anywhere on the right, and a look touch held still for
+## HOLD_FIRE_SECONDS fires until it lifts. FIRE fires on release with the
+## disc, grenade launcher and mortar, and while held with the rest. The weapon
+## button is a strip above FIRE: swipe left or right for the previous or next
+## weapon, or tap for the next. PACK, GREN and MINE sit in a row above it.
 ## Sizes are design pixels on a 390 pixel high screen (InkUi), scaled by the
 ## shorter side of the screen times Settings.touch_size, then held to the
 ## caps below so the middle of the view stays clear on any screen shape.
@@ -85,6 +93,45 @@ const MM_PER_DESIGN := 0.22
 ## STICK_JET_PUSH times the ring's radius.
 const STICK_TAP_SECONDS := 0.3
 const STICK_JET_PUSH := 1.15
+## Places for Settings.TWO_THUMBS by BUTTONS index: distance of the centre
+## from the bottom corner, radius and label size, in design pixels. The weapon strip's
+## radius is half its height, see swap_rect().
+const TWO_THUMBS_PLACES := {
+	0: [Vector2(78.0, 92.0), 42.0, 20],
+	1: [Vector2(184.0, 158.0), 26.0, 14],
+	2: [Vector2(184.0, 100.0), 26.0, 14],
+	4: [Vector2(78.0, 160.0), 17.0, 14],
+	6: [Vector2(134.0, 214.0), 22.0, 13],
+	7: [Vector2(82.0, 214.0), 22.0, 13],
+	8: [Vector2(30.0, 214.0), 22.0, 13],
+	9: [Vector2(168.0, 40.0), 24.0, 12],
+	10: [Vector2(168.0, 40.0), 24.0, 12],
+}
+const TWO_THUMBS_SPAN := Vector2(212.0, 238.0)
+## Width of the weapon strip in design pixels.
+const SWAP_WIDE := 140.0
+## A look touch that stays within HOLD_FIRE_SLOP design pixels of where it
+## landed for HOLD_FIRE_SECONDS starts firing.
+const HOLD_FIRE_SECONDS := 0.15
+const HOLD_FIRE_SLOP := 10.0
+## A flick on the stick jumps: up at least FLICK_RISE design pixels, more up
+## than sideways, then back down at least FLICK_FALL, all within
+## FLICK_SECONDS. A push to run never comes back, so it can't jump. One per
+## FLICK_COOLDOWN seconds.
+const FLICK_RISE := 20.0
+const FLICK_FALL := 12.0
+const FLICK_SECONDS := 0.2
+const FLICK_COOLDOWN := 0.35
+## Design pixels sideways along the weapon strip that change weapon.
+const SWIPE_STEP := 18.0
+## Seconds FIRE stays held after letting go of a fire on release button, so
+## a shot just before the gun is ready still goes. Shorter than any of their
+## fire intervals, so it's one shot.
+const RELEASE_FIRE_SECONDS := 0.3
+## Weapons a still look touch doesn't fire, see hold_fires_weapon().
+const HOLD_FIRE_SKIPS := [Weapon.SNIPER, Weapon.PLASMA]
+## Weapons the FIRE button fires on release with Settings.TWO_THUMBS.
+const RELEASE_WEAPONS := [Weapon.DISC, Weapon.GRENADE_LAUNCHER, Weapon.MORTAR]
 ## Buttons sent for one tick per tap.
 const PULSES := PlayerCommand.NEXT_WEAPON | PlayerCommand.GRENADE | PlayerCommand.MINE | PlayerCommand.BOARD | PlayerCommand.PASS
 ## Buttons held while touched and also sent for a tick on the tap, so a
@@ -97,9 +144,21 @@ var buttons := 0
 var _look := Vector2.ZERO
 ## Taps on PULSES buttons not yet sent.
 var _pulses := 0
-## Touch index to what it's doing: "stick", "look", "pulse", a button's bit (a
-## FIRE touch) or a [start bit, bits held now] pair for a sliding touch.
+## Touch index to what it's doing: "stick", "look", "pulse", "aim_fire" (a
+## fire on release touch), "swap" (the weapon strip), a button's bit (a FIRE
+## touch) or a [start bit, bits held now] pair for a sliding touch.
 var _touches: Dictionary[int, Variant] = {}
+## For each look or swap touch with Settings.TWO_THUMBS: where and when it
+## landed, whether it went past the slop or changed weapon, and if it fires.
+var _holds: Dictionary[int, Dictionary] = {}
+## Recent stick positions as [clock, position], for the flick.
+var _stick_trail: Array = []
+var _flick_ready := 0.0
+## FIRE is held until this clock time after a fire on release.
+var _release_fire_until := -1.0
+## The weapon slot and vehicle at that release. A change cancels it.
+var _release_fire_slot := -1
+var _release_fire_vehicle := 0
 var _stick_origin := Vector2.ZERO
 var _stick_at := Vector2.ZERO
 ## When the last stick touch lifted, in msec, and whether this one is a double tap.
@@ -156,8 +215,9 @@ func _short_side() -> float:
 func design_unit() -> float:
 	var s := _short_side() * scale_factor / InkUi.DESIGN_HEIGHT
 	s = minf(s, physical_cap())
-	s = minf(s, size.x * RIGHT_SHARE.x / RIGHT_SPAN.x)
-	s = minf(s, size.y * RIGHT_SHARE.y / RIGHT_SPAN.y)
+	var span := TWO_THUMBS_SPAN if two_thumbs() else RIGHT_SPAN
+	s = minf(s, size.x * RIGHT_SHARE.x / span.x)
+	s = minf(s, size.y * RIGHT_SHARE.y / span.y)
 	return minf(s, size.x * LEFT_SHARE / LEFT_WIDE)
 
 
@@ -176,25 +236,47 @@ func physical_cap() -> float:
 	return MM_PER_DESIGN / 25.4 * dpi * scale_factor / stretch
 
 
+static func two_thumbs() -> bool:
+	return Settings.touch_scheme == Settings.TWO_THUMBS
+
+
+## A button's distance from its bottom corner, radius and label size in
+## design pixels, for the scheme in use.
+func _place(k: int) -> Array:
+	if two_thumbs() and TWO_THUMBS_PLACES.has(k):
+		return TWO_THUMBS_PLACES[k]
+	return [BUTTONS[k][2], BUTTONS[k][3], BUTTONS[k][5]]
+
+
 func button_centre(k: int) -> Vector2:
 	if k == ORDERS_BUTTON:
 		return orders_rect().get_center()
 	var s := design_unit()
-	var from_corner: Vector2 = BUTTONS[k][2]
+	var from_corner: Vector2 = _place(k)[0]
 	if k == PASS_BUTTON and soldier != null and soldier.vehicle_id != 0:
 		# Letting go of a tow or passing from a seat sits in PACK's place,
 		# which nobody aboard has.
-		from_corner = BUTTONS[PACK_BUTTON][2]
+		from_corner = _place(PACK_BUTTON)[0]
 	var from_left: bool = BUTTONS[k][4] != Settings.touch_swap
 	var x := from_corner.x * s if from_left else size.x - from_corner.x * s
 	return Vector2(x, size.y - from_corner.y * s)
 
 
-## For ORDERS, half its width.
+## For ORDERS and the weapon strip, half the width.
 func button_radius(k: int) -> float:
 	if k == ORDERS_BUTTON:
 		return orders_rect().size.x * 0.5
-	return BUTTONS[k][3] * design_unit()
+	if k == WEAPON_BUTTON and two_thumbs():
+		return swap_rect().size.x * 0.5
+	return float(_place(k)[1]) * design_unit()
+
+
+## The weapon strip above FIRE with Settings.TWO_THUMBS.
+func swap_rect() -> Rect2:
+	var s := design_unit()
+	var high := float(_place(WEAPON_BUTTON)[1]) * 2.0 * s
+	var wide := SWAP_WIDE * s
+	return Rect2(button_centre(WEAPON_BUTTON) - Vector2(wide, high) * 0.5, Vector2(wide, high))
 
 
 ## The ORDERS box: 12 from the right, 48 from the top, 44 high. Kept until
@@ -260,20 +342,61 @@ func _input(event: InputEvent) -> void:
 			queue_redraw()
 		elif role is int and role == PlayerCommand.FIRE:
 			_look += event.relative
+		elif role is String and role == "aim_fire":
+			_look += event.relative
 		elif role is String and role == "stick":
 			_stick_at = event.position
 			var reach := STICK_REACH * design_unit()
 			var offset: Vector2 = (_stick_at - _stick_origin).limit_length(reach) / reach
 			stick = Vector2(offset.x, -offset.y)
+			if two_thumbs():
+				_check_flick()
 			_update_buttons()
 			queue_redraw()
 		elif role is String and role == "look":
 			_look += event.relative
+			if _holds.has(event.index):
+				var hold := _holds[event.index]
+				if event.position.distance_to(hold.from) > HOLD_FIRE_SLOP * design_unit():
+					hold.far = true
+		elif role is String and role == "swap" and _holds.has(event.index):
+			var hold := _holds[event.index]
+			var moved: Vector2 = event.position - hold.from
+			if not hold.far and absf(moved.x) >= SWIPE_STEP * design_unit() and absf(moved.x) > absf(moved.y):
+				hold.far = true
+				_pulses |= PlayerCommand.NEXT_WEAPON if moved.x > 0.0 else PlayerCommand.PREV_WEAPON
+
+
+## Jumps once on a flick: up FLICK_RISE and back FLICK_FALL within
+## FLICK_SECONDS. Screen y grows downward, so the top is the smallest y.
+func _check_flick() -> void:
+	_stick_trail.append([_clock, _stick_at])
+	while not _stick_trail.is_empty() and _clock - float(_stick_trail[0][0]) > FLICK_SECONDS:
+		_stick_trail.pop_front()
+	if _clock < _flick_ready:
+		return
+	var top := 0
+	for k in _stick_trail.size():
+		if _stick_trail[k][1].y < _stick_trail[top][1].y:
+			top = k
+	var peak: Vector2 = _stick_trail[top][1]
+	if _stick_at.y - peak.y < FLICK_FALL * design_unit():
+		return
+	for k in top:
+		var rise: Vector2 = _stick_trail[k][1] - peak
+		if rise.y >= FLICK_RISE * design_unit() and rise.y > absf(rise.x):
+			_pulses |= PlayerCommand.JUMP
+			_flick_ready = _clock + FLICK_COOLDOWN
+			_stick_trail.clear()
+			return
 
 
 func button_shown(k: int) -> bool:
 	if movement_only:
-		return k == 1 or k == 2
+		return (k == 1 or k == 2) and not two_thumbs()
+	var on_foot := soldier == null or soldier.game == null or soldier.vehicle_id == 0
+	if two_thumbs() and on_foot and (k == 1 or k == 2):
+		return false
 	if soldier == null or soldier.game == null:
 		return k != BOARD_BUTTON and k != PASS_BUTTON
 	var hull: Vehicle = soldier.game.fleet.hulls.get(soldier.vehicle_id)
@@ -309,9 +432,9 @@ func _button_at(at: Vector2, reach: float, only: Array = []) -> int:
 		if not only.is_empty() and not only.has(k):
 			continue
 		var score := at.distance_to(button_centre(k)) / button_radius(k)
-		if k == ORDERS_BUTTON:
+		if k == ORDERS_BUTTON or (k == WEAPON_BUTTON and two_thumbs()):
 			# Distance out from the box as a share of its half size.
-			var rect := orders_rect()
+			var rect := orders_rect() if k == ORDERS_BUTTON else swap_rect()
 			var off := (at - rect.get_center()).abs() / (rect.size * 0.5)
 			score = maxf(off.x, off.y)
 		if score < best_score:
@@ -345,6 +468,13 @@ func _press(index: int, at: Vector2) -> void:
 		return
 	if k >= 0:
 		var bit: int = BUTTONS[k][1]
+		if k == WEAPON_BUTTON and two_thumbs():
+			_touches[index] = "swap"
+			_holds[index] = {"from": at, "far": false}
+			return
+		if bit == PlayerCommand.FIRE and two_thumbs() and fires_on_release():
+			_touches[index] = "aim_fire"
+			return
 		if bit & PULSES:
 			_touches[index] = "pulse"
 			_pulses |= bit
@@ -362,9 +492,18 @@ func _press(index: int, at: Vector2) -> void:
 		_stick_at = at
 		stick = Vector2.ZERO
 		_stick_double = _clock - _stick_lifted <= STICK_TAP_SECONDS
+		_stick_trail = [[_clock, at]]
 		_update_buttons()
 	else:
 		_touches[index] = "look"
+		if two_thumbs():
+			_holds[index] = {"from": at, "since": _clock, "far": false, "fires": false}
+
+
+## Whether FIRE fires on release now: on foot with the disc, grenade
+## launcher or mortar in hand.
+func fires_on_release() -> bool:
+	return soldier != null and soldier.vehicle_id == 0 and RELEASE_WEAPONS.has(soldier.weapon_slot())
 
 
 func _release(event: InputEventScreenTouch) -> void:
@@ -373,8 +512,19 @@ func _release(event: InputEventScreenTouch) -> void:
 		return
 	var role: Variant = _touches[index]
 	_touches.erase(index)
+	var hold: Dictionary = _holds.get(index, {})
+	_holds.erase(index)
 	if role is String:
 		match role:
+			"aim_fire":
+				if not event.canceled:
+					_release_fire_until = _clock + RELEASE_FIRE_SECONDS
+					if soldier != null:
+						_release_fire_slot = soldier.weapon_slot()
+						_release_fire_vehicle = soldier.vehicle_id
+			"swap":
+				if not event.canceled and not hold.get("far", true):
+					_pulses |= PlayerCommand.NEXT_WEAPON
 			"stick":
 				stick = Vector2.ZERO
 				_stick_lifted = _clock
@@ -388,8 +538,15 @@ func _release(event: InputEventScreenTouch) -> void:
 
 
 ## Frame time for the double tap, so it matches in tests and on a device.
+## With Settings.TWO_THUMBS it also starts hold to fire and ends a fire on
+## release.
 func _process(delta: float) -> void:
 	_clock += delta
+	if not _holds.is_empty() or _release_fire_until >= 0.0:
+		var before := buttons
+		_update_buttons()
+		if buttons != before:
+			queue_redraw()
 
 
 ## Buttons held are the ones any touch holds.
@@ -402,12 +559,47 @@ func _update_buttons() -> void:
 			buttons |= role[1]
 	if stick_jets():
 		buttons |= PlayerCommand.JET
+	if not two_thumbs():
+		return
+	if _release_fire_until >= 0.0 and soldier != null and (soldier.weapon_slot() != _release_fire_slot or soldier.vehicle_id != _release_fire_vehicle):
+		_release_fire_until = -1.0
+	if _release_fire_until >= 0.0:
+		if _clock <= _release_fire_until:
+			buttons |= PlayerCommand.FIRE
+		else:
+			_release_fire_until = -1.0
+	var can_fire := not movement_only and button_shown(0) and hold_fires_weapon()
+	for index: int in _holds:
+		var hold := _holds[index]
+		if not hold.has("fires"):
+			continue
+		if not hold.fires and not hold.far and _clock - float(hold.since) >= HOLD_FIRE_SECONDS:
+			hold.fires = true
+		if hold.fires and can_fire:
+			buttons |= PlayerCommand.FIRE
+
+
+## Whether a still look touch may fire: on foot, and not with the sniper
+## rifle or plasma gun, whose shots are too slow or costly to start by
+## accident. FIRE still fires those.
+func hold_fires_weapon() -> bool:
+	if soldier == null:
+		return true
+	return soldier.vehicle_id == 0 and not HOLD_FIRE_SKIPS.has(soldier.weapon_slot())
+
+
+## Whether a look touch is firing, for the tests and the drawing.
+func look_firing() -> bool:
+	for hold: Dictionary in _holds.values():
+		if hold.get("fires", false):
+			return true
+	return false
 
 
 ## Whether the stick is jetting: on the second touch of a double tap, or
 ## pushed past its ring.
 func stick_jets() -> bool:
-	if Settings.touch_scheme != 1 or not _touches.values().has("stick"):
+	if Settings.touch_scheme == 0 or not _touches.values().has("stick"):
 		return false
 	return _stick_double or (_stick_at - _stick_origin).length() > STICK_JET_PUSH * stick_radius()
 
@@ -421,6 +613,9 @@ func _notification(what: int) -> void:
 ## paused.
 func release_all() -> void:
 	_touches.clear()
+	_holds.clear()
+	_stick_trail.clear()
+	_release_fire_until = -1.0
 	stick = Vector2.ZERO
 	_stick_double = false
 	buttons = 0
@@ -438,10 +633,14 @@ func _draw() -> void:
 		if not button_shown(k):
 			continue
 		var held: bool = buttons & BUTTONS[k][1] != 0 or (k == ORDERS_BUTTON and menu != null and menu.visible)
+		if k == 0 or k == 3:
+			held = held or _touches.values().has("aim_fire")
+		if k == WEAPON_BUTTON and two_thumbs():
+			held = _touches.values().has("swap")
 		var fill: Color = BUTTONS[k][6]
 		var ink: Color = BUTTONS[k][7]
 		var label: String = BUTTONS[k][0]
-		var label_size := roundi(float(BUTTONS[k][5]) * s)
+		var label_size := roundi(float(_place(k)[2]) * s)
 		# Faded while there's nothing for it to do.
 		var spent := false
 		if soldier != null:
@@ -475,6 +674,17 @@ func _draw() -> void:
 			var rect := orders_rect()
 			draw_rect(rect, InkUi.PINK if held else Color(fill, Settings.touch_opacity))
 			InkUi.centred(self, rect.get_center(), label, InkUi.Face.BLACK, label_size, InkUi.INK if held else ink)
+			continue
+		if k == WEAPON_BUTTON and two_thumbs():
+			var strip := swap_rect()
+			var strip_a := 1.0 if held else Settings.touch_opacity
+			InkUi.box(self, strip, InkUi.INK if held else Color(fill, strip_a), line)
+			var words := "<  %s  >" % label
+			var words_size := label_size
+			var words_wide := InkUi.width(words, InkUi.Face.BLACK, words_size)
+			if words_wide > strip.size.x * 0.9:
+				words_size = maxi(1, floori(words_size * strip.size.x * 0.9 / words_wide))
+			InkUi.centred(self, strip.get_center(), words, InkUi.Face.BLACK, words_size, InkUi.CREAM if held else Color(ink, minf(1.0, strip_a + 0.3)))
 			continue
 		var centre := button_centre(k)
 		var radius := button_radius(k)

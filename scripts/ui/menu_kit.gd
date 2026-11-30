@@ -228,6 +228,10 @@ static func stepper(words: String, choices: Array[String], index: int, on_change
 	row.add_child(more)
 	row.set_meta("value", value)
 	row.set_meta("step", step)
+	# Shows choice k without calling on_change, for a value changed elsewhere.
+	row.set_meta("show", func(k: int) -> void:
+		state.index = clampi(k, 0, choices.size() - 1)
+		show.call(state.index))
 	return row
 
 

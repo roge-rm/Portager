@@ -4,9 +4,9 @@ extends Node
 ## Turns keyboard and mouse, gamepad and touch into PlayerCommands for the
 ## local soldier, and keeps track of which kind of device was used last so the
 ## touch controls show only when you're using touch. Look speeds, invert
-## look, gyro, aim assist and auto ski come from Settings each tick, so
-## changes apply at once. Gyro aim and aim assist only change the yaw and
-## pitch sent.
+## look, gyro, aim assist, auto ski and auto fire come from Settings each
+## tick, so changes apply at once. Gyro aim and aim assist only change the
+## yaw and pitch sent.
 
 enum Device { KEYBOARD, GAMEPAD, TOUCH }
 
@@ -26,6 +26,8 @@ signal loadout_requested
 const GYRO_DEAD_ZONE := 0.04
 ## Gravity across the screen past this, in m/s², says which way up the phone is.
 const GYRO_UPRIGHT := 3.0
+## Guns auto fire works with.
+const AUTO_FIRE_WEAPONS := [Weapon.CHAINGUN, Weapon.BLASTER]
 
 var device := Device.KEYBOARD
 var source := Source.new()
@@ -252,14 +254,16 @@ func make_command(delta: float) -> PlayerCommand:
 	else:
 		if device == Device.TOUCH and Settings.gyro > 0.0 and (menu == null or not menu.visible):
 			gyro = gyro_look(read_gyro.call(), read_gravity.call(), delta)
-		if device != Device.KEYBOARD and Settings.aim_assist > 0 and (soldier == null or soldier.vehicle_id == 0):
+		var on_foot := soldier == null or soldier.vehicle_id == 0
+		if device != Device.KEYBOARD and on_foot and (Settings.aim_assist > 0 or _auto_fire_ready()):
 			aim = assist.find(soldier, source.yaw, source.pitch)
+		if aim != null and Settings.aim_assist > 0:
 			look *= AimAssist.slowdown(aim, Settings.aim_assist)
 	var turn := mouse + look + gyro
 	source.yaw = wrapf(source.yaw + turn.x, -PI, PI)
 	source.pitch = clampf(source.pitch + turn.y, -Soldier.PITCH_LIMIT, Soldier.PITCH_LIMIT)
 	# The pull only works while you move or look, so it never aims for you.
-	if aim != null and (turn != Vector2.ZERO or _moving()):
+	if aim != null and Settings.aim_assist > 0 and (turn != Vector2.ZERO or _moving()):
 		var pulled := AimAssist.pull(source.yaw, source.pitch, aim, AimAssist.PULL[Settings.aim_assist] * delta)
 		source.yaw = wrapf(pulled.x, -PI, PI)
 		source.pitch = clampf(pulled.y, -Soldier.PITCH_LIMIT, Soldier.PITCH_LIMIT)
@@ -289,10 +293,13 @@ func make_command(delta: float) -> PlayerCommand:
 		if touch != null:
 			command.move = touch.stick
 			command.buttons = touch.buttons | touch.take_pulses()
-			# Holding the touch jump button skis.
-			if command.buttons & PlayerCommand.JUMP:
+			# Holding the touch jump button skis, except with two thumbs,
+			# where JUMP is a flick and skiing is automatic.
+			if command.buttons & PlayerCommand.JUMP and not TouchControls.two_thumbs():
 				command.buttons |= PlayerCommand.SKI
-		_auto_ski(command)
+		if aim != null and _auto_fire_ready() and aim_on(aim) and _shot_clear(aim.target_id):
+			command.buttons |= PlayerCommand.FIRE
+		_auto_ski(command, TouchControls.two_thumbs())
 		return command
 	command.weapon = _slot_wanted
 	_slot_wanted = -1
@@ -347,10 +354,41 @@ func _moving() -> bool:
 	return Input.get_vector("move_left", "move_right", "move_back", "move_forward").length() > 0.1
 
 
-## With auto ski on, skis whenever you're faster than a run or in the air,
-## unless you're pulling back to brake.
-func _auto_ski(command: PlayerCommand) -> void:
-	if not Settings.auto_ski or soldier == null or command.move.y < -0.3:
+## Whether auto fire could fire now: on, on touch, alive on foot with the
+## chaingun or blaster.
+func _auto_fire_ready() -> bool:
+	if not Settings.auto_fire or device != Device.TOUCH or soldier == null or soldier.dead or soldier.vehicle_id != 0:
+		return false
+	return AUTO_FIRE_WEAPONS.has(soldier.weapon_slot())
+
+
+## Whether a fresh ray from the eye to the target hits the target first,
+## not the world, a teammate, a vehicle, a deployable or a force field.
+func _shot_clear(target_id: int) -> bool:
+	var target := soldier.game.soldier(target_id)
+	if target == null or target.dead:
+		return false
+	var eye := soldier.eye_transform().origin
+	var body := target.at() + Vector3.UP * target.tuning.height * 0.5
+	# A little past the body's middle, so the ray reaches it.
+	var end := body + (body - eye).normalized() * 1.0
+	var mask := Match.WORLD_LAYER | Match.SOLDIER_LAYER | Match.ASSET_LAYER | Match.FIELD_LAYER | Vehicle.HULL_LAYER
+	var hit := soldier.game.world_ray(eye, end, mask, [soldier.get_rid()])
+	return not hit.is_empty() and hit.collider == target
+
+
+## Whether the view sent now is on an aim point: within half its slow angle,
+## about 0.75 m round it.
+func aim_on(aim: AimAssist.Aim) -> bool:
+	var view := AimAssist.direction(source.yaw, source.pitch)
+	return view.angle_to(AimAssist.direction(aim.yaw, aim.pitch)) <= aim.slow_angle * 0.5
+
+
+## With auto ski on, or always when `always` is true as with two thumbs on
+## touch, skis whenever you're faster than a run or in the air, unless
+## you're pulling back to brake.
+func _auto_ski(command: PlayerCommand, always := false) -> void:
+	if not (Settings.auto_ski or always) or soldier == null or command.move.y < -0.3:
 		return
 	var speed := Vector2(soldier.velocity.x, soldier.velocity.z).length()
 	if not soldier.grounded or speed > soldier.tuning.run_speed + 1.0:
