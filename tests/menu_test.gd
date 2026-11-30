@@ -617,6 +617,16 @@ func _check_two_thumbs(main: Node) -> void:
 	checks.check(command.buttons & PlayerCommand.SKI == 0, "and the other schemes don't")
 	Settings.touch_scheme = Settings.TWO_THUMBS
 
+	# Only the left 30% starts the stick; a touch further in aims.
+	touch.release_all()
+	touch.take_look()
+	var left_look := Vector2(touch.size.x * 0.4, touch.size.y * 0.15)
+	_touch(touch, 2, left_look)
+	_drag(touch, 2, left_look + Vector2(30.0 * s, 0.0), left_look)
+	checks.check(touch.stick == Vector2.ZERO and touch.take_look().x > 0.0, "a left thumb touch past 30% of the width aims")
+	_touch(touch, 2, left_look + Vector2(30.0 * s, 0.0), false)
+	touch._process(0.5)
+
 	# Hold still on the right to fire; a quick drag only looks.
 	var look_at := Vector2(touch.size.x * 0.6, touch.size.y * 0.4)
 	_touch(touch, 1, look_at)

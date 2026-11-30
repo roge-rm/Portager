@@ -1,8 +1,8 @@
 class_name TouchControls
 extends Control
 
-## On-screen controls: a stick that appears where your left thumb lands, drag
-## anywhere else on the right half to look, and round buttons for fire, jet,
+## On-screen controls: a stick that appears where your left thumb lands in the left STICK_SHARE of the screen, drag
+## anywhere else to look (either thumb), and round buttons for fire, jet,
 ## jump (hold it to ski) and the weapon in hand (a tap switches to the next),
 ## small PACK, GREN and MINE buttons, PASS while you carry the flag, and a
 ## small second FIRE just above the stick. JUMP, JET and the right FIRE sit
@@ -32,6 +32,10 @@ signal pause_pressed
 
 ## Left thumb movement for a full push, in design pixels.
 const STICK_REACH := 39.0
+## Share of the screen's width, from the stick's side, where a touch starts
+## the stick. A touch anywhere else that misses the buttons looks, so either
+## thumb can aim.
+const STICK_SHARE := 0.3
 ## The stick's ring when no thumb is on it: centre from the bottom left
 ## corner (the low layout, then the middle one) and radius, and the thumb's
 ## radius, in design pixels.
@@ -516,7 +520,7 @@ func _press(index: int, at: Vector2) -> void:
 				_pulses |= bit
 		_update_buttons()
 		return
-	if (at.x > size.x * 0.55) if Settings.touch_swap else (at.x < size.x * 0.45):
+	if (at.x > size.x * (1.0 - STICK_SHARE)) if Settings.touch_swap else (at.x < size.x * STICK_SHARE):
 		_touches[index] = "stick"
 		_stick_origin = at
 		_stick_at = at
