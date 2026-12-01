@@ -401,6 +401,10 @@ func _match() -> void:
 	player.grounded = false
 	command = main.input.make_command(1.0 / 60.0)
 	checks.check(command.buttons & PlayerCommand.SKI != 0, "and it skis in the air")
+	Input.action_press("move_back")
+	command = main.input.make_command(1.0 / 60.0)
+	Input.action_release("move_back")
+	checks.check(command.buttons & PlayerCommand.SKI != 0, "pulling back in the air still skis")
 	player.grounded = grounded
 	Settings.auto_ski = false
 	Input.action_press("move_forward")
@@ -667,6 +671,13 @@ func _check_two_thumbs(main: Node) -> void:
 		player.weapon = chaingun
 	touch._process(0.01)
 	checks.check(chaingun >= 0 and touch.buttons & PlayerCommand.FIRE == 0, "switching weapon just after letting go cancels the shot")
+	player.weapon = player.weapons.find(Weapon.DISC)
+	_touch(touch, 2, fire)
+	if chaingun >= 0:
+		player.weapon = chaingun
+	_touch(touch, 2, fire, false)
+	touch._process(0.01)
+	checks.check(chaingun >= 0 and touch.buttons & PlayerCommand.FIRE == 0, "switching weapon while FIRE is down doesn't fire on release")
 	player.weapon = player.weapons.find(Weapon.DISC)
 	var sniper := Weapon.all[Weapon.SNIPER]
 	var weapons_were := player.weapons.duplicate()

@@ -184,6 +184,9 @@ var _release_fire_until := -1.0
 ## The weapon slot and vehicle at that release. A change cancels it.
 var _release_fire_slot := -1
 var _release_fire_vehicle := 0
+## Touch index to the [weapon slot, vehicle] when an "aim_fire" touch began.
+## A release with a different one doesn't fire.
+var _aim_fire_from := {}
 var _stick_origin := Vector2.ZERO
 var _stick_at := Vector2.ZERO
 ## When the last stick touch lifted, in msec, and whether this one is a double tap.
@@ -207,7 +210,7 @@ var blocked := false:
 var _orders_rect := Rect2()
 var _orders_for_size := Vector2(-1.0, -1.0)
 var _orders_for_scale := 0.0
-var _orders_for_swap := false
+var _orders_for_layout: Array = []
 
 
 func _init() -> void:
@@ -315,13 +318,14 @@ func swap_rect() -> Rect2:
 ## The ORDERS box: 12 from the right, 48 from the top, 44 high. Kept until
 ## the size or the size setting changes.
 func orders_rect() -> Rect2:
-	if size == _orders_for_size and scale_factor == _orders_for_scale and Settings.touch_swap == _orders_for_swap:
+	var layout := [Settings.touch_swap, Settings.touch_scheme, Settings.touch_low]
+	if size == _orders_for_size and scale_factor == _orders_for_scale and layout == _orders_for_layout:
 		return _orders_rect
 	var s := design_unit()
 	var wide := InkUi.width("ORDERS", InkUi.Face.BLACK, roundi(16.0 * s)) + 28.0 * s
 	var left := 12.0 * s if Settings.touch_swap else size.x - 12.0 * s - wide
 	_orders_rect = Rect2(left, 48.0 * s, wide, 44.0 * s)
-	_orders_for_swap = Settings.touch_swap
+	_orders_for_layout = layout
 	_orders_for_size = size
 	_orders_for_scale = scale_factor
 	return _orders_rect
@@ -508,6 +512,8 @@ func _press(index: int, at: Vector2) -> void:
 			return
 		if bit == PlayerCommand.FIRE and two_thumbs() and fires_on_release():
 			_touches[index] = "aim_fire"
+			if soldier != null:
+				_aim_fire_from[index] = [soldier.weapon_slot(), soldier.vehicle_id]
 			return
 		if bit & PULSES:
 			_touches[index] = "pulse"
@@ -551,7 +557,10 @@ func _release(event: InputEventScreenTouch) -> void:
 	if role is String:
 		match role:
 			"aim_fire":
-				if not event.canceled:
+				var began: Array = _aim_fire_from.get(index, [])
+				_aim_fire_from.erase(index)
+				var same: bool = soldier == null or began.is_empty() or (began[0] == soldier.weapon_slot() and began[1] == soldier.vehicle_id)
+				if not event.canceled and same:
 					_release_fire_until = _clock + RELEASE_FIRE_SECONDS
 					if soldier != null:
 						_release_fire_slot = soldier.weapon_slot()
@@ -648,6 +657,7 @@ func _notification(what: int) -> void:
 func release_all() -> void:
 	_touches.clear()
 	_holds.clear()
+	_aim_fire_from.clear()
 	_stick_trail.clear()
 	_release_fire_until = -1.0
 	stick = Vector2.ZERO
