@@ -62,8 +62,9 @@ func _run() -> void:
 	checks.check(map_button.visible and not map_button.get_rect().intersects(pause_zone),
 		"the Map button clears the touch pause hitbox")
 	var scores_button: Button = main.hud._scores_button
-	checks.check(scores_button.visible and not scores_button.get_rect().intersects(map_button.get_rect()),
-		"the Scores button is visible beside the Map button on touch")
+	checks.check(scores_button.visible and scores_button.position.y >= main.hud._top_edge
+		and not scores_button.get_rect().intersects(map_button.get_rect()),
+		"the Scores button clears the compass and Map button on touch")
 	var tap := InputEventScreenTouch.new()
 	tap.position = root.get_final_transform() * map_button.get_global_rect().get_center()
 	tap.pressed = true

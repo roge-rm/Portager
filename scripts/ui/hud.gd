@@ -427,8 +427,9 @@ func _process(delta: float) -> void:
 		var map_x := pause_rect.position.x - gap - map_wide if Settings.touch_swap else pause_rect.end.x + gap
 		_map_button.position = Vector2(map_x, pause_rect.position.y)
 		var scores_wide := _scores_button.get_combined_minimum_size().x
-		var scores_x := map_x - gap - scores_wide if Settings.touch_swap else map_x + map_wide + gap
-		_scores_button.position = Vector2(scores_x, pause_rect.position.y)
+		var scores_x := map_x + map_wide - scores_wide if Settings.touch_swap else map_x
+		var scores_y := maxf(_top_edge, _map_button.get_rect().end.y) + 8.0 * _u()
+		_scores_button.position = Vector2(scores_x, scores_y)
 	if loadout_button.visible != show_loadout:
 		loadout_button.visible = show_loadout
 	if show_loadout:
@@ -947,6 +948,10 @@ func _draw_feed(u: float, avoid: Array[Rect2]) -> void:
 	# Swapped touch controls put ORDERS at the top left, so the feed starts under it.
 	if Settings.touch_swap and touch != null and touch.visible:
 		top = maxf(top, touch.orders_rect().end.y + 8.0 * u)
+	if _scores_button.visible:
+		var scores := _scores_button.get_rect()
+		if scores.position.x < left + max_wide and scores.end.x > left:
+			top = maxf(top, scores.end.y + 8.0 * u)
 	var tall := 12.0 * 1.3 * u + 6.0 * u
 	var gap := 4.0 * u
 	var limit := size.y
