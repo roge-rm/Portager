@@ -21,6 +21,28 @@ func _run() -> void:
 			mate = who
 			break
 	var foe: Soldier = main.enemy
+	await process_frame
+	await process_frame
+	var tab := InputEventKey.new()
+	tab.physical_keycode = KEY_TAB
+	tab.pressed = true
+	Input.parse_input_event(tab)
+	await process_frame
+	var board: ResultsBoard = main.scoreboard
+	checks.check(board.visible and main.input.held_off and not paused
+		and MatchResults.Stat.DEATHS in board.columns, "holding Tab opens the live scoreboard without pausing (%s, %s, %s, %s)"
+		% [board.visible, main.input.held_off, paused, board.columns])
+	game.scores[viewer.team] = 2
+	board.refresh()
+	checks.check(board._shown_rows[viewer.team][0] == 2
+		and board._live_score.text.contains(Soldier.TEAM_NAMES[0]) and board._live_score.text.contains(Soldier.TEAM_NAMES[1]),
+		"the open scoreboard refreshes the score and shows both teams above the roster")
+	game.scores[viewer.team] = 0
+	tab = tab.duplicate() as InputEventKey
+	tab.pressed = false
+	Input.parse_input_event(tab)
+	await process_frame
+	checks.check(not board.visible and not main.input.held_off, "releasing Tab closes the scoreboard and restores controls")
 	var callsigns := {}
 	for brain: BotBrain in main.bots.brains:
 		callsigns[brain.soldier.display_name] = true
@@ -39,6 +61,9 @@ func _run() -> void:
 	var pause_zone := touch.pause_rect().grow(touch.pause_radius() * (TouchControls.START_REACH - 1.0))
 	checks.check(map_button.visible and not map_button.get_rect().intersects(pause_zone),
 		"the Map button clears the touch pause hitbox")
+	var scores_button: Button = main.hud._scores_button
+	checks.check(scores_button.visible and not scores_button.get_rect().intersects(map_button.get_rect()),
+		"the Scores button is visible beside the Map button on touch")
 	var tap := InputEventScreenTouch.new()
 	tap.position = root.get_final_transform() * map_button.get_global_rect().get_center()
 	tap.pressed = true
@@ -133,8 +158,9 @@ func _run() -> void:
 	game._capture(theirs, viewer)
 	var viewer_row: Array = game.results.counts[viewer.entity_id]
 	var mate_row: Array = game.results.counts[mate.entity_id]
-	checks.check(viewer_row == [1, 0, 1, 1, 1, 1, 1, 0, 0], "results count kills, flags, carrier stops and restoring equipment")
-	checks.check(mate_row == [0, 1, 0, 0, 0, 0, 0, 1, 0], "results count recent damage and an escort at capture")
+	checks.check(viewer_row == [1, 0, 1, 1, 1, 1, 1, 0, 0, 0], "results count kills, flags, carrier stops and restoring equipment")
+	checks.check(mate_row == [0, 1, 0, 0, 0, 0, 0, 1, 0, 0], "results count recent damage and an escort at capture")
+	checks.check(game.results.counts[foe.entity_id][MatchResults.Stat.DEATHS] == 1, "results count deaths")
 	var state := game.get_state(false)
 	game.set_state(state)
 	checks.check(game.results.counts[viewer.entity_id] == viewer_row, "the authoritative totals survive a snapshot")
@@ -166,6 +192,13 @@ func _check_team_calls(main: Node, mate: Soldier, foe: Soldier) -> void:
 	var menu: OrderMenu = main.menu
 	_press_key(KEY_V)
 	_press_key(KEY_7)
+	await process_frame
+	var board: PlayerCommand = main.input.make_command(OnlineClient.STEP)
+	var decoded := MatchProtocol.command(board.to_dict())
+	checks.check(decoded != null and decoded.order == Orders.Kind.BOARD_MY_VEHICLE,
+		"the keyboard sends Board my vehicle through the command decoder")
+	_press_key(KEY_V)
+	_press_key(KEY_8)
 	await process_frame
 	checks.check(menu.title() == "Team calls" and "I'll run the flag" in menu.entries(),
 		"the keyboard opens team calls from the normal Orders menu")

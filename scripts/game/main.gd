@@ -32,6 +32,8 @@ var loadout_screen: LoadoutScreen
 var replica: MatchReplica
 var team_map: TeamMap
 var results_board: ResultsBoard
+var scoreboard: ResultsBoard
+var _scoreboard_refresh := 0.0
 var ladder_round: int = BotLadder.Round.NONE
 var duo_panel: DuoPanel
 
@@ -102,7 +104,9 @@ func _ready() -> void:
 	camera.make_current()
 	audio = GameAudio.new()
 	add_child(audio)
-	audio.watch(game, player, map)
+	audio.watch(game, player, map, replica)
+	if replica != null:
+		camera.view_model.watch_replica(replica)
 	Sound.event("match_start")
 
 	var layer := CanvasLayer.new()
@@ -159,6 +163,14 @@ func _ready() -> void:
 	results_board.closed.connect(_close_results)
 	layer.add_child(results_board)
 	hud.results_requested.connect(results_board.open)
+	scoreboard = ResultsBoard.new()
+	scoreboard.live = true
+	scoreboard.game = game
+	scoreboard.viewer = player
+	scoreboard.replica = replica
+	scoreboard.closed.connect(_close_scoreboard)
+	layer.add_child(scoreboard)
+	hud.scores_requested.connect(_open_scoreboard)
 	if Engine.has_singleton(DuoPanel.PLUGIN):
 		duo_panel = DuoPanel.new(game, player)
 
@@ -202,7 +214,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _open_team_map() -> void:
-	if game.over or pause_menu.visible or loadout_screen.visible:
+	if game.over or pause_menu.visible or loadout_screen.visible or scoreboard.visible:
 		return
 	menu.close()
 	touch.release_all()
@@ -228,15 +240,44 @@ func _close_results() -> void:
 	hud.focus_results()
 
 
+func _open_scoreboard() -> void:
+	if scoreboard.visible or game.over or pause_menu.visible or loadout_screen.visible or team_map.visible:
+		return
+	menu.close()
+	touch.release_all()
+	touch.blocked = true
+	input.held_off = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_scoreboard_refresh = 0.25
+	scoreboard.open()
+
+
+func _close_scoreboard() -> void:
+	scoreboard.hide()
+	touch.release_all()
+	_on_loadout_closed()
+
+
 func _input(event: InputEvent) -> void:
-	if team_map == null:
+	if scoreboard == null:
 		return
 	var toggle := false
+	var scores := false
 	if event is InputEventKey:
 		toggle = event.pressed and not event.echo and event.physical_keycode == KEY_M
+		scores = event.physical_keycode == KEY_TAB
 	elif event is InputEventJoypadButton:
 		toggle = event.pressed and event.button_index == JOY_BUTTON_RIGHT_STICK
-	if results_board.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
+		scores = event.button_index == JOY_BUTTON_BACK
+	if scores and not game.over and not pause_menu.visible and not loadout_screen.visible and not team_map.visible:
+		if not event.is_echo():
+			if event.is_pressed():
+				_open_scoreboard()
+			elif scoreboard.visible:
+				_close_scoreboard()
+	elif scoreboard.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
+		_close_scoreboard()
+	elif results_board.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
 		_close_results()
 	elif team_map.visible and (toggle or event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")):
 		_close_team_map()
@@ -254,7 +295,7 @@ func _input(event: InputEvent) -> void:
 ## Opens the loadout screen while you're dead or on one of your stations.
 ## Your soldier stands still while it's open.
 func open_loadout() -> void:
-	if loadout_screen.visible or game.over or pause_menu.visible or team_map.visible:
+	if loadout_screen.visible or game.over or pause_menu.visible or team_map.visible or scoreboard.visible:
 		return
 	if not player.dead and game.station_under(player) == null:
 		return
@@ -285,6 +326,11 @@ func _process(delta: float) -> void:
 		replica.events(_on_said)
 	if duo_panel != null:
 		duo_panel.update(delta)
+	if scoreboard.visible:
+		_scoreboard_refresh -= delta
+		if _scoreboard_refresh <= 0.0:
+			_scoreboard_refresh = 0.25
+			scoreboard.refresh()
 	# It closes once you're back to life off a station, or pushed off one.
 	if loadout_screen != null and loadout_screen.visible and (game.over or (not player.dead and game.station_under(player) == null)):
 		loadout_screen.close()
@@ -310,6 +356,8 @@ func pause() -> void:
 		return
 	if team_map.visible:
 		_close_team_map()
+	if scoreboard.visible:
+		_close_scoreboard()
 	if menu.visible:
 		menu.close()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -351,6 +399,8 @@ func _on_match_over(winner: int) -> void:
 		Sound.event("ladder_win" if ladder_round != BotLadder.Round.NONE else "match_win")
 	if team_map != null and team_map.visible:
 		_close_team_map()
+	if scoreboard != null and scoreboard.visible:
+		_close_scoreboard()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if ladder_round != BotLadder.Round.NONE and winner == player.team and BotLadder.record_clear(ladder_round):
 		hud.show_ladder_clear(["", "Capture and hold unlocked", "Haul unlocked", "Ladder complete"][ladder_round])
@@ -375,11 +425,15 @@ func quit_to_menu() -> void:
 
 func _notification(what: int) -> void:
 	# Android's back button and leaving the app pause the match.
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and scoreboard != null and scoreboard.visible:
+		_close_scoreboard()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		if what == NOTIFICATION_WM_GO_BACK_REQUEST and results_board != null and results_board.visible:
 			_close_results()
 		elif what == NOTIFICATION_WM_GO_BACK_REQUEST and team_map != null and team_map.visible:
 			_close_team_map()
+		elif what == NOTIFICATION_WM_GO_BACK_REQUEST and scoreboard != null and scoreboard.visible:
+			_close_scoreboard()
 		elif what == NOTIFICATION_WM_GO_BACK_REQUEST and game != null and game.over and ladder_round != BotLadder.Round.NONE:
 			quit_to_menu()
 		elif pause_menu != null and not pause_menu.visible and not game.over:

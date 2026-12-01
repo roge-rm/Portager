@@ -111,13 +111,15 @@ On Nightline Foundry and Gannet Reach, turn on `Midfield ammo` to add a resupply
 
 Open the team map with M, the right stick button or `Map` on touch. Pick a teammate and a spot on the map, then press `Send waypoint`. Waypoints, team calls and control points show as icons on the HUD and the map.
 
+Hold Tab or the controller's Back button for the live scoreboard, or tap `Scores` on touch. It shows team scores, player stats and online ping in milliseconds.
+
 Open `Match results` after the match. An assist counts if you hurt an enemy in the eight seconds before a teammate kills them. An escort counts if you're within 35 metres of a teammate when they capture the flag. A repair counts when you bring a destroyed piece of equipment back online. A pass counts when a teammate catches your pass or you hand them the flag.
 
 ### Loadouts and base equipment
 
 Light armour carries up to two weapons, medium carries three and heavy carries four. Armour determines which weapons you can take and how many grenades and mines you can carry. There are seven weapons, including the disc launcher, chaingun, sniper rifle and mortar. Change your loadout while dead or at a friendly inventory station. You can save loadouts.
 
-Knock out the enemy generator to cut power to their base. The generator powers the turrets, sensors, inventory station and vehicle pads. Use a repair pack to bring it back online. Use a deployable pack to put a field turret, sensor or inventory station on clear ground. Field equipment has its own power.
+Stand on your base's powered inventory pad to heal. Knock out the enemy generator to cut power to their base. The generator powers the turrets, sensors, inventory station and vehicle pads. Use a repair pack to bring it back online. Use a deployable pack to put a field turret, sensor or inventory station on clear ground. Field equipment has its own power.
 
 ### Vehicles
 
@@ -134,6 +136,8 @@ Knock out the enemy generator to cut power to their base. The generator powers t
 Each team has a Tern Sled by its flag stand. The Crawler, Needlewing, Kite and Ferry wait on the vehicle pads. On arenas with a tide or wind, a Skiff takes the Crawler's place. Large arenas add a Cairn Dray and a forward Sled. Each vehicle has its own respawn time, from 12 seconds for a Sled to 45 for a Dray.
 
 Walk up to a stopped or slow-moving friendly vehicle with a free seat. Press `Board`. Use the move controls to drive. Look where you want to turn. In an aircraft, press jet to climb and jump to descend. On touch those buttons read UP and DOWN. Keep your generator running so the pads can replace lost vehicles.
+
+From the driver's seat, open Orders and choose `Board my vehicle`. Wait for the bot to get in before driving off. Give the order again to fill another seat.
 
 Park a Dray on level ground and press your pack button to unfold it. While you're dead, pick your base or an open Dray to respawn at.
 
@@ -197,6 +201,14 @@ The buttons sit at thumb height, about halfway up the sides. Turn on `Low button
 Open `Settings` to change look speed for each input. Set the view distance, render scale, outlines, ski lines and wind streaks there too. There are separate volume controls for effects, voices and music.
 
 ## What's new
+
+New in 0.19.1
+
+- Hold Tab or the controller's Back button for the live scoreboard, or tap Scores on touch. The scoreboard shows team scores, player stats and ping.
+- Online, the sound and recoil of your gun respond as soon as you fire.
+- Stand on your base's powered inventory pad to heal. Hard landings do less damage.
+- Use Board my vehicle in Orders to ask a bot teammate to take a free seat.
+- Bot defenders carry a repair pack and bring the generator back online before fixing other equipment.
 
 New in 0.19.0
 

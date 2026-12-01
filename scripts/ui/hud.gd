@@ -77,8 +77,10 @@ var _restart_button: Button
 var _end_menu_button: Button
 var _results_button: Button
 var _map_button: Button
+var _scores_button: Button
 signal tactical_requested
 signal results_requested
+signal scores_requested
 ## Shown under the respawn count while you're dead.
 var loadout_button: MenuKit.CoverButton
 var spawn_button: MenuKit.CoverButton
@@ -119,6 +121,10 @@ func _init(ladder_run := false) -> void:
 	_map_button.focus_mode = Control.FOCUS_NONE
 	_map_button.hide()
 	add_child(_map_button)
+	_scores_button = MenuKit.button("Scores", scores_requested.emit, 22, false, true)
+	_scores_button.focus_mode = Control.FOCUS_NONE
+	_scores_button.hide()
+	add_child(_scores_button)
 	_make_end_card(ladder_run)
 
 
@@ -411,13 +417,18 @@ func _process(delta: float) -> void:
 	var show_loadout := soldier.dead or (game != null and game.station_under(soldier) != null)
 	show_loadout = show_loadout and (game == null or not game.over)
 	_map_button.visible = device == LocalInput.Device.TOUCH and game != null and game.arena != null and not game.over
+	_scores_button.visible = _map_button.visible
 	_map_button.modulate.a = Settings.touch_opacity
+	_scores_button.modulate.a = Settings.touch_opacity
 	if _map_button.visible and touch != null:
 		var pause_rect := touch.pause_rect()
 		var gap := pause_rect.size.x * 0.45
 		var map_wide := maxf(_map_button.size.x, _map_button.custom_minimum_size.x)
 		var map_x := pause_rect.position.x - gap - map_wide if Settings.touch_swap else pause_rect.end.x + gap
 		_map_button.position = Vector2(map_x, pause_rect.position.y)
+		var scores_wide := _scores_button.get_combined_minimum_size().x
+		var scores_x := map_x - gap - scores_wide if Settings.touch_swap else map_x + map_wide + gap
+		_scores_button.position = Vector2(scores_x, pause_rect.position.y)
 	if loadout_button.visible != show_loadout:
 		loadout_button.visible = show_loadout
 	if show_loadout:

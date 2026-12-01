@@ -4,7 +4,8 @@ extends Node3D
 ## An inventory station: a round pad in a team's base. A living soldier of
 ## that team stepping onto it gets its wanted loadout (Soldier.next_loadout)
 ## at once, with full ammo, hand grenades and mines and health and energy kept
-## as shares. Stepping on again only restocks after COOLDOWN seconds, so
+## as shares. Powered base pads also heal while a soldier stands on them.
+## Stepping on again only restocks after COOLDOWN seconds, so
 ## standing about on it doesn't loop, but a new wanted loadout sent while on
 ## the pad goes on straight away. The match steps it once per physics tick,
 ## and its look is made in _ready(). It has no collision.
@@ -18,6 +19,7 @@ const REACH_DOWN := 0.4
 const PAD_TOP := 0.2
 ## Seconds after a station restocks a soldier before stepping on again does.
 const COOLDOWN := 4.0
+const BASE_HEAL_PER_SECOND := 20.0
 const NEUTRAL := -1
 const AMMO_COOLDOWN := 12.0
 

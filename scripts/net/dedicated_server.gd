@@ -17,8 +17,11 @@ var assignments: Dictionary[int, BotBrain] = {}
 var inputs: Dictionary[int, RemoteCommands] = {}
 var active_players: Dictionary[int, bool] = {}
 var loading_players: Dictionary[int, int] = {}
+var ping_sent: Dictionary[int, int] = {}
+var pings: Dictionary[int, int] = {}
 var waiting: Dictionary[int, int] = {}
 var events: Array = []
+var shot_numbers := {}
 var epoch := 0
 var rounds_wait := 0.0
 var server_name := "Portager"
@@ -100,6 +103,8 @@ func _new_round() -> void:
 	inputs.clear()
 	active_players.clear()
 	loading_players.clear()
+	ping_sent.clear()
+	pings.clear()
 	if game != null:
 		remove_child(game)
 		game.queue_free()
@@ -107,6 +112,7 @@ func _new_round() -> void:
 		map.queue_free()
 	epoch += 1
 	events.clear()
+	shot_numbers.clear()
 	rounds_wait = 0.0
 	if not pending_map.is_empty():
 		map_name = pending_map
@@ -184,6 +190,8 @@ func _release(id: int) -> void:
 	inputs.erase(id)
 	active_players.erase(id)
 	loading_players.erase(id)
+	ping_sent.erase(id)
+	pings.erase(id)
 
 
 func _receive(id: int, packet: PackedByteArray) -> void:
@@ -207,6 +215,11 @@ func _receive(id: int, packet: PackedByteArray) -> void:
 	if message.get("kind") == "ready":
 		active_players[id] = true
 		loading_players.erase(id)
+		return
+	if message.get("kind") == "pong" and active_players.has(id) and ping_sent.has(id):
+		if message.get("sent") == ping_sent[id]:
+			pings[id] = Time.get_ticks_msec() - ping_sent[id]
+			ping_sent.erase(id)
 		return
 	if not active_players.has(id) or message.get("kind") != "input":
 		return
@@ -246,14 +259,27 @@ func _physics_process(delta: float) -> void:
 	status_ticks += 1
 	if status_ticks >= 60:
 		status_ticks = 0
+		_probe_pings()
 		_read_control()
 		_write_status()
 		_publish_listing()
 
 
+func _probe_pings() -> void:
+	var now := Time.get_ticks_msec()
+	for id: int in active_players:
+		if ping_sent.has(id):
+			if now - ping_sent[id] < 3000:
+				continue
+			pings.erase(id)
+		ping_sent[id] = now
+		_send(id, {"kind": "ping", "round": epoch, "sent": now}, 0)
+
+
 func _snapshot() -> void:
 	if active_players.is_empty():
 		events.clear()
+		shot_numbers.clear()
 		return
 	var state := _state(true)
 	var packed := {}
@@ -263,20 +289,25 @@ func _snapshot() -> void:
 			packed[team] = _team_snapshot(state, team)
 		_send(id, {"kind": "state", "round": epoch, "ack": inputs[id].applied, "state": packed[team]}, 1)
 	if not events.is_empty():
-		var report := MatchProtocol.encode({"kind": "events", "round": epoch, "tick": game.tick, "events": events})
+		var report := MatchProtocol.encode({"kind": "events", "round": epoch, "tick": game.tick, "events": events, "shot_numbers": shot_numbers})
 		for id: int in active_players:
 			link.send(id, report, 0, true)
 		events.clear()
+		shot_numbers.clear()
 
 
 ## The match for clients. world_delta sends only recent world state changes.
 func _state(world_delta := false) -> Dictionary:
 	var state := game.get_state(false, world_delta)
 	var humans := {}
+	var latency := {}
 	for id: int in assignments:
 		var who := assignments[id].soldier
 		humans[who.entity_id] = who.display_name
+		if pings.has(id):
+			latency[who.entity_id] = pings[id]
 	state["humans"] = humans
+	state["latency"] = latency
 	return state
 
 
@@ -315,7 +346,7 @@ func _watch_events() -> void:
 	game.mine_placed.connect(func(a: int, b: Vector3) -> void: _event(["mine_placed", a, b]))
 	game.mine_armed.connect(func(a: int, b: Vector3) -> void: _event(["mine_armed", a, b]))
 	game.pack_switched.connect(func(a: int, b: bool) -> void: _event(["pack_switched", a, b]))
-	game.fired.connect(func(a: int, b: int) -> void: _event(["fired", a, b]))
+	game.fired.connect(_on_fired)
 	game.impacted.connect(func(a: int, b: Vector3, c: Vector3) -> void: _event(["impacted", a, b, c]))
 	game.damaged.connect(func(a: int, b: int, c: float, d: Vector3) -> void: _event(["damaged", a, b, c, d]))
 	game.landed.connect(func(id: int, speed: float) -> void:
@@ -348,6 +379,15 @@ func _watch_events() -> void:
 func _event(value: Array) -> void:
 	if not assignments.is_empty() and events.size() < EVENT_LIMIT:
 		events.append(value)
+
+
+func _on_fired(id: int, weapon: int) -> void:
+	var index := events.size()
+	_event(["fired", id, weapon])
+	if events.size() > index and not game.projectiles.is_empty():
+		var shot: Projectile = game.projectiles.back()
+		if shot.personal_shot != 0 and shot.shooter == id and shot.weapon == weapon:
+			shot_numbers[index] = shot.personal_shot
 
 
 func _discover() -> void:

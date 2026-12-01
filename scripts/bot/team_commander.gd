@@ -1657,11 +1657,19 @@ func _speak(speaker_id: int, line: int, subject: String) -> void:
 ## A person on this team gave an order in their command this tick.
 func _on_ordered(soldier_id: int, kind: int, arg: int) -> void:
 	var person := game.soldier(soldier_id)
-	if person == null or person.team != team or game.flags.is_empty():
+	if person == null or person.team != team or game.over:
+		return
+	if kind == Orders.Kind.BOARD_MY_VEHICLE:
+		if is_person(soldier_id) and not person.dead:
+			var rider := director.vehicle_orders.invite_rider(self, person)
+			if rider != 0:
+				_answer(rider, BotLines.Line.BOARD_YES)
+		return
+	if game.flags.is_empty():
 		return
 	var pos := person.at()
 	var until := game.tick + int(ORDER_TIME * 60.0)
-	var order_name: String = Orders.NAMES[kind] if kind > 0 and kind < Orders.NAMES.size() else Orders.CALL_NAMES.get(kind, "?")
+	var order_name: String = Orders.NAMES.get(kind, Orders.CALL_NAMES.get(kind, "?"))
 	_decide("%s orders %s" % [person.display_name, order_name])
 	match kind:
 		Orders.Kind.DEFEND_FLAG:
@@ -1765,6 +1773,8 @@ func _own_generator() -> int:
 func _check_repairs() -> void:
 	var jobs := repair_jobs()
 	var everything := repair_jobs(true)
+	var own := game.generator(team)
+	var power_down := own != null and own.destroyed
 	var ids := repairers.keys()
 	ids.sort()
 	for id: int in ids:
@@ -1779,7 +1789,10 @@ func _check_repairs() -> void:
 			repairers.erase(id)
 			_decide("%s's repair is over" % (brain.soldier.display_name if brain != null else str(id)))
 			continue
-		if not list.has(entry.asset):
+		if power_down and entry.asset != own.entity_id:
+			entry.asset = own.entity_id
+			entry.since = game.tick
+		elif not list.has(entry.asset):
 			if list.is_empty():
 				entry.asset = _own_generator()
 			else:
@@ -1787,8 +1800,7 @@ func _check_repairs() -> void:
 				entry.since = game.tick
 	if jobs.is_empty():
 		return
-	var own := game.generator(team)
-	var want := 2 if own != null and own.destroyed and brains().size() >= 6 else 1
+	var want := 2 if power_down and brains().size() >= 6 else 1
 	while repairers.size() < want:
 		var pick := _repair_pick(jobs[0])
 		if pick == null:
@@ -1819,15 +1831,11 @@ func _repair_pick(asset_id: int, ordered := false) -> BotBrain:
 		var cost := INF
 		if not s.dead and s.loadout.pack == Pack.REPAIR:
 			cost = s.at().distance_to(at)
-		elif brain.role in [BotBrain.Role.DEFENCE, BotBrain.Role.LIGHT_DEFENCE, BotBrain.Role.MIDFIELD, BotBrain.Role.REPAIR]:
-			if s.dead:
-				cost = _spawn_distance(at) + RESPAWN_COST
-			elif not pads.is_empty():
-				var pad := pads[0]
-				for each in pads:
-					if each.distance_to(s.at()) < pad.distance_to(s.at()):
-						pad = each
-				cost = s.at().distance_to(pad) + pad.distance_to(at) + STATION_COST
+		elif s.dead:
+			cost = _spawn_distance(at) + RESPAWN_COST
+		elif not pads.is_empty() and brain.role in [BotBrain.Role.DEFENCE, BotBrain.Role.LIGHT_DEFENCE, BotBrain.Role.MIDFIELD, BotBrain.Role.REPAIR]:
+			for pad in pads:
+				cost = minf(cost, s.at().distance_to(pad) + pad.distance_to(at) + STATION_COST)
 		if cost < best_cost:
 			best_cost = cost
 			best = brain

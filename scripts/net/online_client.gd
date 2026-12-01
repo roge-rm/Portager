@@ -91,6 +91,9 @@ func _receive(_id: int, packet: PackedByteArray) -> void:
 			if number == round_id and message.get("events") is Array:
 				if messages.size() < 32 and message.get("tick") is int:
 					messages.append(message)
+		"ping":
+			if number == round_id and message.get("sent") is int:
+				link.send(1, MatchProtocol.encode({"kind": "pong", "round": round_id, "sent": message.sent}), 0)
 
 
 func _unpack(message: Dictionary) -> Dictionary:

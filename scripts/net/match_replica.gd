@@ -1,6 +1,8 @@
 class_name MatchReplica
 extends RefCounted
 
+signal fire_feedback(soldier_id: int, weapon: int)
+
 const SNAP_SECONDS := 4.0 / 60.0
 const MAX_PREDICTION := 12
 const SMOOTH_DISTANCE := 12.0
@@ -19,6 +21,10 @@ var hull_poses := {}
 var flag_poses := {}
 var shot_origins := {}
 var elapsed := 0.0
+var humans := {}
+var latency := {}
+var predicted_shots: Dictionary[int, Vector2i] = {}
+var confirmed_shots := 0
 
 
 func start(connection: OnlineClient, match_node: Match) -> void:
@@ -28,6 +34,8 @@ func start(connection: OnlineClient, match_node: Match) -> void:
 	game.running = false
 	game.set_state(client.initial)
 	player = game.soldier(client.player_id)
+	confirmed_shots = player.shots
+	predicted_shots.clear()
 	last_tick = game.tick
 	_names(client.initial)
 	_freeze_flags()
@@ -42,7 +50,13 @@ func advance(command: PlayerCommand) -> void:
 	if game.over:
 		return
 	client.submit(command)
-	_predict(command)
+	for number: int in predicted_shots.keys():
+		if client.sequence - predicted_shots[number].y > OnlineClient.HISTORY:
+			predicted_shots.erase(number)
+	var weapon := _predict(command)
+	if weapon >= 0:
+		predicted_shots[player.shots] = Vector2i(weapon, client.sequence)
+		fire_feedback.emit(player.entity_id, weapon)
 
 
 func _apply(state: Dictionary) -> void:
@@ -67,6 +81,7 @@ func _apply(state: Dictionary) -> void:
 	for shot in game.projectiles:
 		shots[shot.id] = projectile_position(shot)
 	game.set_state(state)
+	confirmed_shots = player.shots
 	_names(state)
 	_freeze_flags()
 	game.prepare_terrain()
@@ -167,27 +182,54 @@ func events(voice: Callable) -> void:
 		return
 	while not client.messages.is_empty() and client.messages.front().tick <= last_tick:
 		var batch: Dictionary = client.messages.pop_front()
-		for event in batch.events:
+		for index in batch.events.size():
+			var event: Variant = batch.events[index]
 			if not event is Array or event.is_empty():
 				continue
 			if event[0] == "chat" and event.size() == 5:
 				voice.callv(event.slice(1))
+			elif event[0] == "fired" and event.size() == 3:
+				game.fired.emit(event[1], event[2])
+				if event[1] != player.entity_id or not _confirmed_prediction(batch, index, event[2]):
+					fire_feedback.emit(event[1], event[2])
 			elif event[0] in SIGNALS:
 				game.callv(&"emit_signal", event)
 
 
-func _predict(command: PlayerCommand) -> void:
+func _confirmed_prediction(batch: Dictionary, index: int, weapon: int) -> bool:
+	var numbers: Variant = batch.get("shot_numbers")
+	if numbers is Dictionary:
+		var number: int = numbers.get(index, 0)
+		var prediction: Vector2i = predicted_shots.get(number, Vector2i(-1, 0))
+		predicted_shots.erase(number)
+		return prediction.x == weapon
+	# Older servers send shots in order without their numbers.
+	for number: int in predicted_shots.keys():
+		if predicted_shots[number].x == weapon and number <= confirmed_shots:
+			predicted_shots.erase(number)
+			return true
+	return false
+
+
+func _predict(command: PlayerCommand) -> int:
 	if player.dead:
-		return
+		return -1
 	if player.vehicle_id == 0:
 		player.simulate(command, OnlineClient.STEP, true)
+		return player.use_weapon(command, OnlineClient.STEP, true)
 	else:
 		player.yaw = command.yaw
 		player.pitch = command.pitch
+		var hull: Vehicle = game.fleet.hulls.get(player.vehicle_id)
+		if hull != null and hull.uses_personal_weapon(player.vehicle_seat):
+			player.energy = minf(player.tuning.energy_max, player.energy + player.refill_rate() * OnlineClient.STEP)
+			return player.use_weapon(command, OnlineClient.STEP, true)
+	return -1
 
 
 func _names(state: Dictionary) -> void:
-	var humans: Dictionary = state.get("humans", {})
+	humans = state.get("humans", {})
+	latency = state.get("latency", {})
 	var bot_names: Dictionary = client.initial.get("bot_names", {})
 	for id: int in game.entities:
 		var who := game.soldier(id)

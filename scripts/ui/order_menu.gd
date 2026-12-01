@@ -93,7 +93,7 @@ func entries() -> Array[String]:
 			list.assign(ROLE_TITLES)
 		Page.CALLS:
 			for kind in _calls():
-				list.append(Orders.CALL_NAMES[kind])
+				list.append(Orders.NAMES[kind] if kind == Orders.Kind.BOARD_MY_VEHICLE else Orders.CALL_NAMES[kind])
 	if page in [Page.ORDERS, Page.CALLS]:
 		var call := _acknowledgeable()
 		if not call.is_empty():
@@ -173,6 +173,8 @@ func _calls() -> Array[int]:
 		for kind in Orders.TEAM_CALLS:
 			if game.team_calls.can_send(game, soldier, kind):
 				calls.append(kind)
+		if _hold_match() and soldier.vehicle_id != 0 and soldier.vehicle_seat == 0:
+			calls.append(Orders.Kind.BOARD_MY_VEHICLE)
 	return calls
 
 
@@ -288,5 +290,5 @@ func _draw() -> void:
 			draw_rect(box.grow_individual(-line, 0.0, -line, 0.0), InkUi.INK)
 		var baseline := box.position.y + (box.size.y + f.get_ascent(font_size) - f.get_descent(font_size)) * 0.5
 		var x := box.position.x + pad
-		InkUi.words(self, Vector2(x, baseline), "%d" % (k + 1), InkUi.Face.ITALIC, number_size, InkUi.AMBER if chosen else InkUi.RUST)
+		InkUi.words(self, Vector2(x, baseline), "%d" % ((k + 1) % 10), InkUi.Face.ITALIC, number_size, InkUi.AMBER if chosen else InkUi.RUST)
 		InkUi.words(self, Vector2(x + font_size * 0.9, baseline), list[k].to_upper(), InkUi.Face.BLACK, font_size, InkUi.CREAM if chosen else InkUi.INK)

@@ -73,6 +73,40 @@ func _run() -> void:
 	checks.check(landings == [hard_speed] and scene.hud._hull_damage == 17.5, "the host relays hard landings and the actual hull loss to the client")
 	checks.check(native.initial.hold_points.size() == 3 and native.initial.flags.is_empty(),
 		"the welcome includes the right objectives")
+	var feedback: Array[int] = []
+	var confirmed: Array[int] = []
+	scene.replica.fire_feedback.connect(func(id: int, weapon: int) -> void:
+		if id == lime.entity_id:
+			feedback.append(weapon))
+	scene.game.fired.connect(func(id: int, weapon: int) -> void:
+		if id == lime.entity_id:
+			confirmed.append(weapon))
+	var shot := PlayerCommand.new()
+	shot.buttons = PlayerCommand.FIRE
+	var weapon := lime.weapon_slot()
+	var shot_count := lime.shots
+	var projectiles: int = scene.game.projectiles.size()
+	scene.replica.advance(shot)
+	checks.check(feedback == [weapon] and confirmed.is_empty() and lime.shots == shot_count
+		and scene.game.projectiles.size() == projectiles,
+		"the local trigger gives feedback before the host fires, with no local projectile")
+	for tick in 90:
+		await physics_frame
+		if not confirmed.is_empty():
+			break
+	checks.check(lime.shots == shot_count + 1 and confirmed == [weapon] and feedback == [weapon],
+		"the host fires once and its confirmation does not replay the feedback")
+	for tick in 180:
+		if scene.replica.latency.has(lime.entity_id) and scene.replica.latency.has(blue.entity_id):
+			break
+		await physics_frame
+	checks.check(scene.replica.latency.get(lime.entity_id, -1) >= 0 and scene.replica.latency.get(blue.entity_id, -1) >= 0,
+		"the host reports native and WebSocket pings to the client")
+	scene._open_scoreboard()
+	var board: ResultsBoard = scene.scoreboard
+	checks.check(board.visible and board._shown_rows[lime.team][1][0][2] == str(scene.replica.latency.get(lime.entity_id, -1)),
+		"the live scoreboard shows the player's ping")
+	scene._close_scoreboard()
 	# The Pass action goes from the client's input to the host's soldier.
 	var pass_seen := false
 	var press := InputEventAction.new()

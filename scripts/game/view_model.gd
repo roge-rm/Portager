@@ -19,6 +19,7 @@ var _guns: Dictionary[int, Node3D] = {}
 var _built: Array[int] = []
 var _team_colour := Color.WHITE
 var _shots := 0
+var _online := false
 var _kick := 0.0
 var _bob := 0.0
 var _shown := -1
@@ -33,6 +34,16 @@ func set_team_colour(colour: Color) -> void:
 	_team_colour = colour
 	for slot: int in _guns:
 		_colour(_guns[slot])
+
+
+func watch_replica(replica: MatchReplica) -> void:
+	_online = true
+	replica.fire_feedback.connect(_on_fired)
+
+
+func _on_fired(id: int, weapon: int) -> void:
+	if soldier != null and id == soldier.entity_id and weapon == soldier.weapon_slot():
+		_kick = 1.0
 
 
 func _colour(gun: Node3D) -> void:
@@ -65,7 +76,7 @@ func _process(delta: float) -> void:
 	visible = not soldier.dead and (hull == null or hull.uses_personal_weapon(soldier.vehicle_seat))
 	if soldier.weapons != _built:
 		_build_guns()
-	if soldier.shots != _shots:
+	if not _online and soldier.shots != _shots:
 		_shots = soldier.shots
 		_kick = 1.0
 	_kick = move_toward(_kick, 0.0, delta * 8.0)

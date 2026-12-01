@@ -8,6 +8,8 @@ var id := 0
 var weapon := 0
 ## Entity id of the soldier or turret that fired it.
 var shooter := 0
+## The shooter's personal gun shot number, or 0 for other projectiles.
+var personal_shot := 0
 var vehicle_id := 0
 var team := 0
 var position := Vector3.ZERO

@@ -32,6 +32,7 @@ func _setup() -> void:
 
 
 func _run() -> void:
+	await _check_player_board_order()
 	await _check_tow()
 	await _check_skiff_tow()
 	await _check_skiff_carry()
@@ -390,6 +391,41 @@ func _check_haul_strike() -> void:
 	checks.check(bombed < 20.0, "the Kite drops a bomb near the pod carrier (%.1f m)" % bombed)
 	game.free()
 	floor.free()
+
+
+func _check_player_board_order() -> void:
+	_setup()
+	await physics_frame
+	await physics_frame
+	var hull: Vehicle = game.fleet.hulls[wing_pad.hull_id]
+	var input := TestWorld.Scripted.new()
+	var driver := game.add_soldier(0, Transform3D(Basis.IDENTITY, hull.position + Vector3(2.0, 0.0, 0.0)), input)
+	input.command.buttons = PlayerCommand.BOARD
+	await physics_frame
+	await physics_frame
+	input.command.buttons = 0
+	checks.check(hull.crew[0] == driver.entity_id, "the player takes the pilot seat")
+	var order := PlayerCommand.new()
+	order.order = Orders.Kind.BOARD_MY_VEHICLE
+	game._apply_order(driver.entity_id, order)
+	var jobs := director.vehicle_orders.jobs
+	var invited := 0
+	for id: int in jobs:
+		if director.vehicle_orders.has_invitation(id):
+			invited = id
+			break
+	checks.check(invited != 0, "Board my vehicle sends a teammate to the passenger seat")
+	for i in 60 * 15:
+		await physics_frame
+		if invited != 0 and hull.crew[1] == invited:
+			break
+	checks.check(invited != 0 and hull.crew[1] == invited, "the ordered bot walks over and boards the player's vehicle")
+	for i in 60:
+		await physics_frame
+	checks.check(invited != 0 and hull.crew[1] == invited, "the bot stays aboard while the player pilots")
+	game.free()
+	floor.free()
+	await physics_frame
 
 
 func _check_crew_reservations() -> void:

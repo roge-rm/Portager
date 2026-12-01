@@ -65,8 +65,10 @@ func _run() -> void:
 	checks.check(soldier.ammo[0] == soldier.max_ammo(0) and soldier.grenades == Pack.scaled(heavy.grenades, heavy.pack), "with full ammo and grenades")
 	checks.check(absf(soldier.health / soldier.tuning.health_max - 0.5) < 0.01, "health is kept as a share (%.2f)" % (soldier.health / soldier.tuning.health_max))
 	checks.check(station.on == [soldier.entity_id], "the station knows who's on it")
+	var hurt_health := soldier.health
 	await ticks(90)
 	checks.check(used == 1 and entered == 1, "standing on it doesn't use it again")
+	checks.check(is_equal_approx(soldier.health, hurt_health + 30.0), "the base pad heals 20 health per second while standing on it")
 
 	soldier.grenades = 0
 	move_to(OFF_PAD)
@@ -91,9 +93,10 @@ func _run() -> void:
 
 	var enemy_loadout := enemy.loadout.duplicate()
 	enemy.global_position = Vector3(0.2, 0.05, 0.0)
+	enemy.health = 20.0
 	enemy.next_loadout = heavy.duplicate()
 	await ticks(3)
-	checks.check(enemy.loadout.equals(enemy_loadout) and not station.on.has(enemy.entity_id), "an enemy on the pad gets nothing")
+	checks.check(enemy.loadout.equals(enemy_loadout) and enemy.health == 20.0 and not station.on.has(enemy.entity_id), "an enemy on the pad gets nothing")
 	enemy.global_position = Vector3(-6.0, 0.05, 0.0)
 
 	# State: a fresh match takes the station whole.
@@ -139,6 +142,15 @@ func _run() -> void:
 	await ticks(2)
 	input.command.loadout = {}
 	checks.check(soldier.loadout.equals(medium) and soldier.ammo[1] == 3 and soldier.grenades == 1 and soldier.mines == 0, "and swapping back doesn't refill (%s)" % [soldier.ammo])
+
+	var generator := game.add_asset(0, BaseAsset.Kind.GENERATOR, Vector3(12.0, 0.0, 0.0))
+	game.damage_asset(generator, generator.max_health(), enemy.entity_id, enemy.team, enemy.global_position)
+	soldier.health = soldier.tuning.health_max - 1.0
+	await ticks(10)
+	checks.check(soldier.health == soldier.tuning.health_max - 1.0, "the base pad cannot heal with the generator down")
+	game.repair_asset(generator, generator.max_health(), soldier.entity_id)
+	await ticks(10)
+	checks.check(soldier.health == soldier.tuning.health_max, "the base pad heals up to full when power returns")
 
 	# Bad saved or sent values are dropped before fixed() trims the rest.
 	var bad := Loadout.from_dict({ "armour": "heavy", "weapons": [Weapon.DISC, "x", 2.5, null], "pack": [1], "grenades": "9", "mines": 1.5 })

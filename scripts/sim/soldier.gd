@@ -27,7 +27,7 @@ const BODY_SKID_SPEED := 7.0
 const BODY_SKID_BRAKE := 24.0
 ## Landing speed in m/s and damage per m/s above it.
 const FALL_SAFE_SPEED := 24.0
-const FALL_DAMAGE_PER_SPEED := 4.5
+const FALL_DAMAGE_PER_SPEED := 3.75
 ## Ground steeper than this (the floor normal's y) is rock and doesn't wear.
 ## The ground shader draws rock from the same steepness.
 const WEAR_STEEPEST := 0.72
@@ -388,7 +388,7 @@ func simulate_rider(command: PlayerCommand, delta: float, has_personal_fire: boo
 	rotation.y = yaw
 	energy = minf(tuning.energy_max, energy + refill_rate() * delta)
 	if has_personal_fire:
-		_use_weapon(command, delta)
+		use_weapon(command, delta)
 
 
 func eye_transform() -> Transform3D:
@@ -571,7 +571,7 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 		if game != null and game.ready_to_respawn(respawn_in, delta):
 			game.respawn(self)
 	else:
-		_use_weapon(command, delta)
+		use_weapon(command, delta)
 		_throw(command, delta)
 		_use_pack(command, delta)
 		_pass(command)
@@ -579,7 +579,7 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 
 ## Switching between the carried weapons and firing, after moving so a shot
 ## leaves from where you are now with the speed you have now.
-func _use_weapon(command: PlayerCommand, delta: float) -> void:
+func use_weapon(command: PlayerCommand, delta: float, predict := false) -> int:
 	var count := weapons.size()
 	var wanted := weapon
 	if command.weapon >= 0 and command.weapon < count:
@@ -600,13 +600,16 @@ func _use_weapon(command: PlayerCommand, delta: float) -> void:
 	if trigger and cooldown <= 0.0 and spin >= w.spin_to_fire and game != null:
 		# The shot reads the energy before it's taken, for damage that scales
 		# with it.
-		game.fire(self)
+		if not predict:
+			game.fire(self)
 		if w.uses_energy():
 			energy = maxf(energy - w.energy_per_shot, 0.0)
 		else:
 			ammo[weapon] -= 1
 		shots += 1
 		cooldown = w.interval_at(spin)
+		return w.slot
+	return -1
 
 
 ## Throws a hand grenade or places a mine, once per press of its button. A

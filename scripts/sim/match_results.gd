@@ -3,8 +3,8 @@ extends RefCounted
 
 ## Assists count kill assists and captures after your pass. Passes are
 ## passes a teammate caught or was handed.
-enum Stat { KILLS, ASSISTS, GRABS, CAPTURES, RETURNS, STOPS, REPAIRS, ESCORTS, PASSES }
-const HEADINGS := ["Kills", "Assists", "Grabs", "Captures", "Returns", "Stops", "Repairs", "Escorts", "Passes"]
+enum Stat { KILLS, ASSISTS, GRABS, CAPTURES, RETURNS, STOPS, REPAIRS, ESCORTS, PASSES, DEATHS }
+const HEADINGS := ["Kills", "Assists", "Grabs", "Captures", "Returns", "Stops", "Repairs", "Escorts", "Passes", "Deaths"]
 ## The order the results board shows them in a flag match.
 const CTF_COLUMNS: Array[int] = [Stat.KILLS, Stat.ASSISTS, Stat.GRABS, Stat.CAPTURES, Stat.PASSES, Stat.RETURNS, Stat.STOPS, Stat.REPAIRS, Stat.ESCORTS]
 ## Haul has no flag to return, and its captures are hauls.
@@ -27,6 +27,7 @@ func damage(game: Match, victim: Soldier, attacker: int, amount: float) -> void:
 
 
 func kill(game: Match, victim: int, killer: int) -> void:
+	add(game, victim, Stat.DEATHS)
 	if killer != victim:
 		add(game, killer, Stat.KILLS)
 	var enemy_team := 1 - game.soldier(victim).team
@@ -49,6 +50,8 @@ func add(game: Match, id: int, stat: Stat) -> void:
 		return
 	if not counts.has(id):
 		counts[id] = empty_row()
+	elif counts[id].size() < HEADINGS.size():
+		counts[id].append(0)
 	counts[id][stat] += 1
 
 

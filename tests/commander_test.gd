@@ -714,13 +714,19 @@ func _repairs_generator() -> void:
 	var game: Match = setup.game
 	var director: BotDirector = setup.director
 	var boss := director.commander(0)
-	var fixer: BotBrain = director.brains[1]
-	fixer.soldier.set_loadout(BotLoadouts.loadout(BotLoadouts.Kit.MEDIUM_REPAIR))
+	var fixer: BotBrain
+	for brain in director.brains:
+		if brain.role == R.DEFENCE and brain.role_slot == 0:
+			fixer = brain
+			break
+	checks.check(fixer != null and fixer.soldier.loadout.pack == Pack.REPAIR, "the first defender starts with a repair pack")
 	await ticks(2)
 	var own := game.generator(0)
-	game.damage_asset(own, 10000.0, 0, 1, own.centre())
+	for asset: BaseAsset in game.assets.values():
+		if asset.team == 0:
+			game.damage_asset(asset, 10000.0, 0, 1, asset.centre())
 	boss.think(true)
-	checks.check(boss.repairers.has(fixer.soldier.entity_id) and fixer.role == R.REPAIR and fixer.role_target == own.entity_id, "with our generator down, the bot with a repair pack is sent to repair it")
+	checks.check(fixer != null and boss.repairers.has(fixer.soldier.entity_id) and fixer.role == R.REPAIR and fixer.role_target == own.entity_id, "with our generator down, the defender is sent to repair it")
 	var seconds := -1.0
 	for i in 60 * 150:
 		await physics_frame
@@ -729,7 +735,9 @@ func _repairs_generator() -> void:
 			break
 	checks.check(not own.destroyed and game.powered(0), "and it repairs it and power comes back in %.1f s" % seconds)
 	await ticks(60)
-	checks.check(boss.repairers.is_empty(), "and its repair is over")
+	var jobs := boss.repair_jobs()
+	checks.check(not jobs.is_empty() and boss.repairers.has(fixer.soldier.entity_id)
+		and boss.repairers[fixer.soldier.entity_id].asset == jobs[0], "once power is back, the defender moves on to destroyed equipment")
 	checks.check(_said(boss, BotLines.Line.GENERATOR_DOWN) and _said(boss, BotLines.Line.GENERATOR_BACK), "a bot says our generator's down, and back up")
 	await _done(setup)
 

@@ -112,11 +112,14 @@ func _loop_player(sound_name: String) -> AudioStreamPlayer:
 
 
 ## Listens to a match, with you as `who`.
-func watch(match_node: Match, who: Soldier, world: GameMap = null) -> void:
+func watch(match_node: Match, who: Soldier, world: GameMap = null, replica: MatchReplica = null) -> void:
 	game = match_node
 	soldier = who
 	map = world
-	game.fired.connect(_on_fired)
+	if replica == null:
+		game.fired.connect(_on_fired)
+	else:
+		replica.fire_feedback.connect(_on_fired)
 	game.impacted.connect(_on_impacted)
 	game.landed.connect(_on_landed)
 	game.vehicle_crashed.connect(_on_vehicle_crashed)

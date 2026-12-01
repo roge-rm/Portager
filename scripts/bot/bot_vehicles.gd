@@ -55,6 +55,45 @@ func _init(owner: BotDirector) -> void:
 	director = owner
 
 
+## Sends the nearest available bot to a free passenger seat.
+func invite_rider(boss: TeamCommander, driver: Soldier) -> int:
+	var hull: Vehicle = boss.game.fleet.hulls.get(driver.vehicle_id)
+	if hull == null or hull.crew[0] != driver.entity_id or hull.open_seat() < 1:
+		return 0
+	var reserved: Array[int] = []
+	for job: Dictionary in jobs.values():
+		if job.hull == hull.entity_id and job.has("driver"):
+			reserved.append(job.seat)
+	var seat := hull.open_seat()
+	while seat < hull.crew.size() and (hull.crew[seat] != 0 or seat in reserved):
+		seat += 1
+	if seat >= hull.crew.size():
+		return 0
+	var best := 0
+	var best_priority := 2
+	var distance := INF
+	for brain: BotBrain in boss.brains():
+		var who := brain.soldier
+		var id := who.entity_id
+		if who.dead or who.vehicle_id != 0 or boss.game.carried_flag(id) != null or boss._has_vehicle_work(id):
+			continue
+		if boss.order_locks.has(id) or boss.game.waypoints.has(id) or boss.repairers.has(id) or boss.raiders.has(id):
+			continue
+		var priority := int(brain.role in [BotBrain.Role.DEFENCE, BotBrain.Role.CHASE] or brain.is_flag_runner())
+		var next := who.at().distance_squared_to(hull.position)
+		if priority < best_priority or (priority == best_priority and next < distance):
+			best = id
+			best_priority = priority
+			distance = next
+	if best != 0:
+		jobs[best] = {"hull": hull.entity_id, "seat": seat, "until": boss.game.tick + BOARD_TICKS, "driver": driver.entity_id}
+	return best
+
+
+func has_invitation(id: int) -> bool:
+	return jobs.get(id, {}).has("driver")
+
+
 func update() -> void:
 	var game := director.game
 	if game.fleet.pads.is_empty():
@@ -69,6 +108,8 @@ func update() -> void:
 	for id: int in jobs:
 		var job: Dictionary = jobs[id]
 		var hull: Vehicle = game.fleet.hulls[job.hull]
+		if job.has("driver") and hull.crew[job.seat] == id:
+			continue
 		positions[id] = hull.position
 		if hull.open_seat() == int(job.get("seat", hull.open_seat())):
 			_board_now[id] = hull.entity_id
@@ -80,6 +121,15 @@ func _prune_jobs(game: Match) -> void:
 		var brain := director.brain_of(id)
 		var hull: Vehicle = game.fleet.hulls.get(job.hull)
 		var boss := director.commander(brain.soldier.team) if brain != null else null
+		if job.has("driver"):
+			if boss == null or hull == null or hull.crew[0] != job.driver or hull.team != boss.team or brain.soldier.dead \
+					or not boss.is_person(job.driver) \
+					or boss.order_locks.has(id) or game.waypoints.has(id) or boss.repairers.has(id):
+				jobs.erase(id)
+			elif hull.crew[job.seat] != id and (hull.crew[job.seat] != 0 or brain.soldier.vehicle_id != 0 \
+					or game.tick >= job.until or game.carried_flag(id) != null):
+				jobs.erase(id)
+			continue
 		if boss == null or not _available_at_pad(game, hull) or game.tick >= job.until or not _crew_candidate(boss, brain, mission_kind(hull)):
 			jobs.erase(id)
 			continue
@@ -421,7 +471,7 @@ func _has_pilot_reservation(hull_id: int) -> bool:
 func _cancel_mission(hull_id: int) -> void:
 	missions.erase(hull_id)
 	for id: int in jobs.keys():
-		if jobs[id].hull == hull_id:
+		if jobs[id].hull == hull_id and not has_invitation(id):
 			jobs.erase(id)
 
 
@@ -556,7 +606,7 @@ func request_board(brain: BotBrain, command: PlayerCommand) -> void:
 	if brain.goal != BotBrain.Goal.VEHICLE:
 		return
 	var id := brain.soldier.entity_id
-	if brain.combat.fighting(brain) and not is_intercept_job(id):
+	if brain.combat.fighting(brain) and not is_intercept_job(id) and not has_invitation(id):
 		return
 	var at := board_target(id)
 	if at.distance_squared_to(brain.soldier.at()) <= 39.0 and _board_now.has(id) and brain.game.tick % 10 == 0:
@@ -575,6 +625,9 @@ func rider_command(brain: BotBrain) -> PlayerCommand:
 		return command
 	var boss := director.commander(who.team)
 	var foot_order := boss.order_locks.has(who.entity_id) or game.waypoints.has(who.entity_id)
+	if who.vehicle_seat > 0 and not foot_order and has_invitation(who.entity_id) and _rear_carrier(game, hull) == null:
+		_fire_passenger(hull, who, command, boss, _target(boss, hull.seat_eye(who.vehicle_seat), 95.0))
+		return command
 	if hull.kind == Vehicle.Kind.TRANSPORT and who.vehicle_seat == 0:
 		_ferry_pilot(hull, command, boss, foot_order)
 		return command
@@ -645,17 +698,24 @@ func rider_command(brain: BotBrain) -> PlayerCommand:
 		combat.pilot(hull, command, boss, enemy, objective)
 	elif hull.kind != Vehicle.Kind.TRANSPORT and hull.crew[0] == 0:
 		_exit(command, game.tick)
-	if enemy != null and who.vehicle_seat > 0:
-		if hull.kind == Vehicle.Kind.GUNSHIP:
-			from = hull.to_global(Vehicle.MUZZLE[hull.kind])
-			var aim := BotCombatVehicles.lead(from, enemy, Weapon.TURRET, hull.velocity)
-			BotCombatVehicles.point_at(command, aim)
-			if from.distance_squared_to(enemy.centre()) <= 95.0 * 95.0:
-				BotCombatVehicles.fire_if_aligned(hull, command, boss, enemy, from, aim)
-		elif from.distance_squared_to(enemy.centre()) <= 95.0 * 95.0 and director.take_ray() and game.line_clear(from, enemy.centre()):
-			BotCombatVehicles.point_at(command, BotCombatVehicles.lead(from, enemy, who.weapon_slot(), hull.velocity, false))
-			command.buttons |= PlayerCommand.FIRE
+	if who.vehicle_seat > 0:
+		_fire_passenger(hull, who, command, boss, enemy)
 	return command
+
+
+func _fire_passenger(hull: Vehicle, who: Soldier, command: PlayerCommand, boss: TeamCommander, enemy: Soldier) -> void:
+	if enemy == null:
+		return
+	var from := hull.seat_eye(who.vehicle_seat)
+	if hull.kind == Vehicle.Kind.GUNSHIP:
+		from = hull.to_global(Vehicle.MUZZLE[hull.kind])
+		var aim := BotCombatVehicles.lead(from, enemy, Weapon.TURRET, hull.velocity)
+		BotCombatVehicles.point_at(command, aim)
+		if from.distance_squared_to(enemy.centre()) <= 95.0 * 95.0:
+			BotCombatVehicles.fire_if_aligned(hull, command, boss, enemy, from, aim)
+	elif from.distance_squared_to(enemy.centre()) <= 95.0 * 95.0 and director.take_ray() and boss.game.line_clear(from, enemy.centre()):
+		BotCombatVehicles.point_at(command, BotCombatVehicles.lead(from, enemy, who.weapon_slot(), hull.velocity, false))
+		command.buttons |= PlayerCommand.FIRE
 
 
 func _ferry_pilot(hull: Vehicle, command: PlayerCommand, boss: TeamCommander, foot_order: bool) -> void:

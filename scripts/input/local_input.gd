@@ -185,6 +185,9 @@ func _menu_input(event: InputEvent) -> bool:
 	if key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_9:
 		menu.pick(key.physical_keycode - KEY_1)
 		return true
+	if key.physical_keycode == KEY_0 and menu.entries().size() >= 10:
+		menu.pick(9)
+		return true
 	if key.physical_keycode == KEY_ESCAPE or key.physical_keycode == KEY_BACKSPACE:
 		menu.back()
 		return true

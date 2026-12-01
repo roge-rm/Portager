@@ -856,6 +856,7 @@ func _step_stations(delta: float, ids: Array) -> void:
 			station.on.clear()
 			continue
 		var allowed_team := station_team(station)
+		var heals := station.team != InventoryStation.NEUTRAL and station.asset_id == 0 and station.hull_id == 0
 		var now: Array[int] = []
 		for id: int in ids:
 			var who := soldier(id)
@@ -880,6 +881,8 @@ func _step_stations(delta: float, ids: Array) -> void:
 					who.restock()
 				station.cooldowns[id] = InventoryStation.COOLDOWN
 				station_used.emit(station_id, id)
+			if heals:
+				who.health = minf(who.tuning.health_max, who.health + InventoryStation.BASE_HEAL_PER_SECOND * delta)
 		station.on = now
 
 
@@ -1383,7 +1386,7 @@ func fire(shooter: Soldier) -> void:
 		var angle := rng.randf() * TAU
 		var off := sqrt(rng.randf()) * tan(weapon.spread)
 		dir = (dir + (eye.basis.x * cos(angle) + eye.basis.y * sin(angle)) * off).normalized()
-	_launch(shooter, weapon, dir, eye.basis * Soldier.MUZZLE)
+	_launch(shooter, weapon, dir, eye.basis * Soldier.MUZZLE, shooter.shots + 1)
 
 
 ## Throws a hand grenade or a mine (Weapon.HAND_GRENADE or Weapon.MINE) from
@@ -1393,13 +1396,14 @@ func throw(shooter: Soldier, slot: int) -> void:
 	_launch(shooter, Weapon.all[slot], -eye.basis.z, eye.basis * Soldier.THROW_HAND)
 
 
-func _launch(shooter: Soldier, weapon: Weapon, dir: Vector3, muzzle_offset: Vector3) -> void:
+func _launch(shooter: Soldier, weapon: Weapon, dir: Vector3, muzzle_offset: Vector3, personal_shot := 0) -> void:
 	var eye := shooter.eye_transform()
 	var shot := Projectile.new()
 	shot.id = next_id
 	next_id += 1
 	shot.weapon = weapon.slot
 	shot.shooter = shooter.entity_id
+	shot.personal_shot = personal_shot
 	shot.vehicle_id = shooter.vehicle_id
 	shot.team = shooter.team
 	shot.position = eye.origin

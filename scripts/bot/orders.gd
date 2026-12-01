@@ -5,10 +5,14 @@ extends RefCounted
 ## so they replay with the commands.
 
 enum Kind { NONE, DEFEND_FLAG, ESCORT_ME, ATTACK_GENERATOR, COVER_ME, TAKE_FLAG, REPAIR_BASE, SET_ROLE, WAYPOINT,
-	FLAG_RUN, COVER_EXIT, REPAIR_GENERATOR, ACK_CALL, PASS_TO_ME, OPEN }
-const NAMES: Array[String] = ["", "Defend the flag", "Escort me", "Attack the generator", "Cover me", "Take the flag", "Repair the base", "Set a role", "Waypoint"]
+	FLAG_RUN, COVER_EXIT, REPAIR_GENERATOR, ACK_CALL, PASS_TO_ME, OPEN, BOARD_MY_VEHICLE }
+const NAMES := {
+	Kind.DEFEND_FLAG: "Defend the flag", Kind.ESCORT_ME: "Escort me", Kind.ATTACK_GENERATOR: "Attack the generator",
+	Kind.COVER_ME: "Cover me", Kind.TAKE_FLAG: "Take the flag", Kind.REPAIR_BASE: "Repair the base",
+	Kind.SET_ROLE: "Set a role", Kind.WAYPOINT: "Waypoint", Kind.BOARD_MY_VEHICLE: "Board my vehicle",
+}
 ## The orders on the menu, in order.
-const MENU: Array[int] = [Kind.DEFEND_FLAG, Kind.ESCORT_ME, Kind.ATTACK_GENERATOR, Kind.COVER_ME, Kind.TAKE_FLAG, Kind.REPAIR_BASE]
+const MENU: Array[int] = [Kind.DEFEND_FLAG, Kind.ESCORT_ME, Kind.ATTACK_GENERATOR, Kind.COVER_ME, Kind.TAKE_FLAG, Kind.REPAIR_BASE, Kind.BOARD_MY_VEHICLE]
 ## Team calls. Pass to me and I'm open only go out while a teammate carries
 ## their flag, and Pass to me is also an order to a bot carrier.
 const TEAM_CALLS: Array[int] = [Kind.FLAG_RUN, Kind.COVER_EXIT, Kind.REPAIR_GENERATOR, Kind.PASS_TO_ME, Kind.OPEN]

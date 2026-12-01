@@ -508,7 +508,12 @@ func wanted_loadout() -> Loadout:
 	if not kit_picks.has(role):
 		kit_picks[role] = BotLoadouts.pick(role, personality, kit_rng, _ctf(), game.haul())
 	var worn := BotLoadouts.loadout(kit_picks[role])
-	if role_slot != 0 or director.deploy_open[soldier.team].is_empty():
+	# The first defender keeps a repair pack if the base has a generator.
+	var repair_defender := role == Role.DEFENCE and game.generator(soldier.team) != null
+	if repair_defender and role_slot == 0:
+		worn.pack = Pack.REPAIR
+		return worn
+	if role_slot != int(repair_defender) or director.deploy_open[soldier.team].is_empty():
 		return worn
 	var deploy_pack: int = ROLE_PACKS.get(role, Loadout.NO_PACK)
 	if deploy_pack in director.deploy_slots[soldier.team]:
@@ -688,9 +693,18 @@ func _think_ctf() -> void:
 ## The goal for now, as [Goal, position]: the role's, or when that's a calm
 ## one, a detour to a station for the role's loadout or to repair a teammate.
 func _choose_goal() -> Array:
+	var id := soldier.entity_id
 	var waypoint: Dictionary = game.waypoints.get(soldier.entity_id, {})
 	if not waypoint.is_empty() and game.carried_flag(soldier.entity_id) == null:
 		return [Goal.WAYPOINT, waypoint.at]
+	if director.vehicle_orders.has_invitation(id):
+		var boarding := director.vehicle_orders.board_target(id)
+		if boarding.is_finite():
+			return [Goal.VEHICLE, boarding]
+	if role == Role.REPAIR and not director.power[soldier.team] and game.carried_flag(id) == null:
+		var repair := _fix_goal()
+		if not repair.is_empty():
+			return repair
 	var escorting := role == Role.ESCORT and role_target != 0
 	if role != Role.REPAIR and role != Role.GENERATOR and not escorting and game.carried_flag(soldier.entity_id) == null:
 		var ammo := _ammo_detour()
@@ -703,7 +717,6 @@ func _choose_goal() -> Array:
 	var own: Flag = game.flags.get(soldier.team)
 	var home_safe := own == null or own.mode == Flag.Mode.HOME
 	var safe := combat.target_id == 0 and not combat.hurt_recently(game.tick)
-	var id := soldier.entity_id
 	var boss := director.commander(soldier.team)
 	if boss == null or not boss.order_locks.has(id):
 		var in_push := boss != null and boss.push_runner != 0 and (id == boss.push_runner or (role == Role.ESCORT and role_target == boss.push_runner))
