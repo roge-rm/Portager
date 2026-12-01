@@ -2,7 +2,7 @@
 
 Ski down the hills, jet over the ridges and bring the other team's flag home. You can fly a gunship to cover the runner or go in on foot and knock out the enemy generator.
 
-Play Capture the Flag or Capture and Hold on Android, Linux, Windows, macOS or in a browser. Play up to 8v8 locally or 16v16 on a dedicated server. Bots fill the empty slots, drive and fly vehicles, repair the base and take orders.
+Play Capture the Flag, Capture and Hold or Haul on Android, Linux, Windows, macOS or in a browser. Play up to 8v8 locally or 16v16 on a dedicated server. Bots fill the empty slots, drive and fly vehicles, repair the base and take orders.
 
 Let me know what works and what doesn't [on my Discord](https://discord.gg/9Wun47jGC6), or open an issue here.
 
@@ -13,30 +13,33 @@ Dan
 
 ## Gameplay
 
-![Skiing for the flag, flying a Needlewing over Ochre Fold and fighting on Greenfall Terraces](docs/images/gameplay.gif)
+![Skiing and jetting along ski lines on White Signal, a flag run on Greenfall Terraces, a Needlewing taking off on Gannet Reach and a pod carry on Glass Ravine](docs/images/gameplay.gif)
 
 ## Screenshots
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/ski-jet.png" width="400" alt="A Lime soldier uses their jetpack on the downhill ski course" /><br>Ski Practice</td>
-    <td align="center"><img src="docs/images/flag-jet-escape.png" width="400" alt="A Lime soldier carries the Blue flag above a passing blaster bolt" /><br>White Signal flag escape</td>
+    <td align="center" colspan="2"><img src="docs/images/title-trail-map.png" width="806" alt="The title screen, a trail map with a numbered stop for each menu item" /><br>Title screen</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/tank-ambush.png" width="400" alt="A Basalt Crawler takes a disc hit as a Blue soldier fires from across the flats" /><br>Tank ambush on Saltwake Flats</td>
-    <td align="center"><img src="docs/images/bomber-strike.png" width="400" alt="A Cinder Kite drops a bomb over the slope below the volcanic cone" /><br>Bombing run on Caldera Relay</td>
+    <td align="center"><img src="docs/images/ski-jet.png" width="400" alt="A Lime soldier skis and jets down a slope beside ski lines worn into the snow" /><br>Skiing on White Signal</td>
+    <td align="center"><img src="docs/images/flag-jet-escape.png" width="400" alt="A Blue runner carries the Lime flag away from a blast as a teammate follows" /><br>Flag escape on Greenfall Terraces</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/hold-point-contest.png" width="400" alt="A first-person fight over point B with a Blue defender beside the beacon" /><br>Contesting B on Gannet Reach</td>
-    <td align="center"><img src="docs/images/turret-defence.png" width="400" alt="A deployed Lime turret aims up as a jetting Blue soldier fires back" /><br>Turret defence on Beacon Wreck</td>
+    <td align="center"><img src="docs/images/haul-pod-carry.png" width="400" alt="A Blue soldier carries the pod along the ravine floor with a teammate beside them" /><br>Haul on Glass Ravine</td>
+    <td align="center"><img src="docs/images/skiff-high-tide.png" width="400" alt="A Lime Shoal Skiff crosses the flooded flats at high tide as a shot flies past" /><br>Shoal Skiff at high tide on Gannet Reach</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/copper-flag-drop.png" width="400" alt="A soldier drops the Lime flag in a firefight beside the Copper Steps exit ramp" /><br>Flag stop on Copper Steps</td>
-    <td align="center"><img src="docs/images/grenade-throw.png" width="400" alt="A grenade flies from a Lime heavy toward a retreating Blue soldier" /><br>Grenade throw on Glass Ravine</td>
+    <td align="center"><img src="docs/images/dray-dune.png" width="400" alt="A Lime Cairn Dray drives over the crest of a dune at dusk" /><br>Cairn Dray on Beacon Wreck</td>
+    <td align="center"><img src="docs/images/bomber-strike.png" width="400" alt="A Blue Cinder Kite flies low over the field as its bomb bursts among Lime soldiers near the pod" /><br>Bombing run on Gannet Reach</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/foundry-flag-grab.png" width="400" alt="A Lime runner takes the Blue flag inside the covered Nightline Foundry stand" /><br>Flag grab on Nightline Foundry</td>
-    <td align="center"><img src="docs/images/gunship-run.png" width="400" alt="From the gunship pilot’s view, a shot travels ahead toward the valley" /><br>Needlewing attack on Ochre Fold</td>
+    <td align="center"><img src="docs/images/dust-storm.png" width="400" alt="A Blue Needlewing flies through a dust storm as a shot bursts beside it" /><br>Dust storm on Ochre Fold</td>
+    <td align="center"><img src="docs/images/tank-ambush.png" width="400" alt="A Blue Basalt Crawler crests a dune as a disc bursts beside it" /><br>Crawler under fire on Ochre Fold</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/turret-defence.png" width="400" alt="A Blue turret guards the flag stand as a Lime raider reaches the inventory station" /><br>Turret defence on Copper Steps</td>
+    <td align="center"><img src="docs/images/touch-controls.png" width="400" alt="A first-person fight with the touch controls showing, a Blue soldier firing at a Lime one" /><br>Touch controls on Greenfall Terraces</td>
   </tr>
 </table>
 
@@ -60,23 +63,45 @@ Choose Xbox or Nintendo under Gamepad layout in Settings. On the Retroid Pocket 
 
 ## Playing
 
-Open `Online` to find a game on your LAN or enter a server address. See the [dedicated server guide](server/README.md) for Docker Compose, the dashboard and browser play.
+The title screen is a trail map with a stop for each menu: `Play`, `Training`, `Online`, `Settings` and `How to play`.
 
-Open `How to play` and choose `Ski practice`. Hold jump on the way down a hill. Jet over the next rise. Let go of jet to refill your energy. You can reset the run. The game saves your best time.
+Open `Play` to set up a local match. Pick one of ten arenas and a mode: Capture the flag, Capture and hold or Haul. Pick Lime or Blue. Set the number of bots and their skill for each side. Set the time and capture limits. Local matches go up to 8v8.
 
-Let go of ski to brake and turn on the ground. Save some jet energy to slow down before a hard landing.
+Open `Training` to learn the game.
 
-Open `How to play → Drills → Jet landing` to practise braking before touchdown. The results card shows your landing speed.
+- `Ski practice` is a downhill course. Hold jump on the way down a hill. Jet over the next rise. Let go of jet to refill your energy. You can reset the run. The game saves your best time.
+- `Drills` are short challenges: Air shots, Flag run, Restore power, Jet landing, Cargo run, Pass and catch and Tow pickup. Jet landing shows your landing speed.
+- `Bot ladder` is four rounds against bots: Ski practice, Capture the flag, Capture and hold and a Haul round on Ochre Fold. Each round you win opens the next.
 
-Open `Play` to set up a local match. Pick one of ten arenas. Pick Lime or Blue. Set the number of bots and their skill for each side. Set the time and capture limits. Local matches go up to 8v8.
+`How to play` lists the controls for touch, keyboard and gamepad, and the rules.
 
-Touch the enemy flag to take it. Bring it back to your stand when your own flag is home. Touch your dropped flag to return it. It returns on its own after 30 seconds.
+Let go of ski to brake and turn on the ground. Save some jet energy to slow down before a hard landing. Skis wear lines into the ground, and skiing along a worn line is quicker.
 
 Give bots orders to go for the flag, cover you or help at the base. Turn on `Commander mode` in `Settings` to assign roles. Bots can drive and fly vehicles and repair the base.
 
+### Capture the flag
+
+Touch the enemy flag to take it. Bring it back to your stand when your own flag is home. Touch your dropped flag to return it. It returns on its own after 30 seconds.
+
+The flag weighs 40 kg. Carrying it slows jetting and climbing and gives you a little extra pull going downhill. Light armour feels it most and heavy armour least. Turn on `Classic flag` in `Match setup` to carry it with no weight.
+
+Press Pass to throw the flag where you aim for a teammate to catch, or to hand it to a teammate right in front of you. If the flag is captured within 20 seconds, the passer gets an assist. Bots answer "Pass to me" and call "I'm open".
+
+A Tern Sled, Morrow Ferry or Shoal Skiff hooks a dropped enemy flag it drives over and tows it on a line. 30 damage to the flag or the line knocks it loose. A flag on a hook can't score until a soldier takes it off. The driver lets it go with Pass.
+
+Ski close behind a fast teammate to draft. You get up to 40% less drag, and the HUD shows DRAFT.
+
+### Haul
+
+Choose any arena in `Match setup` and set `Mode` to `Haul`.
+
+One cargo pod waits in midfield, and either team can take it. Carry it to the other team's drop to score. Each drop sits partway between its base and the middle. After a haul, the pod comes back to midfield in 10 seconds. A dropped pod goes back after 30 seconds. The first team to the haul limit wins, or the team with the most hauls when time runs out.
+
+The pod has weight, and you can pass it and tow it like a flag. A Basalt Crawler can hook it too, and a Cairn Dray carries it in its bed. Haul adds a Tern Sled beside the pod that either team can take.
+
 ### Capture and hold
 
-Choose any map in `Match setup` and set `Mode` to `Capture and hold`.
+Choose any arena in `Match setup` and set `Mode` to `Capture and hold`.
 
 Stay inside a control point for three seconds with no enemies inside to take it. Your team gets a point for every five seconds it holds. Enemies in the area stop the points. The team with the most points when time runs out wins.
 
@@ -84,9 +109,9 @@ On Nightline Foundry and Gannet Reach, turn on `Midfield ammo` to add a resupply
 
 ### Team map and results
 
-Open the team map with M, the right stick button or `Map` on touch. Pick a teammate and a spot on the map, then press `Send waypoint`.
+Open the team map with M, the right stick button or `Map` on touch. Pick a teammate and a spot on the map, then press `Send waypoint`. Waypoints, team calls and control points show as icons on the HUD and the map.
 
-Open `Match results` after the match. An assist counts if you hurt an enemy in the eight seconds before a teammate kills them. An escort counts if you're within 35 metres of a teammate when they capture the flag. A repair counts when you bring a destroyed piece of equipment back online.
+Open `Match results` after the match. An assist counts if you hurt an enemy in the eight seconds before a teammate kills them. An escort counts if you're within 35 metres of a teammate when they capture the flag. A repair counts when you bring a destroyed piece of equipment back online. A pass counts when a teammate catches your pass or you hand them the flag.
 
 ### Loadouts and base equipment
 
@@ -96,61 +121,97 @@ Knock out the enemy generator to cut power to their base. The generator powers t
 
 ### Vehicles
 
-| Vehicle | What it does |
-|---|---|
-| Tern Sled | A fast grav bike for getting across the map. |
-| Basalt Crawler | A tank with a cannon. Passengers can fire their own weapons. |
-| Needlewing | A gunship with a second seat for the gunner. |
-| Cinder Kite | A bomber that drops shells on targets below. |
-| Morrow Ferry | A troop transport. Passengers can fire their own weapons. |
+| Vehicle | Seats | What it does |
+|---|---|---|
+| Tern Sled | 1 | A fast grav bike for getting across the map. It can tow a flag or the Haul pod. |
+| Basalt Crawler | 2 | A tank with a cannon. The passenger fires their own weapon. In Haul it can tow the pod. |
+| Needlewing | 2 | A gunship. The second seat takes over the gun. |
+| Cinder Kite | 2 | A bomber. The pilot drops bombs where the mark shows, and the tail gunner fires their own weapon. |
+| Morrow Ferry | 4 | A flying troop transport. Passengers fire their own weapons. It can tow a flag or the pod, but can't climb far while it tows. |
+| Shoal Skiff | 2 | A hover craft that crosses tide water and drifts in the wind. It can tow, and the rear seat fires its own weapon and catches passes. |
+| Cairn Dray | 2 | A slow cart. Parked, it unfolds into an inventory station and a respawn point. It carries the Haul pod in its bed. |
+
+Each team has a Tern Sled by its flag stand. The Crawler, Needlewing, Kite and Ferry wait on the vehicle pads. On arenas with a tide or wind, a Skiff takes the Crawler's place. Large arenas add a Cairn Dray and a forward Sled. Each vehicle has its own respawn time, from 12 seconds for a Sled to 45 for a Dray.
 
 Walk up to a stopped or slow-moving friendly vehicle with a free seat. Press `Board`. Use the move controls to drive. Look where you want to turn. In an aircraft, press jet to climb and jump to descend. On touch those buttons read UP and DOWN. Keep your generator running so the pads can replace lost vehicles.
+
+Park a Dray on level ground and press your pack button to unfold it. While you're dead, pick your base or an open Dray to respawn at.
 
 Fast hull impacts can hurt enemy soldiers. Hard crashes into terrain, buildings or other vehicles damage the hull.
 
 ## Arenas
 
-| Arena | Routes and landmarks |
-|---|---|
-| Ochre Fold | Long ski runs across sand ridges between hilltop bases, a canyon road to tow up and the odd dust storm. |
-| Saltwake Flats | A salt pan running down from steep terrace rims, a drainage cut to tow up and a wind berm, in a crosswind. |
-| Nightline Foundry | A low casting yard split by furnaces, a slag bank up to each base, a haul road to tow up and a raised slag road. The flags are under covered loading bays, with the reactors in sheds to the side. |
-| Copper Steps | Three cliff steps up to clifftop bases, with ramp roads to tow up through cuts in the steps, in a light wind. |
-| Caldera Relay | A large crater with a plug in the middle, a road down through the rim past a relay mast, and high routes round both rims. |
-| Gannet Reach | Cross by the cliff path, the raised causeway or the tidal flats, which flood at high tide. A sand spit leads to the island point. |
-| White Signal | A tunnel through the snow, an open snowfield to tow up and a high cornice, with a storm now and then. |
-| Glass Ravine | A ravine floor ending at steep headwalls, a shelf road to tow up, and a high span and broken bridges between the ledges, in a crosswind. |
-| Greenfall Terraces | Terrace steps down to a green valley, a spillway that switches banks under sluice beams to tow up, and high banks either side, with rain squalls now and then. |
-| Beacon Wreck | A large dune sea with a wreck lying in its furrow, a scarp up to each base, a dune valley to tow up and open dunes, in a crosswind. |
+| Arena | Size | Routes and landmarks |
+|---|---|---|
+| Ochre Fold | Large | Long ski runs across sand ridges between hilltop bases, a canyon road for towing and the odd dust storm. |
+| Saltwake Flats | Medium | A salt pan running down from steep terrace rims, a drainage cut for towing and a wind berm, in a crosswind. |
+| Nightline Foundry | Medium | A low casting yard split by furnaces, a slag bank up to each base, a haul road for towing and a raised slag road. The flags are under covered loading bays, with the reactors in sheds to the side. |
+| Copper Steps | Medium | Three cliff steps up to clifftop bases, with ramp roads for towing through cuts in the steps, in a light wind. |
+| Caldera Relay | Large | A large crater with a plug in the middle, a road down through the rim past a relay mast, and high routes round both rims. |
+| Gannet Reach | Medium | Cross by the cliff path, the raised causeway or the tidal flats, which flood at high tide. A sand spit leads to the island point. |
+| White Signal | Medium | A tunnel through the snow, an open snowfield for towing and a high cornice, with a storm that cuts your view now and then. |
+| Glass Ravine | Medium | A ravine floor ending at steep headwalls, a shelf road for towing, and a high span and broken bridges between the ledges, in a crosswind. |
+| Greenfall Terraces | Medium | Terrace steps down to a green valley, a spillway that switches banks under sluice beams for towing, and high banks either side, with rain squalls now and then. |
+| Beacon Wreck | Large | A large dune sea with a wreck lying in its furrow, a scarp up to each base, a dune valley for towing and open dunes, in a crosswind. |
 
-Choose `Test map` in `Match setup` for a smaller arena.
+Wind pushes jetting soldiers, slow shots and aircraft. Choose `Test map` in `Match setup` for a smaller arena.
+
+## Online play
+
+Open `Online`, then `Browse servers` to see public servers and, outside the browser, servers on your LAN. The list shows the map, mode, players and ping. Public servers come from the directory at `https://play.hunke.ws/portager/servers`, and you can enter a different directory URL there. To join a server directly, enter its address and UDP port and press `Join`. In a browser, enter a `ws://` or `wss://` address. A browser page on HTTPS only lists servers with a `wss://` address.
+
+Upgrade the game and the server together, since the list only shows servers running the same network version. See the [dedicated server guide](server/README.md) to run your own.
 
 ## Controls
 
 | | Keyboard and mouse | Gamepad | Touch |
 |---|---|---|---|
-| Move and look | WASD and mouse | Left and right sticks | Left stick and drag on the right |
+| Move and look | WASD and mouse | Left and right sticks | Stick on the left and drag anywhere else |
 | Fire | Left click | Right trigger | FIRE, or drag from FIRE to aim while shooting |
 | Jump and ski | Space, hold to ski | A or LB, hold to ski | JUMP, hold to ski |
 | Jet | Shift or right click | Left trigger | JET |
 | Change weapon | 1 to 4, Q or wheel | Y or RB | Tap the weapon name |
 | Use pack or place equipment | E, or G to place | X | PACK or PLACE |
 | Grenade and mine | F and C | D-pad left and right | GREN and MINE |
-| Pass the flag | X | D-pad down | PASS |
+| Pass the flag or let go of a tow | X | D-pad down | PASS or RELEASE |
 | Loadout | I or B | Back | LOADOUT |
 | Board or exit | R | B | BOARD or EXIT |
+| Unfold or fold a Dray, pick a respawn | E or G, and E while dead | X | DEPLOY or FOLD, and SPAWN |
+| Team map | M | Right stick button | MAP |
 | Orders and pause | V then a number, Esc to pause | D-pad up and Start | ORDERS and the pause button |
 
-Open `Settings` to change look speed for each input, touch button size, gyro aim, aim assist or auto ski. Set the view distance, render scale and outlines there too. There are separate volume controls for effects, voices and music.
+### Touch controls
+
+Choose how the touch controls work under `Touch scheme` in `Settings`.
+
+- `Jet button`, the default. The stick moves you, and JUMP, JET and FIRE sit together on the right. One thumb can slide between them.
+- `Stick and button`. The same, and you can also jet by double-tapping and holding the stick or pushing it past its ring.
+- `Two thumbs`. The stick does all your moving. Push it past its ring to jet and flick it up to jump, and you ski by yourself. Hold your right thumb still for a moment to fire while you aim, except with the sniper rifle and plasma gun. With the disc, grenade launcher or mortar, FIRE shoots when you let go. Swipe along the strip above FIRE to change weapon.
+
+The stick starts where your thumb lands in the left 30% of the screen, or the right 30% when the layout is swapped. A touch anywhere else that misses the buttons aims, so either thumb can aim.
+
+The buttons sit at thumb height, about halfway up the sides. Turn on `Low buttons` to put them down in the corners. Set `Touch layout` to `Swapped` to put the stick on the right and the buttons on the left. `Touch controls size` and `Touch button opacity` set how big and how see-through the buttons are.
+
+`Aim assist` slows your aim over an enemy and turns it gently toward them on touch and gamepad. Choose Off, Low, Medium or High. `Auto fire` fires the chaingun and blaster on touch while your aim is on an enemy you have a clear shot at. `Auto ski` skis for you in the air, while jetting and while you push to move faster than a run. On phones and tablets, turn on `Gyro aim` to aim by turning the device.
+
+Open `Settings` to change look speed for each input. Set the view distance, render scale, outlines, ski lines and wind streaks there too. There are separate volume controls for effects, voices and music.
 
 ## What's new
 
-New in 0.18.0
+New in 0.19.0
 
-- Let go of Ski to brake and turn more quickly. Skis slow down faster on level ground than on slopes.
-- Hard landings hurt and make a distinct thud. Save some jet energy to slow down before you touch down.
-- Fast vehicles can hurt enemy soldiers. Hard crashes damage the hull, jolt the driver's camera and show how much hull health was lost.
-- Open `How to play → Drills → Jet landing` to practise braking into a marked lane. The result shows your landing speed.
+- Haul is a new mode. One cargo pod waits in midfield, and either team can take it to the other team's drop.
+- The flag has weight. It slows jetting and climbing and speeds up downhill skiing. Turn on Classic flag to carry it with no weight.
+- Press Pass to throw the flag to a teammate. Tern Sleds, Morrow Ferries and Shoal Skiffs can hook a dropped flag and tow it on a line.
+- Ski close behind a fast teammate to draft. Skis wear lines into the ground, and worn lines are quicker.
+- Two new vehicles. The Shoal Skiff crosses tide water and its rear seat catches passes. The Cairn Dray unfolds into a station and respawn point on large arenas. Each arena gets vehicles to suit its size, and the Cinder Kite has a tail gunner.
+- Every arena was remade. Gannet Reach has a tide, Ochre Fold, White Signal and Greenfall Terraces have storms, and four arenas have wind.
+- Skis have less friction and air drag starts at a higher speed, so speed builds more easily.
+- The title screen is a trail map. Open Training for ski practice, the drills and a bot ladder that ends in a Haul round. New drills: Cargo run, Pass and catch and Tow pickup.
+- Waypoints and team calls show as icons.
+- Touch scheme sets Jet button, Stick and button or Two thumbs. Buttons sit at thumb height, with Low buttons for the old layout. You can set button opacity, swap the layout, and turn on auto fire or Medium aim assist. The stick only starts in the left 30% of the screen, so either thumb can aim.
+- `Browse servers` lists public servers from play.hunke.ws. The browser build is now at [play.hunke.ws/portager](https://play.hunke.ws/portager/).
+- Recorded jingles and stings made in Acidulous.
 
 ## Building
 
@@ -163,6 +224,7 @@ Use the Godot 4.7.2 Linux editor at `tools/godot/Godot_v4.7.2-stable_linux.x86_6
 - The [Desktop builds workflow](.github/workflows/desktop-builds.yml) builds the AppImage and the Raspberry Pi, Windows and macOS packages from release tags and checks that each one starts. To build an existing release from the Actions tab, enter its tag in the manual run.
 - `tools/build-android.sh` builds a debug APK for ARM. Add `--emulator` for x86-64.
 - Run `tools/prepare-android.sh` before exporting a release with the Android preset. It installs the Gradle template and adds the native Duo panel.
+- `tools/build-web.sh` exports the browser build to `build/web`.
 - `tools/run-tests.sh` runs the headless tests. Pass names such as `arena_map_test` or `ski_practice_test` to run selected tests.
 - `tools/bot-match.sh --map nightline_foundry --bots 8 --seed 1 --minutes 5` runs a bot match and writes the report to `build/bot-reports/`.
 
