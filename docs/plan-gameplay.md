@@ -128,6 +128,10 @@ Keep every map name and saved-setting key as it is, so saved choices still work.
 ### 0.19 release step
 Full `run-tests.sh`, `check-online.sh`, bot matches on every map and mode, the reviewer on the whole Part 1 diff, and the "before the next release" list in HANDOFF.md, on hardware and in a human match.
 
+## Playability (0.21)
+
+Before Part 2, `docs/plan-playability.md` (P1 to P10) works on bot scoring, match flow, feel, records and getting started. Parts 2 to 4 each move back one release, and P9 reorders Part 2 to start with the daily map.
+
 ## Part 2: Ghosts and daily maps (0.20)
 
 ### M14 Match recording (Opus)
