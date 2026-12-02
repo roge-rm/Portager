@@ -19,8 +19,14 @@ const HAND_GRENADE := 7
 const MINE := 8
 ## A base turret's plasma shot, fired by Match for a BaseAsset, never carried.
 const TURRET := 9
-## Slots below this are guns a loadout can carry.
-const GUNS := 7
+const SCATTERGUN := 10
+const BURST_CARBINE := 11
+const FLAK_LAUNCHER := 12
+const HULL_LANCE := 13
+const IMPULSE_LAUNCHER := 14
+const SMOKE_PROJECTOR := 15
+const GUNS: Array[int] = [DISC, CHAINGUN, GRENADE_LAUNCHER, MORTAR, PLASMA, SNIPER, BLASTER,
+	SCATTERGUN, BURST_CARBINE, FLAK_LAUNCHER, HULL_LANCE, IMPULSE_LAUNCHER, SMOKE_PROJECTOR]
 
 ## Damage events outside the weapon slots.
 const VEHICLE_IMPACT := -1
@@ -68,17 +74,24 @@ var inherit := 0.0
 var lifetime := 5.0
 ## Half angle of the random cone shots go out in, in radians.
 var spread := 0.0
+var pellets := 1
+## Seconds of flight before damage falls off to 20% at the end of flight.
+var falloff_start := 0.0
+var hull_damage_scale := 1.0
 
 ## Seconds between shots, at full spin for a weapon that spins up.
 var fire_interval := 1.0
 ## Seconds between shots when it has only just spun up enough to fire.
 var slow_interval := 0.0
+var burst_size := 1
+var burst_gap := 0.0
 ## Seconds to spin up from still to full, 0 for no spin up.
 var spin_up := 0.0
 ## Seconds to spin down from full to still.
 var spin_down := 0.0
 ## Spin share needed before it fires.
 var spin_to_fire := 0.0
+var reset_spin_on_fire := false
 ## Rounds carried, 0 for a weapon that runs on energy.
 var ammo := 0
 ## Energy each shot takes, 0 for a weapon with ammo. It won't fire with less.
@@ -282,6 +295,98 @@ static func make_all() -> Array[Weapon]:
 	turret.fire_interval = 0.8
 	turret.armours = []
 	list.append(turret)
+
+	var scatter := Weapon.new()
+	scatter.slot = SCATTERGUN
+	scatter.name = "Scattergun"
+	scatter.short_name = "SCATTER"
+	scatter.damage = 8.0
+	scatter.speed = 185.0
+	scatter.inherit = 0.25
+	scatter.spread = 0.11
+	scatter.pellets = 8
+	scatter.lifetime = 0.22
+	scatter.falloff_start = 0.045
+	scatter.ammo = 18
+	scatter.fire_interval = 0.76
+	list.append(scatter)
+
+	var carbine := Weapon.new()
+	carbine.slot = BURST_CARBINE
+	carbine.name = "Burst carbine"
+	carbine.short_name = "BURST"
+	carbine.damage = 13.0
+	carbine.speed = 310.0
+	carbine.inherit = 0.35
+	carbine.spread = 0.012
+	carbine.lifetime = 1.1
+	carbine.burst_size = 3
+	carbine.burst_gap = 0.075
+	carbine.fire_interval = 0.48
+	carbine.ammo = 72
+	list.append(carbine)
+
+	var flak := Weapon.new()
+	flak.slot = FLAK_LAUNCHER
+	flak.name = "Flak launcher"
+	flak.short_name = "FLAK"
+	flak.speed = 83.0
+	flak.gravity = 5.0
+	flak.inherit = 0.5
+	flak.splash_damage = 42.0
+	flak.splash_radius = 5.5
+	flak.splash_impulse = 350.0
+	flak.fuse = 1.8
+	flak.lifetime = flak.fuse
+	flak.fire_interval = 1.12
+	flak.ammo = 12
+	flak.armours = [SoldierBody.Armour.MEDIUM, SoldierBody.Armour.HEAVY]
+	list.append(flak)
+
+	var lance := Weapon.new()
+	lance.slot = HULL_LANCE
+	lance.name = "Hull lance"
+	lance.short_name = "LANCE"
+	lance.damage = 28.0
+	lance.hull_damage_scale = 4.0
+	lance.speed = 165.0
+	lance.inherit = 0.35
+	lance.lifetime = 2.0
+	lance.spin_up = 0.72
+	lance.spin_down = 0.12
+	lance.spin_to_fire = 1.0
+	lance.reset_spin_on_fire = true
+	lance.slow_interval = 1.2
+	lance.fire_interval = 1.2
+	lance.ammo = 10
+	lance.armours = [SoldierBody.Armour.HEAVY]
+	list.append(lance)
+
+	var impulse := Weapon.new()
+	impulse.slot = IMPULSE_LAUNCHER
+	impulse.name = "Impulse launcher"
+	impulse.short_name = "IMPULSE"
+	impulse.damage = 10.0
+	impulse.hit_impulse = 880.0
+	impulse.speed = 95.0
+	impulse.inherit = 0.5
+	impulse.lifetime = 1.2
+	impulse.fire_interval = 1.25
+	impulse.ammo = 12
+	list.append(impulse)
+
+	var smoke := Weapon.new()
+	smoke.slot = SMOKE_PROJECTOR
+	smoke.name = "Smoke projector"
+	smoke.short_name = "SMOKE"
+	smoke.speed = 37.0
+	smoke.gravity = 17.0
+	smoke.inherit = 0.35
+	smoke.fuse = 1.35
+	smoke.lifetime = smoke.fuse
+	smoke.fire_interval = 2.2
+	smoke.ammo = 5
+	list.append(smoke)
 	return list
 
 
@@ -314,7 +419,7 @@ func splash_impulse_at(distance: float) -> float:
 
 ## Seconds to the next shot at this spin.
 func interval_at(spin: float) -> float:
-	if spin_up <= 0.0:
+	if spin_up <= 0.0 or reset_spin_on_fire:
 		return fire_interval
 	var share := inverse_lerp(spin_to_fire, 1.0, spin)
 	return lerpf(slow_interval, fire_interval, clampf(share, 0.0, 1.0))

@@ -184,10 +184,10 @@ func _run() -> void:
 
 ## Downhill speed, uphill speed and the jet's net lift for an armour, empty
 ## or with the enemy flag on its back.
-func _cargo_run(armour: int, carrying: bool) -> Vector3:
-	var flag := game.flags[1]
+func _cargo_run(armour: int, carrying: bool, pack := Loadout.NO_PACK, cargo: Flag = null) -> Vector3:
+	var flag := game.flags[1] if cargo == null else cargo
 	flag.send_home()
-	soldier.set_loadout(Loadout.make(armour, [Weapon.DISC]))
+	soldier.set_loadout(Loadout.make(armour, [Weapon.DISC], pack))
 	if carrying:
 		game._take_flag(flag, soldier)
 	input.command.yaw = PI * 0.5
@@ -224,6 +224,16 @@ func _check_cargo() -> void:
 	checks.check(light_empty.y - light_load.y > heavy_empty.y - heavy_load.y, "and less climbing speed (heavy %.1f to %.1f, down %.1f to %.1f m/s)" % [heavy_empty.y, heavy_load.y, heavy_empty.x, heavy_load.x])
 	checks.check(light_load.x > light_empty.x and light_load.x < light_empty.x * 1.08, "skiing downhill is a little faster carrying (%.1f against %.1f m/s)" % [light_load.x, light_empty.x])
 	checks.check(light_classic.distance_to(light_empty) < 0.1, "Classic flag removes the weight (%s against %s)" % [light_classic, light_empty])
+	var harness := await _cargo_run(SoldierBody.Armour.LIGHT, true, Pack.CARGO_HARNESS)
+	var expected := light_empty.lerp(light_load, Pack.get_pack(Pack.CARGO_HARNESS).cargo_penalty_scale)
+	checks.check(absf(harness.y - expected.y) < 0.1 and absf(harness.z - expected.z) < 0.1,
+		"the cargo harness restores 55%% of lost climbing speed and jet lift with a flag (%.1f m/s, %.1f m/s²)" % [harness.y, harness.z])
+	checks.check(absf(harness.x - light_load.x) < 0.1, "the cargo harness keeps the same downhill speed")
+	var pod := game.add_pod(Vector3(0.0, 2.0, 5000.0), [Vector3(0.0, 0.0, 5100.0), Vector3(0.0, 0.0, 5200.0)])
+	var harness_pod := await _cargo_run(SoldierBody.Armour.LIGHT, true, Pack.CARGO_HARNESS, pod)
+	checks.check(harness_pod.distance_to(harness) < 0.1, "the cargo harness also works with the Haul pod")
+	game.flags.erase(Flag.NEUTRAL)
+	pod.queue_free()
 
 
 ## Speed lost over a second coasting at 24 m/s on the flat ground.

@@ -10,8 +10,10 @@ const R := BotBrain.Role
 const P := BotBrain.Personality
 
 ## Kits, as indexes into KITS.
-enum Kit { RUNNER_BLASTER, RUNNER_GRENADES, MEDIUM_SHIELD, MEDIUM_AMMO, MEDIUM_REPAIR, HEAVY_SHIELD, HEAVY_REPAIR, LIGHT_CHASER, SNIPER, RUNNER_JAMMER }
-const KIT_NAMES: Array[String] = ["runner", "runner grenades", "medium shield", "medium ammo", "medium repair", "heavy shield", "heavy repair", "chaser", "sniper", "runner jammer"]
+enum Kit { RUNNER_BLASTER, RUNNER_GRENADES, MEDIUM_SHIELD, MEDIUM_AMMO, MEDIUM_REPAIR, HEAVY_SHIELD, HEAVY_REPAIR, LIGHT_CHASER, SNIPER, RUNNER_JAMMER,
+	ESCORT_CARBINE, MIDFIELD_FLAK, HEAVY_LANCE }
+const KIT_NAMES: Array[String] = ["runner", "runner grenades", "medium shield", "medium ammo", "medium repair", "heavy shield", "heavy repair", "chaser", "sniper", "runner jammer",
+	"escort carbine", "midfield flak", "heavy lance"]
 ## Each kit as [armour, weapons in carry order, pack].
 const KITS: Array = [
 	[A.LIGHT, [Weapon.DISC, Weapon.BLASTER], Pack.ENERGY],
@@ -24,6 +26,9 @@ const KITS: Array = [
 	[A.LIGHT, [Weapon.DISC, Weapon.CHAINGUN], Pack.ENERGY],
 	[A.LIGHT, [Weapon.DISC, Weapon.SNIPER], Pack.JAMMER],
 	[A.LIGHT, [Weapon.DISC, Weapon.CHAINGUN], Pack.JAMMER],
+	[A.MEDIUM, [Weapon.DISC, Weapon.BURST_CARBINE, Weapon.SCATTERGUN], Pack.SHIELD],
+	[A.MEDIUM, [Weapon.DISC, Weapon.FLAK_LAUNCHER, Weapon.IMPULSE_LAUNCHER], Pack.AMMO],
+	[A.HEAVY, [Weapon.DISC, Weapon.SCATTERGUN, Weapon.MORTAR, Weapon.HULL_LANCE], Pack.SHIELD],
 ]
 
 
@@ -43,6 +48,8 @@ static func choices(role: int, personality: int, ctf := false, haul := false) ->
 				return [Kit.RUNNER_BLASTER, Kit.RUNNER_GRENADES, Kit.RUNNER_JAMMER, Kit.MEDIUM_SHIELD]
 			return [Kit.RUNNER_BLASTER, Kit.RUNNER_GRENADES, Kit.MEDIUM_SHIELD]
 		R.ESCORT:
+			if personality == P.AGGRESSIVE:
+				return [Kit.MEDIUM_SHIELD, Kit.ESCORT_CARBINE]
 			return [Kit.MEDIUM_SHIELD, Kit.MEDIUM_AMMO]
 		R.GENERATOR:
 			# Heavies, for the mortar and grenades on a still target.
@@ -52,12 +59,14 @@ static func choices(role: int, personality: int, ctf := false, haul := false) ->
 				return [Kit.SNIPER]
 			if personality == P.CAREFUL:
 				return [Kit.MEDIUM_REPAIR]
+			if personality == P.AGGRESSIVE:
+				return [Kit.MEDIUM_SHIELD, Kit.MIDFIELD_FLAK]
 			return [Kit.MEDIUM_SHIELD, Kit.MEDIUM_AMMO]
 		R.DEFENCE:
 			if personality == P.CAREFUL:
 				return [Kit.HEAVY_REPAIR]
 			if personality == P.AGGRESSIVE:
-				return [Kit.HEAVY_SHIELD]
+				return [Kit.HEAVY_SHIELD, Kit.HEAVY_LANCE]
 			return [Kit.HEAVY_SHIELD, Kit.HEAVY_REPAIR]
 		R.LIGHT_DEFENCE:
 			# A sniper watches the lanes with the rifle.

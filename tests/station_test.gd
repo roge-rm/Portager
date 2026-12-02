@@ -157,4 +157,47 @@ func _run() -> void:
 	var odd := Loadout.from_dict({ "weapons": "disc", "armour": 99 }).fixed()
 	checks.check(bad.armour == Armour.MEDIUM and bad.weapons.size() == 1 and bad.weapons[0] == Weapon.DISC and bad.pack == Loadout.NO_PACK and bad.grenades == 0 and bad.mines == 0, "from_dict drops values of the wrong type")
 	checks.check(odd.armour == Armour.MEDIUM and odd.weapons.size() == 1 and odd.weapons[0] == Weapon.DISC, "and fixed() makes the rest sane")
+	await _check_split_pads(heavy, other)
 	checks.finish(self)
+
+
+func _check_split_pads(heavy: Loadout, other: Match) -> void:
+	var inventory_at := Vector3(30.0, 0.0, 0.0)
+	var refill_at := Vector3(36.0, 0.0, 0.0)
+	var inventory := game.add_station(0, inventory_at, 0, -1, 0, InventoryStation.Mode.INVENTORY)
+	var refill := game.add_station(0, refill_at, 0, -1, 0, InventoryStation.Mode.REFILL)
+	soldier.health = soldier.tuning.health_max * 0.5
+	soldier.ammo[1] = 2
+	soldier.grenades = 0
+	soldier.mines = 0
+	input.command.loadout = heavy.to_dict()
+	move_to(inventory_at + Vector3.UP * 0.05)
+	await ticks(2)
+	input.command.loadout = {}
+	checks.check(game.station_under(soldier) == inventory and soldier.loadout.equals(heavy) and soldier.ammo[0] == 2
+		and soldier.ammo[1] == 0 and soldier.grenades == 0 and soldier.mines == 0, "the inventory pad changes kits and carries stock over")
+	checks.check(is_equal_approx(soldier.health, soldier.tuning.health_max * 0.5), "inventory only keeps health as a share")
+	var entries := entered
+	move_to(refill_at + Vector3.UP * 0.05)
+	await ticks(2)
+	checks.check(game.station_under(soldier) == null and entered == entries and soldier.loadout.equals(heavy),
+		"the refill pad doesn't open inventory or change the kit")
+	checks.check(soldier.ammo[0] == soldier.max_ammo(0) and soldier.ammo[1] == soldier.max_ammo(1)
+		and soldier.grenades == heavy.grenades and soldier.mines == heavy.mines, "the refill pad tops up ammo and throwables")
+	var hurt := soldier.health
+	await ticks(30)
+	checks.check(is_equal_approx(soldier.health, hurt + 10.0), "the refill pad heals continuously")
+	soldier.ammo[0] = 0
+	move_to(refill_at + Vector3(3.0, 0.05, 0.0))
+	await ticks(2)
+	move_to(refill_at + Vector3.UP * 0.05)
+	await ticks(2)
+	checks.check(soldier.ammo[0] == 0, "the refill pad still has a cooldown on restocking")
+	other.set_state(game.get_state())
+	checks.check(other.stations[inventory.entity_id].mode == InventoryStation.Mode.INVENTORY
+		and other.stations[refill.entity_id].mode == InventoryStation.Mode.REFILL, "the two pad types survive a snapshot")
+	var generator := game.generator(soldier.team)
+	game.damage_asset(generator, generator.max_health(), enemy.entity_id, enemy.team, enemy.global_position)
+	var before := soldier.health
+	await ticks(10)
+	checks.check(soldier.health == before and soldier.ammo[0] == 0, "an unpowered refill pad gives neither health nor ammo")

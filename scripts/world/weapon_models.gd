@@ -18,6 +18,12 @@ const PLASMA_GLOW := Color(1.0, 0.32, 0.74)
 const SNIPER_GLOW := Color(0.85, 0.95, 1.0)
 const BLASTER_GLOW := Color(1.0, 0.24, 0.2)
 const SHELL := Color(1.0, 0.45, 0.22)
+const SCATTER_GLOW := Color(1.0, 0.78, 0.39)
+const CARBINE_GLOW := Color(0.72, 1.0, 0.64)
+const FLAK_GLOW := Color(1.0, 0.59, 0.24)
+const LANCE_GLOW := Color(0.43, 0.78, 1.0)
+const IMPULSE_GLOW := Color(0.73, 0.54, 1.0)
+const SMOKE_COLOUR := Color(0.76, 0.83, 0.82)
 
 ## How much detail guns have, as SoldierBody.detail.
 static var detail := 1
@@ -86,6 +92,18 @@ static func mesh(slot: int, barrels: bool, far := false) -> ArrayMesh:
 					_sniper_rifle(parts)
 				Weapon.BLASTER:
 					_blaster(parts)
+				Weapon.SCATTERGUN:
+					_scattergun(parts)
+				Weapon.BURST_CARBINE:
+					_burst_carbine(parts)
+				Weapon.FLAK_LAUNCHER:
+					_flak_launcher(parts)
+				Weapon.HULL_LANCE:
+					_hull_lance(parts)
+				Weapon.IMPULSE_LAUNCHER:
+					_impulse_launcher(parts)
+				Weapon.SMOKE_PROJECTOR:
+					_smoke_projector(parts)
 				_:
 					_disc_launcher(parts)
 		_meshes[key] = Cel.merged(parts)
@@ -488,4 +506,116 @@ static func _blaster(parts: Array) -> void:
 	_add(parts, _block(Vector3(0.08, 0.08, 0.02), 0.005), _at(0.0, 0.03, 0.055), dark)
 	_add(parts, Cel.box(Vector3(0.04, 0.02, 0.02)), _at(0.0, 0.045, 0.062), glow)
 	_add(parts, _block(Vector3(0.02, 0.04, 0.03), 0.005), _at(0.0, 0.09, 0.07, Basis(Vector3.RIGHT, -0.4)), deep, 1)
+	_grip(parts)
+
+
+## Two short bores over a wide foregrip.
+static func _scattergun(parts: Array) -> void:
+	var along := Basis(Vector3.RIGHT, PI * 0.5)
+	_add(parts, _receiver(Vector3(0.148, 0.11, 0.29), Vector2(0.92, 0.82), Vector2(0.65, 0.87)), _at(0.0, 0.035, -0.04), Color(BODY, 0.0))
+	_add(parts, _block(Vector3(0.16, 0.025, 0.22)), _at(0.0, 0.091, -0.055), _team())
+	for side: float in [-1.0, 1.0]:
+		var x := side * 0.044
+		_add(parts, _ring(0.042, 0.32), _at(x, 0.035, -0.32, along), Color(DARK, 0.0))
+		_add(parts, _ring(0.047, 0.05), _at(x, 0.035, -0.47, along), _team())
+		_add(parts, Cel.cylinder(0.03, 0.03, 0.051, 8), _at(x, 0.035, -0.47, along), Color(DEEP, 0.0))
+		_add(parts, _block(Vector3(0.031, 0.024, 0.15)), _at(x, 0.085, -0.36), _team())
+		for z: float in [-0.39, -0.34, -0.29]:
+			_add(parts, Cel.box(Vector3(0.035, 0.012, 0.015)), _at(x, 0.102, z), Color(DARK, 0.0), 1)
+	_add(parts, _block(Vector3(0.16, 0.055, 0.16), 0.012), _at(0.0, -0.012, -0.29), Color(DARK, 0.0))
+	for k in 3:
+		_add(parts, Cel.box(Vector3(0.163, 0.024, 0.01)), _at(0.0, -0.016, -0.335 + 0.04 * k), Color(SCATTER_GLOW, 0.0), 1)
+	_add(parts, _block(Vector3(0.066, 0.11, 0.16)), _at(0.0, 0.02, 0.16), Color(DARK, 0.0))
+	_grip(parts)
+
+
+## A compact stock, straight magazine and raised reflex sight.
+static func _burst_carbine(parts: Array) -> void:
+	var along := Basis(Vector3.RIGHT, PI * 0.5)
+	_add(parts, _receiver(Vector3(0.095, 0.105, 0.31), Vector2(0.8, 0.72), Vector2(0.72, 0.85)), _at(0.0, 0.036, -0.065), Color(BODY, 0.0))
+	_add(parts, _block(Vector3(0.104, 0.032, 0.265)), _at(0.0, 0.082, -0.072), _team())
+	_add(parts, _ring(0.027, 0.36), _at(0.0, 0.044, -0.365, along), Color(DARK, 0.0))
+	_add(parts, _block(Vector3(0.078, 0.07, 0.18)), _at(0.0, 0.038, -0.29), _team())
+	_add(parts, _ring(0.035, 0.045), _at(0.0, 0.044, -0.538, along), Color(DEEP, 0.0))
+	_add(parts, _block(Vector3(0.063, 0.117, 0.076)), _at(0.0, -0.067, -0.146, Basis(Vector3.RIGHT, -0.12)), Color(DARK, 0.0))
+	_add(parts, Cel.box(Vector3(0.066, 0.016, 0.08)), _at(0.0, -0.105, -0.15), Color(CARBINE_GLOW, 0.0), 1)
+	_add(parts, _block(Vector3(0.048, 0.046, 0.06)), _at(0.0, 0.117, -0.075), Color(DEEP, 0.0))
+	_add(parts, Cel.box(Vector3(0.033, 0.026, 0.063)), _at(0.0, 0.121, -0.075), Color(CARBINE_GLOW, 0.0), 1)
+	_add(parts, _block(Vector3(0.059, 0.044, 0.19)), _at(0.0, 0.045, 0.156), Color(DARK, 0.0))
+	_add(parts, _block(Vector3(0.062, 0.095, 0.032)), _at(0.0, 0.025, 0.25), _team())
+	for z: float in [-0.31, -0.27, -0.23]:
+		_add(parts, Cel.box(Vector3(0.087, 0.025, 0.014)), _at(0.0, 0.077, z), Color(DARK, 0.0), 1)
+	_add(parts, _block(Vector3(0.06, 0.024, 0.14)), _at(0.0, 0.075, 0.16), Color(BODY, 0.0))
+	_grip(parts)
+
+
+## A broad muzzle over a pair of ready shells.
+static func _flak_launcher(parts: Array) -> void:
+	var along := Basis(Vector3.RIGHT, PI * 0.5)
+	_add(parts, _receiver(Vector3(0.152, 0.139, 0.265), Vector2(0.9, 0.81), Vector2(0.76, 0.85)), _at(0.0, 0.04, -0.035), Color(BODY, 0.0))
+	_add(parts, _ring(0.065, 0.33, 0.012, 8), _at(0.0, 0.066, -0.26, along), _team())
+	_add(parts, _ring(0.093, 0.094, 0.012, 8), _at(0.0, 0.066, -0.45, along), Color(DARK, 0.0))
+	_add(parts, Cel.cylinder(0.065, 0.065, 0.095, 8), _at(0.0, 0.066, -0.448, along), Color(DEEP, 0.0))
+	for side: float in [-1.0, 1.0]:
+		_add(parts, _ring(0.025, 0.123), _at(side * 0.053, -0.055, -0.158, along), Color(DARK, 0.0))
+		_add(parts, Cel.cylinder(0.019, 0.024, 0.035, 8), _at(side * 0.053, -0.055, -0.227, along), Color(FLAK_GLOW, 0.0))
+		_add(parts, _block(Vector3(0.023, 0.09, 0.185)), _at(side * 0.071, 0.045, -0.06), _team())
+		for z: float in [-0.115, -0.065, -0.015]:
+			_add(parts, Cel.box(Vector3(0.028, 0.049, 0.012)), _at(side * 0.077, 0.049, z), Color(DARK, 0.0), 1)
+	_add(parts, _ring(0.072, 0.036), _at(0.0, 0.066, -0.335, along), Color(FLAK_GLOW, 0.0))
+	_add(parts, _block(Vector3(0.082, 0.1, 0.035)), _at(0.0, 0.02, 0.154), _team())
+	_add(parts, _block(Vector3(0.047, 0.067, 0.02)), _at(0.0, 0.137, -0.137), Color(DARK, 0.0), 1)
+	_grip(parts)
+
+
+## Parallel rails over a wide charge cell.
+static func _hull_lance(parts: Array) -> void:
+	_add(parts, _receiver(Vector3(0.17, 0.135, 0.34), Vector2(0.86, 0.9), Vector2(0.82, 0.74)), _at(0.0, 0.034, -0.04), Color(BODY, 0.0))
+	_add(parts, _block(Vector3(0.11, 0.085, 0.2)), _at(0.0, -0.044, -0.15), Color(DARK, 0.0))
+	for side: float in [-1.0, 1.0]:
+		_add(parts, _block(Vector3(0.036, 0.056, 0.55)), _at(side * 0.061, 0.057, -0.449), _team())
+		_add(parts, Cel.box(Vector3(0.012, 0.03, 0.48)), _at(side * 0.037, 0.057, -0.458), Color(LANCE_GLOW, 0.0))
+		_add(parts, _block(Vector3(0.052, 0.069, 0.07)), _at(side * 0.061, 0.055, -0.686), Color(DARK, 0.0))
+		_add(parts, Cel.box(Vector3(0.01, 0.034, 0.14)), _at(side * 0.058, -0.046, -0.15), Color(LANCE_GLOW, 0.0), 1)
+	for z: float in [-0.244, -0.387, -0.529]:
+		_add(parts, _block(Vector3(0.166, 0.016, 0.043)), _at(0.0, 0.02, z), Color(DEEP, 0.0), 1)
+	_add(parts, _block(Vector3(0.091, 0.021, 0.21)), _at(0.0, 0.11, -0.04), Color(DARK, 0.0))
+	for z: float in [-0.119, -0.064, -0.009, 0.046]:
+		_add(parts, _block(Vector3(0.057, 0.01, 0.025), 0.003), _at(0.0, 0.124, z), Color(LANCE_GLOW, 0.0), 1)
+	_add(parts, _block(Vector3(0.106, 0.133, 0.08)), _at(0.0, 0.024, 0.175), _team())
+	_grip(parts)
+
+
+## A shallow emitter dish on a short body.
+static func _impulse_launcher(parts: Array) -> void:
+	var along := Basis(Vector3.RIGHT, PI * 0.5)
+	_add(parts, _receiver(Vector3(0.122, 0.128, 0.255), Vector2(0.86, 0.76), Vector2(0.66, 0.81)), _at(0.0, 0.038, -0.021), Color(BODY, 0.0))
+	_add(parts, _block(Vector3(0.134, 0.031, 0.197)), _at(0.0, 0.104, -0.023), _team())
+	_add(parts, Cel.cylinder(0.06, 0.113, 0.142, 8 if _far else 14), _at(0.0, 0.044, -0.241, along), Color(DARK, 0.0))
+	_add(parts, _ring(0.114, 0.034, 0.01, 14), _at(0.0, 0.044, -0.311, along), _team())
+	_add(parts, _ring(0.088, 0.019, 0.006, 12), _at(0.0, 0.044, -0.33, along), Color(IMPULSE_GLOW, 0.0))
+	_add(parts, _ring(0.07, 0.02, 0.006, 10), _at(0.0, 0.044, -0.339, along), Color(DEEP, 0.0))
+	_add(parts, _ring(0.029, 0.031), _at(0.0, 0.044, -0.348, along), Color(IMPULSE_GLOW, 0.0), 1)
+	_add(parts, _ring(0.075, 0.027), _at(0.0, 0.044, -0.215, along), Color(IMPULSE_GLOW, 0.0))
+	for side: float in [-1.0, 1.0]:
+		_add(parts, _block(Vector3(0.027, 0.047, 0.13)), _at(side * 0.067, 0.066, -0.013), Color(DARK, 0.0))
+		_add(parts, Cel.box(Vector3(0.032, 0.011, 0.084)), _at(side * 0.067, 0.094, -0.013), Color(IMPULSE_GLOW, 0.0), 1)
+	_add(parts, _block(Vector3(0.063, 0.081, 0.083)), _at(0.0, -0.061, -0.099), Color(DARK, 0.0))
+	_grip(parts)
+
+
+## An offset canister beside a slim launch tube.
+static func _smoke_projector(parts: Array) -> void:
+	var along := Basis(Vector3.RIGHT, PI * 0.5)
+	_add(parts, _receiver(Vector3(0.109, 0.115, 0.28), Vector2(0.88, 0.81), Vector2(0.74, 0.84)), _at(0.0, 0.039, -0.022), Color(BODY, 0.0))
+	_add(parts, _block(Vector3(0.12, 0.029, 0.212)), _at(0.0, 0.098, -0.029), _team())
+	_add(parts, _ring(0.044, 0.335), _at(0.0, 0.066, -0.274, along), Color(DARK, 0.0))
+	_add(parts, _ring(0.055, 0.044), _at(0.0, 0.066, -0.44, along), _team())
+	_add(parts, _ring(0.031, 0.046), _at(0.0, 0.066, -0.44, along), Color(DEEP, 0.0), 1)
+	_add(parts, _ring(0.051, 0.23, 0.009), _at(-0.076, 0.065, -0.136, along), Color(SMOKE_COLOUR, 0.0))
+	for z: float in [-0.237, -0.047]:
+		_add(parts, _ring(0.056, 0.028), _at(-0.076, 0.065, z, along), _team())
+	_add(parts, _ring(0.02, 0.046), _at(-0.076, 0.065, -0.268, along), Color(DARK, 0.0))
+	_add(parts, _block(Vector3(0.024, 0.025, 0.13)), _at(-0.076, 0.109, -0.137), Color(DARK, 0.0), 1)
+	_add(parts, _block(Vector3(0.065, 0.098, 0.095)), _at(0.0, 0.027, 0.149), Color(DARK, 0.0))
 	_grip(parts)

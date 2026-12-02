@@ -107,6 +107,70 @@ func _run() -> void:
 	checks.check(board.visible and board._shown_rows[lime.team][1][0][2] == str(scene.replica.latency.get(lime.entity_id, -1)),
 		"the live scoreboard shows the player's ping")
 	scene._close_scoreboard()
+	lime.die()
+	for tick in 60:
+		if scene.player.dead:
+			break
+		await physics_frame
+	scene.open_loadout()
+	for tick in 240:
+		if lime.respawn_ready:
+			break
+		await physics_frame
+	checks.check(lime.dead and lime.respawn_ready and scene.loadout_screen.visible,
+		"the host keeps the player dead when the loadout screen is open past the timer")
+	scene.loadout_screen.pick_slot(2)
+	scene.loadout_screen.set_weapon(0, Weapon.SMOKE_PROJECTOR)
+	scene.loadout_screen.set_pack(Pack.TEAM_SUPPLY)
+	var wanted := Settings.loadout(2)
+	scene.loadout_screen.close()
+	for tick in 60:
+		if not lime.dead:
+			break
+		await physics_frame
+	checks.check(not lime.dead and lime.loadout.equals(wanted), "the host respawns in the final loadout when the screen closes")
+	for tick in 60:
+		if not scene.player.dead and scene.player.weapon_slot() == Weapon.SMOKE_PROJECTOR:
+			break
+		await physics_frame
+	var smoke := PlayerCommand.new()
+	smoke.buttons = PlayerCommand.FIRE
+	smoke.pitch = -0.55
+	scene.replica.advance(smoke)
+	for tick in 120:
+		if not scene.game.smoke_clouds.is_empty() and not web.latest.get("smoke_clouds", []).is_empty():
+			break
+		await physics_frame
+	checks.check(not scene.game.smoke_clouds.is_empty() and not web.latest.get("smoke_clouds", []).is_empty(),
+		"both transports receive the smoke cloud from a newly equipped weapon")
+	var cache := original.add_asset(lime.team, BaseAsset.Kind.SUPPLY_CACHE, point.position + Vector3.UP * 5.0, 0.4, true)
+	cache.cache_charges = 2
+	var cache_id := cache.entity_id
+	var replica_cache: BaseAsset
+	for tick in 90:
+		await physics_frame
+		replica_cache = scene.game.asset(cache_id)
+		if replica_cache != null and web.latest.get("assets", {}).has(cache_id):
+			break
+	checks.check(replica_cache != null and replica_cache.kind == BaseAsset.Kind.SUPPLY_CACHE and replica_cache.cache_charges == 2
+		and web.latest.get("assets", {}).get(cache_id, {}).get("cache_charges") == 2,
+		"both transports receive the supply cache and its remaining refills")
+	var tag_with_cache: String = scene.hud._pack_tag(scene.player.pack())
+	var destruction: Array[Vector3] = []
+	var cache_centre := cache.centre()
+	scene.game.asset_destroyed.connect(func(id: int, _by: int, at: Vector3) -> void:
+		if id == cache_id:
+			destruction.append(at))
+	original.damage_asset(cache, cache.health, blue.entity_id, blue.team, cache.position)
+	for tick in 90:
+		await physics_frame
+		if not destruction.is_empty() and scene.game.asset(cache_id) == null and not web.latest.get("assets", {}).has(cache_id):
+			break
+	checks.check(scene.game.asset(cache_id) == null and not web.latest.get("assets", {}).has(cache_id),
+		"both transports remove a destroyed supply cache")
+	checks.check(tag_with_cache == "SUPPLY 1/1" and scene.hud._pack_tag(scene.player.pack()) == "SUPPLY 0/1",
+		"the online HUD counts a friendly device while it exists on the host")
+	checks.check(destruction == [cache_centre], "the destruction sound has a position after the cache is gone")
 	# The Pass action goes from the client's input to the host's soldier.
 	var pass_seen := false
 	var press := InputEventAction.new()

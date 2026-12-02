@@ -129,15 +129,15 @@ func _gallery(game: Match) -> void:
 	var gun_rack := Node3D.new()
 	add_child(gun_rack)
 	gun_rack.position = Vector3(-501, 125, 0)
-	for slot in Weapon.GUNS:
-		var gun := WeaponModels.build(slot, true)
+	for index in Weapon.GUNS.size():
+		var gun := WeaponModels.build(Weapon.GUNS[index], true)
 		gun_rack.add_child(gun)
-		gun.position = Vector3(0, (3 - slot % 4) * 0.39, -0.65 + (slot / 4) * 1.38)
+		gun.position = Vector3(0, (3 - index % 4) * 0.39, -0.65 + (index / 4) * 1.38)
 		gun.rotation.y = -0.16
 		for mesh in gun.find_children("*", "GeometryInstance3D", true, false):
-			Cel.set_team(mesh, Palette.team(0 if slot < 4 else 1))
-	var centre := gun_rack.global_position + Vector3.UP * 0.59
-	await _capture("armoury", centre + Vector3(-3.0, 0.22, -0.04), centre, 39)
+			Cel.set_team(mesh, Palette.team((index / 4) % 2))
+	var centre := gun_rack.global_position + Vector3(0.0, 0.59, 1.42)
+	await _capture("armoury", centre + Vector3(-4.8, 0.22, -0.04), centre, 39)
 	gun_rack.hide()
 
 	var equipment := _ground(Vector3(-516, 0, 13))

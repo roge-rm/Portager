@@ -4,7 +4,8 @@ extends Node3D
 ## The look of a base asset in merged ink meshes in the team's colour with
 ## dark trim: a generator with two housings round a glowing core, a turret's
 ## post with a swivelling twin barrel head, and a sensor's mast with a
-## turning dish. Its origin is the asset's foot and it faces -z. Each frame
+## turning dish. Field equipment uses the same team colours and trim.
+## Its origin is the asset's foot and it faces -z. Each frame
 ## it shows how the asset is: working, unpowered (its lights off and the
 ## sensor still) or destroyed (darker, lights off, smoke and sparks). A
 ## working generator lights its room through glow point Cel.set_glow(team).
@@ -38,6 +39,7 @@ static var _meshes: Dictionary[String, ArrayMesh] = {}
 
 var asset: BaseAsset
 var shown := -1
+var _stock := 0
 var _body: MeshInstance3D
 var _head: MeshInstance3D
 var _core: MeshInstance3D
@@ -61,7 +63,7 @@ static func build(parent: BaseAsset, kind: int, team: int) -> Node3D:
 	elif kind == BaseAsset.Kind.TURRET:
 		made._head = made._view("Head", parent)
 		made._head.position = Vector3.UP * BaseAsset.HEIGHT[kind] * BaseAsset.PIVOT_SHARE
-	else:
+	elif kind == BaseAsset.Kind.SENSOR:
 		made._head = made._view("Dish", made)
 		made._head.position = Vector3.UP * BaseAsset.HEIGHT[kind] * 0.86
 	made._show(Shown.WORKING, team)
@@ -86,7 +88,7 @@ func _process(delta: float) -> void:
 		var game := asset.get_parent() as Match
 		if game != null and not game.asset_powered(asset):
 			want = Shown.UNPOWERED
-	if want != shown:
+	if want != shown or asset.cache_charges != _stock:
 		_show(want, asset.team)
 	if asset.kind == BaseAsset.Kind.SENSOR and shown == Shown.WORKING:
 		_head.rotate_y(DISH_TURN * delta)
@@ -101,7 +103,8 @@ func _show(state: int, team: int) -> void:
 	shown = state
 	var kind := asset.kind
 	var colour := Palette.team(team)
-	_body.mesh = _mesh(kind, "body", state)
+	_stock = asset.cache_charges
+	_body.mesh = _mesh(kind, "body", state, _stock)
 	Cel.set_team(_body, colour)
 	if _head != null:
 		_head.mesh = _mesh(kind, "head", state)
@@ -170,8 +173,8 @@ func _make_wreck_effects() -> void:
 
 ## A part's mesh for a kind and Shown, made once. part is "body", "head"
 ## or "core".
-static func _mesh(kind: int, part: String, state: int) -> ArrayMesh:
-	var key := "%d/%s/%d" % [kind, part, state]
+static func _mesh(kind: int, part: String, state: int, stock := 0) -> ArrayMesh:
+	var key := "%d/%s/%d/%d" % [kind, part, state, stock]
 	if _meshes.has(key):
 		return _meshes[key]
 	var parts := []
@@ -180,8 +183,14 @@ static func _mesh(kind: int, part: String, state: int) -> ArrayMesh:
 			parts = _generator_core() if part == "core" else _generator()
 		BaseAsset.Kind.TURRET:
 			parts = _turret_head() if part == "head" else _turret_post()
-		_:
+		BaseAsset.Kind.SENSOR:
 			parts = _sensor_dish() if part == "head" else _sensor_mast()
+		BaseAsset.Kind.SUPPLY_CACHE:
+			parts = _supply_cache(stock)
+		BaseAsset.Kind.JUMP_PAD:
+			parts = _jump_pad()
+		BaseAsset.Kind.BARRICADE:
+			parts = _barricade()
 	var for_glow := part == "core"
 	for each: Array in parts:
 		var colour: Color = each[2]
@@ -298,4 +307,69 @@ static func _sensor_dish() -> Array:
 	parts.append([Cel.cylinder(0.025, 0.025, 0.6, 4), Transform3D(tip, face * 0.5), TRIM])
 	parts.append([Cel.sphere(0.07, 0.14, 6), Transform3D(tip, face * 0.82), LIGHT_ON])
 	parts.append([Cel.box(Vector3(0.12, 0.3, 0.12)), _at(0.0, -0.05, 0.0), TRIM])
+	return parts
+
+
+## A ribbed canister with one bright cartridge mark per remaining charge.
+static func _supply_cache(stock: int) -> Array:
+	var kind := BaseAsset.Kind.SUPPLY_CACHE
+	var r := BaseAsset.RADIUS[kind]
+	var h := BaseAsset.HEIGHT[kind]
+	var parts := [
+		[Cel.bevel_cylinder(r, h * 0.2, 0.035, 6), _at(0.0, h * 0.1, 0.0), TRIM],
+		[Cel.bevel_cylinder(r * 0.93, h * 0.72, 0.045, 6), _at(0.0, h * 0.5, 0.0), TEAM_DARK],
+		[Cel.bevel_cylinder(r, h * 0.16, 0.025, 6), _at(0.0, h * 0.9, 0.0), TEAM_PART],
+		[Cel.bevel_box(Vector3(r * 1.03, h * 0.055, r * 0.88), 0.008), _at(0.0, h * 0.98, 0.0), TRIM],
+	]
+	for k in 6:
+		var angle := TAU * (k + 0.5) / 6.0
+		var face := Basis(Vector3.UP, -angle)
+		var rim := face.x * r * 0.83 + Vector3.UP * h * 0.48
+		parts.append([Cel.bevel_box(Vector3(0.06, h * 0.65, 0.18), 0.02), Transform3D(face, rim), TRIM])
+	for k in BaseAsset.CACHE_CHARGES:
+		var x := (k - (BaseAsset.CACHE_CHARGES - 1) * 0.5) * r * 0.23
+		var light := LIGHT_ON if k < stock else LIGHT_OFF
+		parts.append([Cel.bevel_box(Vector3(r * 0.13, 0.025, r * 0.43), 0.007), _at(x, h, r * 0.065), light])
+		parts.append([Cel.bevel_box(Vector3(r * 0.10, 0.023, r * 0.12), 0.007), _at(x, h, -r * 0.235), light])
+	return parts
+
+
+## A low pad with a dark tread, rim clamps and two launch chevrons.
+static func _jump_pad() -> Array:
+	var kind := BaseAsset.Kind.JUMP_PAD
+	var r := BaseAsset.RADIUS[kind]
+	var h := BaseAsset.HEIGHT[kind]
+	var parts := [
+		[Cel.bevel_cylinder(r, h * 0.7, 0.05, 10), _at(0.0, h * 0.35, 0.0), TRIM],
+		[Cel.bevel_cylinder(r * 0.92, h * 0.5, 0.035, 10), _at(0.0, h * 0.63, 0.0), TEAM_PART],
+		[Cel.bevel_cylinder(r * 0.76, h * 0.26, 0.02, 10), _at(0.0, h * 0.87, 0.0), TRIM],
+	]
+	for side: float in [-1.0, 1.0]:
+		for z: float in [-0.35, 0.25]:
+			var arm := Basis(Vector3.UP, -side * 0.65)
+			var at := Vector3(side * r * 0.18, h, (z + 0.12) * r)
+			parts.append([Cel.bevel_box(Vector3(r * 0.46, 0.02, r * 0.085), 0.004), Transform3D(arm, at), LIGHT_ON])
+		for z: float in [-0.46, 0.46]:
+			parts.append([Cel.bevel_box(Vector3(0.21, 0.10, 0.27), 0.025), _at(side * r * 0.75, h * 0.54, z * r), PALE])
+	return parts
+
+
+## Three armour plates held in a dark frame, with recessed ridges on both sides.
+static func _barricade() -> Array:
+	var size := BaseAsset.BARRICADE_SIZE
+	var parts := [
+		[Cel.bevel_box(Vector3(size.x, 0.18, size.z), 0.04), _at(0.0, 0.09, 0.0), TRIM],
+		[Cel.bevel_box(Vector3(size.x, 0.14, size.z * 0.88), 0.03), _at(0.0, size.y - 0.07, 0.0), PALE],
+		[Cel.bevel_box(Vector3(size.x - 0.11, size.y - 0.21, size.z * 0.76), 0.045), _at(0.0, size.y * 0.5, 0.0), TEAM_DARK],
+	]
+	for k in range(-1, 2):
+		var x := k * size.x / 3.0
+		parts.append([Cel.bevel_box(Vector3(size.x / 3.0 - 0.09, size.y - 0.42, size.z * 0.88), 0.075), _at(x, size.y * 0.5, 0.0), TEAM_PART])
+		for face: float in [-1.0, 1.0]:
+			var z := face * size.z * 0.44
+			parts.append([Cel.bevel_box(Vector3(size.x / 3.0 - 0.23, 0.12, 0.035), 0.012), _at(x, size.y * 0.72, z), TRIM])
+			parts.append([Cel.bevel_box(Vector3(size.x / 3.0 - 0.35, 0.035, 0.044), 0.008), _at(x, size.y * 0.72, z), PALE])
+	for side: float in [-1.0, 1.0]:
+		var x := side * (size.x * 0.5 - 0.085)
+		parts.append([Cel.bevel_box(Vector3(0.17, size.y * 0.86, size.z), 0.038), _at(x, size.y * 0.5, 0.0), TRIM])
 	return parts

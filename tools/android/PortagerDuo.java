@@ -406,6 +406,18 @@ public final class PortagerDuo extends GodotPlugin implements DisplayManager.Dis
             JSONArray markers = data.optJSONArray("markers");
             if (markers != null) {
                 occupied.clear();
+                paint.setColor(INK);
+                paint.setStrokeWidth(1.5f);
+                for (int i = 0; i < markers.length(); i++) {
+                    JSONObject entry = markers.optJSONObject(i);
+                    if (entry != null && entry.has("from_x")) {
+                        float fromX = chart.left + (float) entry.optDouble("from_x") * chart.width();
+                        float fromY = chart.top + (float) entry.optDouble("from_y") * chart.height();
+                        float x = chart.left + (float) entry.optDouble("x") * chart.width();
+                        float y = chart.top + (float) entry.optDouble("y") * chart.height();
+                        canvas.drawLine(fromX, fromY, x, y, paint);
+                    }
+                }
                 JSONObject player = null;
                 for (int i = 0; i < markers.length(); i++) {
                     JSONObject entry = markers.optJSONObject(i);
@@ -432,6 +444,7 @@ public final class PortagerDuo extends GodotPlugin implements DisplayManager.Dis
             text(canvas, "LIME  " + power(powers, 0), 18, 451, 17, INK, HEADING, Paint.Align.LEFT, 160);
             text(canvas, "BLUE  " + power(powers, 1), 622, 451, 17, INK, HEADING, Paint.Align.RIGHT, 160);
             text(canvas, "Rings show sensor contacts", 320, 452, 15, INK, BODY, Paint.Align.CENTER, 300);
+            text(canvas, data.optString("device_key"), 320, 473, 13, INK, BODY, Paint.Align.CENTER, 606);
         }
 
         private void mapMarker(Canvas canvas, JSONObject entry) {
@@ -453,6 +466,14 @@ public final class PortagerDuo extends GodotPlugin implements DisplayManager.Dis
                 case "contact":
                     circle(canvas, x, y, 6.5f, INK, true);
                     circle(canvas, x, y, 5, team, true);
+                    return;
+                case "device":
+                case "wreck":
+                    boolean wreck = kind.equals("wreck");
+                    fill(canvas, INK, x - 7, y - 7, x + 7, y + 7);
+                    fill(canvas, wreck ? 0xff514343 : team, x - 5, y - 5, x + 5, y + 5);
+                    text(canvas, entry.optString("label"), x, y + 4, 11, wreck ? CREAM : INK,
+                            HEADING, Paint.Align.CENTER, 12);
                     return;
                 case "waypoint":
                     diamond(canvas, x, y, 9, INK);

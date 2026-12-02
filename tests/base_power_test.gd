@@ -48,7 +48,7 @@ func _initialize() -> void:
 	game.station_used.connect(func(_station: int, _id: int) -> void: used += 1)
 	game.power_lost.connect(func(team: int) -> void: lost.append(team))
 	game.power_back.connect(func(team: int) -> void: back.append(team))
-	game.asset_destroyed.connect(func(id: int, _by: int) -> void: destroyed.append(id))
+	game.asset_destroyed.connect(func(id: int, _by: int, _at: Vector3) -> void: destroyed.append(id))
 	game.asset_repaired.connect(func(id: int, _by: int) -> void: repaired.append(id))
 	game.damaged.connect(func(victim: int, attacker: int, amount: float, _from: Vector3) -> void:
 		if attacker == turret.entity_id:

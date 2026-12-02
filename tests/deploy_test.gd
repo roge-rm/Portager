@@ -72,7 +72,14 @@ func _run() -> void:
 	checks.check(turret != null and turret.deployed and not player.deploy_ready and placed.next_id == game.next_id, "restore recreates the turret and stock")
 	await place(START + Vector3(15, 0, 0), Pack.TURRET)
 	await press(PlayerCommand.DEPLOY)
-	checks.check(game.deploy_count(0, BaseAsset.Kind.TURRET) == 2, "deploy command places a second turret")
+	checks.check(result == "Team limit reached" and player.deploy_ready, "a solo player's second turret is blocked and the pack stays charged")
+	_add_teammates(0, 3)
+	var size := game.team_size(0)
+	checks.check(Pack.get_pack(Pack.TURRET).deploy_limit(size) == 1 and Pack.get_pack(Pack.BARRICADE).deploy_limit(size) == 2,
+		"a four-player team gets half the eight-player limits rounded up")
+	_add_teammates(3, 4)
+	await press(PlayerCommand.DEPLOY)
+	checks.check(game.deploy_count(0, BaseAsset.Kind.TURRET) == 2, "an eight-player team can place a second turret")
 	game.damage_asset(turret, 1000.0, 0, 1, START)
 	await place(START + Vector3(25, 0, 0), Pack.TURRET)
 	await press(PlayerCommand.USE)
@@ -117,8 +124,104 @@ func _run() -> void:
 	input.command.buttons = 0
 	checks.check(game.station_working(pad), "repair pack brings the deployed station back")
 
+	await _field_gear(enemy)
+	await _large_team_limits(enemy)
 	await _bot_deploys()
 	checks.finish(self)
+
+
+func _field_gear(enemy: Soldier) -> void:
+	await place(START + Vector3(50, 0, 0), Pack.TEAM_SUPPLY)
+	var cache_id := game.next_id
+	await press(PlayerCommand.DEPLOY)
+	var cache := game.asset(cache_id)
+	checks.check(cache != null and cache.kind == BaseAsset.Kind.SUPPLY_CACHE and not player.deploy_ready, "team supply pack places a cache")
+	if cache == null:
+		return
+	var cache_foot := cache.position + Vector3.UP * 0.05
+	enemy.ammo[0] = 0
+	enemy.global_position = cache_foot
+	await ticks(4)
+	checks.check(enemy.ammo[0] == 0 and cache.cache_charges == BaseAsset.CACHE_CHARGES, "a cache supplies only teammates")
+	enemy.global_position += Vector3.RIGHT * 4.0
+	var ally := game.add_soldier(0, Transform3D(Basis.IDENTITY, cache_foot))
+	ally.ammo.fill(0)
+	await ticks(4)
+	var ammo_once := ally.ammo[0]
+	checks.check(ammo_once == ceili(ally.max_ammo(0) * Match.CACHE_AMMO_SHARE) and cache.cache_charges == 2, "a visit gives a partial refill and spends one charge")
+	var partly_used := game.get_state()
+	for i in 2:
+		ally.global_position = cache_foot + Vector3.RIGHT * 4.0
+		await ticks(4)
+		ally.global_position = cache_foot
+		await ticks(4)
+	checks.check(game.asset(cache_id) == null and ally.ammo[0] == ally.max_ammo(0), "an empty cache disappears after its third refill")
+	game.set_state(partly_used)
+	await ticks(4)
+	cache = game.asset(cache_id)
+	checks.check(cache != null and cache.cache_charges == 2 and ally.ammo[0] == ammo_once, "restoring a cache keeps its charges and current visitors")
+
+	await place(START + Vector3(60, 0, 0), Pack.JUMP_PAD)
+	var jump_id := game.next_id
+	await press(PlayerCommand.USE)
+	var pad := game.asset(jump_id)
+	checks.check(pad != null and pad.kind == BaseAsset.Kind.JUMP_PAD and not player.deploy_ready, "jump pad pack places a pad")
+	if pad == null:
+		return
+	var pad_foot := pad.position + Vector3.UP * 0.05
+	enemy.global_position = pad_foot
+	await ticks(4)
+	checks.check(enemy.grounded and enemy.velocity.y < 1.0, "enemy jump pad leaves you on the ground")
+	enemy.global_position += Vector3.RIGHT * 4.0
+	ally.revive(Transform3D(Basis.IDENTITY, pad_foot))
+	await ticks(6)
+	checks.check(not ally.grounded and ally.velocity.y > 16.0 and ally.velocity.z < -12.0, "a friendly jump pad launches up and in the placement direction")
+	game.damage_asset(pad, 1000.0, enemy.entity_id, enemy.team, pad.position)
+	await ticks(2)
+	checks.check(game.asset(jump_id) == null, "a destroyed jump pad frees its team slot")
+
+	await place(START + Vector3(70, 0, 0), Pack.BARRICADE)
+	var cover_id := game.next_id
+	await press(PlayerCommand.USE)
+	var cover := game.asset(cover_id)
+	checks.check(cover != null and cover.kind == BaseAsset.Kind.BARRICADE and not player.deploy_ready, "barricade pack places cover")
+	if cover == null:
+		return
+	var behind := cover.position + Vector3.FORWARD
+	var blast := cover.position + Vector3.BACK + Vector3.UP * 0.75
+	ally.revive(Transform3D(Basis.IDENTITY, behind + Vector3.UP * 0.05))
+	await ticks(2)
+	checks.check(game.world_ray(blast, ally.centre(), Match.ASSET_LAYER).get("collider") == cover, "barricade blocks a direct shot")
+	game.explode(blast, Weapon.DISC, enemy.entity_id)
+	checks.check(ally.health == ally.tuning.health_max and cover.health < cover.max_health(), "barricade takes splash and shields the teammate behind it")
+	game.damage_asset(cover, 1000.0, player.entity_id, player.team, blast)
+	await ticks(2)
+	checks.check(game.asset(cover_id) == null and game.world_ray(blast, ally.centre(), Match.ASSET_LAYER).is_empty(), "teammates can break a barricade to clear their own path")
+	game.explode(blast, Weapon.DISC, enemy.entity_id)
+	checks.check(ally.health < ally.tuning.health_max, "splash reaches the teammate once the barricade breaks")
+
+
+func _add_teammates(first: int, count: int) -> void:
+	for index in range(first, first + count):
+		game.add_soldier(0, Transform3D(Basis.IDENTITY, Vector3(-100.0 + index * 3.0, 0.05, 0.0)))
+
+
+func _large_team_limits(enemy: Soldier) -> void:
+	# _field_gear added one teammate to our original eight.
+	_add_teammates(7, 7)
+	var packs := [Pack.TURRET, Pack.SENSOR, Pack.STATION, Pack.TEAM_SUPPLY, Pack.JUMP_PAD, Pack.BARRICADE]
+	var limits := []
+	for slot: int in packs:
+		var pack := Pack.get_pack(slot)
+		limits.append(pack.deploy_limit(game.team_size(0)))
+	enemy.die()
+	checks.check(limits == [4, 4, 2, 4, 4, 6] and Pack.get_pack(Pack.TURRET).deploy_limit(game.team_size(enemy.team)) == 1,
+		"the sixteen-player side gets double the eight-player limits and the other side counts its own roster, including dead players")
+	for x in [80.0, 85.0, 90.0]:
+		await place(START + Vector3(x, 0.0, 0.0), Pack.TURRET)
+		await press(PlayerCommand.DEPLOY)
+	checks.check(game.deploy_count(0, BaseAsset.Kind.TURRET) == 4 and result == "Team limit reached" and player.deploy_ready,
+		"a sixteen-player team can place four turrets and keeps its pack on the fifth attempt")
 
 
 func _bot_deploys() -> void:
@@ -139,6 +242,7 @@ func _bot_deploys() -> void:
 	bot_game.add_soldier(0, Transform3D(Basis.IDENTITY, Vector3(-100, 0.05, 12)))
 	director.commander(0)._lock(brain, BotBrain.Role.DEFENCE, 0, -1, Orders.Kind.SET_ROLE, 0)
 	brain.dress()
+	checks.check(brain.soldier.loadout.pack == Pack.TURRET, "a defence bot can start with a turret pack on a small team")
 	await ticks(360)
 	var near_site := false
 	for asset: BaseAsset in bot_game.assets.values():

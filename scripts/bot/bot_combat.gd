@@ -23,6 +23,11 @@ const CHAIN_RANGE := 40.0
 const PLASMA_RANGE := 60.0
 const BLASTER_RANGE := 30.0
 const GRENADE_RANGE := 38.0
+const SCATTER_RANGE := 18.0
+const BURST_RANGE := 65.0
+const FLAK_RANGE := 70.0
+const LANCE_RANGE := 95.0
+const IMPULSE_RANGE := 42.0
 ## The mortar lobs from MORTAR_MIN, clear of its own blast, to MORTAR_RANGE,
 ## about its reach in its fuse.
 const MORTAR_MIN := 22.0
@@ -133,6 +138,8 @@ static func reach(brain: BotBrain) -> float:
 	var out := disc_range(brain)
 	if brain.soldier.weapons.has(Weapon.SNIPER):
 		out = maxf(out, SNIPER_RANGE)
+	if brain.soldier.weapons.has(Weapon.HULL_LANCE):
+		out = maxf(out, LANCE_RANGE)
 	return out
 
 
@@ -388,6 +395,12 @@ static func asset_weapon_score(brain: BotBrain, slot: int, distance: float, lob 
 			return 40.0 if distance < BLASTER_RANGE else 0.0
 		Weapon.SNIPER:
 			return 30.0 if distance > 30.0 and distance < SNIPER_RANGE and s.energy >= SNIPER_ENERGY else 0.0
+		Weapon.SCATTERGUN:
+			return 55.0 if distance < SCATTER_RANGE else 0.0
+		Weapon.BURST_CARBINE:
+			return 45.0 if distance < BURST_RANGE else 0.0
+		Weapon.HULL_LANCE:
+			return 62.0 if distance < LANCE_RANGE else 0.0
 	return 0.0
 
 
@@ -409,7 +422,7 @@ func look_at_asset(brain: BotBrain) -> void:
 	var eye := brain.soldier.eye_transform().origin
 	var info := brain.director.asset_info(asset_id)
 	var aim := asset_aim(eye, info) if not info.is_empty() else machine.centre()
-	asset_seen = asset_id if brain.game.world_ray(eye, aim, blocks).is_empty() else 0
+	asset_seen = asset_id if not brain.game.smoke_blocks(eye, aim) and brain.game.world_ray(eye, aim, blocks).is_empty() else 0
 
 
 ## The carried weapon best for a target at this distance, by how well each
@@ -474,6 +487,24 @@ static func weapon_score(brain: BotBrain, slot: int, other: Soldier, distance: f
 			if distance < BLASTER_RANGE:
 				return 55.0 if air else 50.0
 			return 8.0
+		Weapon.SCATTERGUN:
+			return 85.0 if distance < 12.0 else (50.0 if distance < SCATTER_RANGE else 0.0)
+		Weapon.BURST_CARBINE:
+			return 62.0 if distance < BURST_RANGE else 0.0
+		Weapon.FLAK_LAUNCHER:
+			if air and distance > 8.0 and distance < FLAK_RANGE:
+				return 75.0
+			return 12.0 if distance > 8.0 and distance < 25.0 else 0.0
+		Weapon.HULL_LANCE:
+			if distance < LANCE_RANGE:
+				return 95.0 if other.vehicle_id != 0 else 25.0
+			return 0.0
+		Weapon.IMPULSE_LAUNCHER:
+			if distance < IMPULSE_RANGE:
+				return 72.0 if brain.game.carried_flag(other.entity_id) != null else 24.0
+			return 0.0
+		Weapon.SMOKE_PROJECTOR:
+			return 0.0
 	return 1.0
 
 
@@ -541,6 +572,8 @@ func apply(brain: BotBrain, command: PlayerCommand, delta: float) -> void:
 			next_grenade_tick = game.tick + int(GRENADE_GAP * 60.0)
 		return
 	if not seen or s.weapon_slot() != weapon:
+		return
+	if weapon == Weapon.SMOKE_PROJECTOR:
 		return
 	var tolerance := maxf(atan2(1.5, distance), 0.02)
 	match weapon:
@@ -642,6 +675,16 @@ static func fire_range(brain: BotBrain, slot: int, other: Soldier) -> float:
 			return SNIPER_RANGE
 		Weapon.BLASTER:
 			return BLASTER_RANGE
+		Weapon.SCATTERGUN:
+			return SCATTER_RANGE
+		Weapon.BURST_CARBINE:
+			return BURST_RANGE
+		Weapon.FLAK_LAUNCHER:
+			return FLAK_RANGE if not other.grounded else 25.0
+		Weapon.HULL_LANCE:
+			return LANCE_RANGE
+		Weapon.IMPULSE_LAUNCHER:
+			return IMPULSE_RANGE
 	return DISC_RANGE
 
 
@@ -657,6 +700,8 @@ static func self_blast_range(slot: int) -> float:
 			return MORTAR_MIN * 0.75
 		Weapon.PLASMA:
 			return 5.0
+		Weapon.FLAK_LAUNCHER:
+			return 8.0
 	return 0.0
 
 

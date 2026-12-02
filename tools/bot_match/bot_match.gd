@@ -157,7 +157,7 @@ func _ready() -> void:
 	game.killed.connect(_on_killed)
 	for event in ["taken", "dropped", "returned", "captured"]:
 		game.connect("flag_" + event, _on_flag_event.bind(event))
-	game.asset_destroyed.connect(_on_asset_event.bind("destroyed"))
+	game.asset_destroyed.connect(func(id: int, by: int, _at: Vector3) -> void: _on_asset_event(id, by, "destroyed"))
 	game.asset_repaired.connect(_on_asset_event.bind("repaired"))
 	game.asset_damaged.connect(_on_asset_damaged)
 	var prepared := Time.get_ticks_usec()

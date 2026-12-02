@@ -2,8 +2,8 @@ class_name FirstPersonCamera
 extends Camera3D
 
 ## Sits at a soldier's eyes each frame, with the weapon in view. While the
-## soldier is dead it pulls back and looks down at the body. It only reads
-## the soldier.
+## soldier is dead it pulls back and looks down at the body. Aboard a
+## vehicle, the view follows the rendered hull.
 
 var soldier: Soldier:
 	set(value):
@@ -44,6 +44,10 @@ func _process(delta: float) -> void:
 		cull_mask = 0xFFFFF & ~Soldier.OWN_BODY_LAYER
 		var eye := soldier.eye_transform()
 		var hull: Vehicle = soldier.game.fleet.hulls.get(soldier.vehicle_id) if soldier.game != null else null
+		if hull != null:
+			# Online the hull moves between snapshots. The rider's position
+			# still comes from the last snapshot.
+			eye.origin = hull.seat_eye(soldier.vehicle_seat)
 		if hull == null or hull.uses_personal_weapon(soldier.vehicle_seat):
 			global_transform = eye
 		else:

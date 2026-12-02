@@ -614,10 +614,7 @@ static func _antenna_tip(b: Dictionary) -> Vector3:
 	return Vector3(-0.1 * float(b.pack) - 0.02, at.y + 0.62, at.z + 0.05)
 
 
-## The pack's part on the back, between and behind the two halves of the
-## pack: a pale box with a red cross for repair, a team coloured dish for the
-## shield, an upright cell with amber bands for energy, a strapped crate for
-## ammo and a box with an antenna for the jammer.
+## Each pack mounts between and behind the two jet tanks.
 static func _pack_part(parts: Array, b: Dictionary) -> void:
 	var p: float = b.pack
 	var k := sqrt(p)
@@ -674,6 +671,48 @@ static func _pack_part(parts: Array, b: Dictionary) -> void:
 			_add(parts, _block(Vector3(size.x * 0.9, 0.065, size.z + 0.02), 0.012), Transform3D(Basis.IDENTITY, c), TEAM)
 			var latch := c + Vector3(0.0, 0.09, size.z * 0.5)
 			_add(parts, _block(Vector3(0.095, 0.07, 0.045) * k, 0.01), Transform3D(Basis.IDENTITY, latch), DARK)
+		Pack.CARGO_HARNESS:
+			var c := at + Vector3(0.0, -0.025 * k, 0.035 * k)
+			_add(parts, _block(Vector3(0.28, 0.31, 0.09) * k, 0.025), Transform3D(Basis.IDENTITY, c), PACK)
+			for side: float in [-1.0, 1.0]:
+				var strap := c + Vector3(side * 0.095, 0.0, 0.05) * k
+				_add(parts, _block(Vector3(0.06, 0.31, 0.035) * k, 0.009), Transform3D(Basis(Vector3.BACK, -side * 0.23), strap), DARK)
+				_add(parts, _block(Vector3(0.075, 0.07, 0.035) * k, 0.01), Transform3D(Basis.IDENTITY, strap + Vector3(0.0, 0.035, 0.025) * k), PALE)
+			var hook := c + Vector3(0.0, -0.14, 0.09) * k
+			_add(parts, _block(Vector3(0.11, 0.10, 0.075) * k, 0.012), Transform3D(Basis.IDENTITY, hook), TEAM)
+		Pack.AIRBRAKE:
+			var c := at + Vector3(0.0, 0.0, 0.055 * k)
+			_add(parts, _block(Vector3(0.22, 0.31, 0.12) * k, 0.024), Transform3D(Basis.IDENTITY, c), DARK)
+			for side: float in [-1.0, 1.0]:
+				var fin := c + Vector3(side * 0.12, 0.0, 0.07) * k
+				_add(parts, _block(Vector3(0.10, 0.28, 0.06) * k, 0.013), Transform3D(Basis(Vector3.UP, side * 0.42), fin), TEAM)
+			for row in range(-1, 2):
+				var vane := c + Vector3(0.0, row * 0.075, 0.079) * k
+				_add(parts, _block(Vector3(0.18, 0.03, 0.045) * k, 0.007), Transform3D(Basis(Vector3.RIGHT, 0.45), vane), PALE)
+		Pack.TEAM_SUPPLY:
+			var c := at + Vector3(0.0, -0.02, 0.094 * k)
+			var can := Basis(Vector3.BACK, PI * 0.5)
+			_add(parts, Cel.cylinder(0.104 * k, 0.104 * k, 0.29 * k, 6), Transform3D(can, c), TEAM)
+			for side: float in [-1.0, 1.0]:
+				_add(parts, Cel.cylinder(0.109 * k, 0.109 * k, 0.034 * k, 6), Transform3D(can, c + Vector3.RIGHT * side * 0.12 * k), DARK)
+			for column in range(-1, 2):
+				var mark := c + Vector3(column * 0.043, 0.0, 0.098) * k
+				_add(parts, _block(Vector3(0.020, 0.092, 0.021) * k, 0.004), Transform3D(Basis.IDENTITY, mark), VISOR)
+		Pack.JUMP_PAD:
+			var c := at + Vector3.BACK * 0.062 * k
+			_add(parts, Cel.cylinder(0.17 * k, 0.17 * k, 0.11 * k, 8), Transform3D(flat, c), TEAM)
+			_add(parts, Cel.cylinder(0.135 * k, 0.135 * k, 0.026 * k, 8), Transform3D(flat, c + Vector3.BACK * 0.059 * k), DARK)
+			for side: float in [-1.0, 1.0]:
+				var trace_at := c + Vector3(side * 0.037, 0.0, 0.078) * k
+				_add(parts, _block(Vector3(0.093, 0.026, 0.018) * k, 0.004), Transform3D(Basis(Vector3.BACK, -side * 0.63), trace_at), VISOR)
+		Pack.BARRICADE:
+			var c := at + Vector3.BACK * 0.07 * k
+			_add(parts, _block(Vector3(0.36, 0.28, 0.13) * k, 0.027), Transform3D(Basis.IDENTITY, c), DARK)
+			for column in range(-1, 2):
+				var plate := c + Vector3(column * 0.106, 0.0, 0.073) * k
+				_add(parts, _block(Vector3(0.092, 0.23, 0.035) * k, 0.012), Transform3D(Basis.IDENTITY, plate), TEAM)
+			var rail := c + Vector3(0.0, 0.102, 0.095) * k
+			_add(parts, _block(Vector3(0.33, 0.044, 0.034) * k, 0.008), Transform3D(Basis.IDENTITY, rail), PALE)
 
 
 func _process(delta: float) -> void:

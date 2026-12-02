@@ -5,9 +5,11 @@ extends Node3D
 ## flat ink style: a lumpy outlined ball with a ring and a few chunks thrown
 ## out for a blast, a small burst for a hit. The nodes are made once and
 ## reused. Sniper shots draw a beam from the muzzle to where the shot is,
-## which thins away once it's gone. Only for looks.
+## which thins away once it's gone. Smoke clouds follow the match state.
+## Only for looks.
 
 const SHADER := preload("res://shaders/explosion.gdshader")
+const SMOKE_SHADER := preload("res://shaders/smoke_cloud.gdshader")
 const BLAST_TIME := 0.6
 const SPARK_TIME := 0.1
 const POOL := 12
@@ -24,6 +26,9 @@ var _next_blast := 0
 var _next_spark := 0
 var _beams: Array[Beam] = []
 var _next_beam := 0
+var _smoke_views: Dictionary[int, MeshInstance3D] = {}
+var _smoke_mesh: BoxMesh
+var _smoke_material: ShaderMaterial
 var _game: Match
 
 
@@ -160,6 +165,8 @@ func _on_fired(_soldier_id: int, weapon_slot: int) -> void:
 
 
 func _on_impacted(weapon_slot: int, at: Vector3, normal: Vector3) -> void:
+	if weapon_slot == Weapon.SMOKE_PROJECTOR:
+		return
 	var weapon := Weapon.all[weapon_slot]
 	if weapon.splash_radius > 0.0:
 		blast(at, normal, weapon.splash_radius)
@@ -188,6 +195,7 @@ func _start(made: Blast, at: Vector3, normal: Vector3, radius: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_smoke()
 	for beam in _beams:
 		if beam.shot != null or beam.time >= 0.0:
 			_pose_beam(beam, delta)
@@ -203,6 +211,43 @@ func _process(delta: float) -> void:
 			made.ball.scale = Vector3.ONE * made.radius * (0.6 + life * 0.6)
 			if life >= 1.0:
 				made.time = -1.0
+
+
+func _update_smoke() -> void:
+	if _game == null or (_game.smoke_clouds.is_empty() and _smoke_views.is_empty()):
+		return
+	var active := {}
+	for cloud in _game.smoke_clouds:
+		var id: int = cloud.id
+		active[id] = true
+		var view := _smoke_views.get(id) as MeshInstance3D
+		if view == null:
+			view = _make_smoke()
+			_smoke_views[id] = view
+		var left: float = cloud.left
+		var age := Match.SMOKE_TIME - left
+		var grow := smoothstep(0.0, 0.35, age)
+		view.global_position = cloud.position
+		view.scale = Vector3.ONE * Match.SMOKE_RADIUS * lerpf(0.72, 1.0, grow)
+		view.set_instance_shader_parameter("fade", grow * smoothstep(0.0, 0.55, left))
+	for id: int in _smoke_views.keys():
+		if not active.has(id):
+			_smoke_views[id].queue_free()
+			_smoke_views.erase(id)
+
+
+func _make_smoke() -> MeshInstance3D:
+	if _smoke_mesh == null:
+		_smoke_mesh = BoxMesh.new()
+		_smoke_mesh.size = Vector3.ONE * 2.0
+		_smoke_material = ShaderMaterial.new()
+		_smoke_material.shader = SMOKE_SHADER
+	var view := MeshInstance3D.new()
+	view.mesh = _smoke_mesh
+	view.material_override = _smoke_material
+	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(view)
+	return view
 
 
 ## Grows fast then slows and shrinks away at the end: the ball to about half

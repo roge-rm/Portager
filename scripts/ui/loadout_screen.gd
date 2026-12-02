@@ -17,9 +17,12 @@ const ARMOUR_NAMES: Array[String] = ["Light", "Medium", "Heavy"]
 ## The saved loadout shown, and what it holds.
 var slot := 0
 var loadout := Loadout.standard()
+var game: Match
+var viewer: Soldier
 var _tabs: Array[MenuKit.CoverButton] = []
 var _left: VBoxContainer
 var _right: VBoxContainer
+var _deploy_count: Label
 var _done: MenuKit.CoverButton
 ## The value buttons up and down the screen, for focus.
 var _order: Array[Control] = []
@@ -87,7 +90,7 @@ func set_armour(armour: int) -> void:
 	for weapon in loadout.weapons:
 		if Loadout.allows(armour, weapon) and kept.size() < Loadout.SLOTS[armour]:
 			kept.append(weapon)
-	for weapon in Weapon.GUNS:
+	for weapon: int in Weapon.GUNS:
 		if kept.size() < Loadout.SLOTS[armour] and Loadout.allows(armour, weapon) and not kept.has(weapon):
 			kept.append(weapon)
 	loadout.weapons = kept
@@ -146,13 +149,17 @@ func _rebuild() -> void:
 	for pack in Pack.all:
 		packs.append(pack.name)
 	_left.add_child(_row("Pack", packs, loadout.pack + 1, func(k: int) -> void: set_pack(k - 1)))
+	_deploy_count = MenuKit.ink_label("", 14, InkUi.Face.BOLD, InkUi.RUST)
+	_deploy_count.name = "DeployCount"
+	_left.add_child(_deploy_count)
+	_update_deploy_count()
 	var counts := "%d hand grenades · %d mines" % [Pack.scaled(loadout.grenades, loadout.pack), Pack.scaled(loadout.mines, loadout.pack)]
 	var label := MenuKit.ink_label(counts, 14, InkUi.Face.ITALIC, InkUi.RUST)
 	label.name = "Counts"
 	_left.add_child(label)
 	var allowed: Array[int] = []
 	var names: Array[String] = []
-	for weapon in Weapon.GUNS:
+	for weapon: int in Weapon.GUNS:
 		if Loadout.allows(loadout.armour, weapon):
 			allowed.append(weapon)
 			names.append(Weapon.all[weapon].name)
@@ -177,6 +184,21 @@ func _rebuild() -> void:
 	for tab in _tabs:
 		tab.focus_neighbor_bottom = tab.get_path_to(_order[1])
 	_order[1].focus_neighbor_top = _order[1].get_path_to(_tabs[slot])
+
+
+func _process(_delta: float) -> void:
+	if visible:
+		_update_deploy_count()
+
+
+func _update_deploy_count() -> void:
+	var pack := Pack.get_pack(loadout.pack)
+	if game == null or viewer == null or pack == null or pack.use != Pack.Use.DEPLOY:
+		_deploy_count.hide()
+		return
+	var team := viewer.team
+	_deploy_count.text = "%d/%d deployed" % [game.deploy_count(team, pack.deploy_kind), pack.deploy_limit(game.team_size(team))]
+	_deploy_count.show()
 
 
 func _row(words: String, choices: Array[String], index: int, on_change: Callable) -> HBoxContainer:

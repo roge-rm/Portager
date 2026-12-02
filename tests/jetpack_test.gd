@@ -92,6 +92,7 @@ func _run() -> void:
 	checks.check(soldier.horizontal_speed() > 10.0, "landing on a downhill keeps and adds speed (%.2f m/s)" % soldier.horizontal_speed())
 	await _check_bodies_settle()
 	await _check_fall_damage()
+	await _check_airbrake()
 	checks.finish(self)
 
 
@@ -173,3 +174,57 @@ func _check_fall_damage() -> void:
 	game.running = true
 	await ticks(3)
 	checks.check(soldier.dead, "a severe impact can kill a full-health soldier")
+
+
+func _check_airbrake() -> void:
+	var high := Vector3(0.0, 25.0, 0.0)
+	var falling := Vector3(30.0, -26.0, 0.0)
+	soldier.set_loadout(Loadout.make(SoldierBody.Armour.MEDIUM, [Weapon.DISC], Pack.AIRBRAKE))
+	soldier.revive(Transform3D(Basis.IDENTITY, high))
+	soldier.velocity = falling
+	input.command.buttons = PlayerCommand.USE
+	var full := soldier.energy
+	await ticks(30)
+	checks.check(soldier.pack_on and not soldier.jetting and absf(soldier.energy - (full - 15.0)) < 0.1,
+		"holding the airbrake spends 30 energy per second")
+	checks.check(soldier.horizontal_speed() < 8.0 and soldier.velocity.y > -20.0,
+		"airbraking cuts horizontal and downward speed")
+	for i in 140:
+		await ticks(1)
+		if soldier.grounded:
+			break
+	checks.check(soldier.grounded and soldier.health == soldier.tuning.health_max, "the airbrake softens a hard landing")
+	var landed_energy := soldier.energy
+	await ticks(10)
+	checks.check(not soldier.pack_on and is_equal_approx(soldier.energy, landed_energy), "holding use on the ground takes no energy")
+
+	game.running = false
+	var state := _state_with(high, falling)
+	soldier.set_state(state)
+	soldier.simulate(input.command, 1.0 / 60.0, true)
+	checks.check(soldier.pack_on and soldier.velocity.length() < falling.length() and soldier.energy < full,
+		"the client predicts braking and its energy use")
+	input.command.buttons = PlayerCommand.JET
+	soldier.simulate(input.command, 1.0 / 60.0, true)
+	checks.check(not soldier.pack_on and soldier.jetting, "letting go of use ends braking immediately")
+	state.velocity = Vector3.DOWN * 20.0
+	state.energy = 0.0
+	soldier.set_state(state)
+	input.command.buttons = PlayerCommand.USE
+	soldier.simulate(input.command, 1.0 / 60.0, true)
+	checks.check(not soldier.pack_on and soldier.velocity.y < state.velocity.y, "an empty tank cannot brake")
+
+	game.running = true
+	soldier.revive(Transform3D(Basis.IDENTITY, high + Vector3.UP * 20.0))
+	input.command.move = Vector2.RIGHT
+	input.command.buttons = PlayerCommand.USE | PlayerCommand.JET
+	var changes: Array[bool] = []
+	var watch := func(id: int, on: bool) -> void:
+		if id == soldier.entity_id:
+			changes.append(on)
+	game.pack_switched.connect(watch)
+	await ticks(36)
+	game.pack_switched.disconnect(watch)
+	checks.check(changes == [true] and not soldier.jetting, "the held airbrake stays engaged through slow drift and overrides the jets")
+	input.command.move = Vector2.ZERO
+	input.command.buttons = 0

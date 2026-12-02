@@ -81,8 +81,11 @@ func wear(pack: int) -> void:
 
 func _run() -> void:
 	# Data.
-	checks.check(Pack.all.size() == 8 and Pack.all[Pack.JAMMER].slot == Pack.JAMMER and Pack.all[Pack.STATION].slot == Pack.STATION and Pack.get_pack(Loadout.NO_PACK) == null, "eight packs, by slot, and none for NO_PACK")
-	var odd := Loadout.make(Armour.LIGHT, [Weapon.DISC], 9)
+	var ordered := Pack.all.size() == 13
+	for slot in Pack.all.size():
+		ordered = ordered and Pack.get_pack(slot).slot == slot
+	checks.check(ordered and Pack.get_pack(Loadout.NO_PACK) == null, "all thirteen packs are in slot order, with none for NO_PACK")
+	var odd := Loadout.make(Armour.LIGHT, [Weapon.DISC], Pack.all.size())
 	var kept := Loadout.make(Armour.LIGHT, [Weapon.DISC], Pack.SHIELD)
 	checks.check(odd.pack == Loadout.NO_PACK and kept.pack == Pack.SHIELD, "a loadout drops an unknown pack and keeps a real one")
 

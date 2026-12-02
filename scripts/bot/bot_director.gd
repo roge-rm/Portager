@@ -111,6 +111,7 @@ var _perches_lock := Mutex.new()
 var commanders := {}
 ## Working stations and free deploy sites, copied before bots work.
 var _pads := {}
+var _refill_pads := {}
 var deploy_sites: Array[Array] = [[], []]
 var deploy_open: Array[Array] = [[], []]
 var deploy_slots: Array[Array] = [[], []]
@@ -199,6 +200,7 @@ func add_bot(team: int, spawn: Transform3D, skill := -1.0) -> BotBrain:
 	assign_roles()
 	if game.tick == 0:
 		# Before the match starts every bot wears its role's loadout.
+		_snapshot_deploy()
 		for other in brains:
 			other.dress()
 	return brain
@@ -454,26 +456,45 @@ func _snapshot_deploy() -> void:
 			if game.deploy_clear(at):
 				deploy_open[team].append(at)
 		deploy_slots[team] = []
+		var team_size := game.team_size(team)
 		for slot in [Pack.TURRET, Pack.SENSOR, Pack.STATION]:
 			var pack := Pack.all[slot]
-			if game.deploy_count(team, pack.deploy_kind) < pack.team_limit:
+			if game.deploy_count(team, pack.deploy_kind) < pack.deploy_limit(team_size):
 				deploy_slots[team].append(slot)
 
 
 func _make_pads() -> void:
 	_pads = { 0: [] as Array[Vector3], 1: [] as Array[Vector3] }
+	_refill_pads = {0: [], 1: []}
 	var ids := game.stations.keys()
 	ids.sort()
 	for id: int in ids:
 		var station := game.stations[id]
 		if _pads.has(station.team) and game.station_working(station):
-			_pads[station.team].append(station.position + Vector3.UP * InventoryStation.PAD_TOP)
+			var at := station.position + Vector3.UP * InventoryStation.PAD_TOP
+			if station.mode == InventoryStation.Mode.REFILL:
+				_refill_pads[station.team].append({"at": at, "cooldowns": station.cooldowns.duplicate()})
+			else:
+				_pads[station.team].append(at)
 
 
 ## The tops of a team's station pads, as of this tick's bot phase.
 func station_pads(team: int) -> Array[Vector3]:
 	var none: Array[Vector3] = []
 	return _pads.get(team, none)
+
+
+## The nearest working refill pad in reach for a bot short on ammo.
+func refill_pad(who: Soldier, reach: float) -> Vector3:
+	var at := who.at()
+	var best := Vector3.INF
+	var distance_squared := reach * reach
+	for pad: Dictionary in _refill_pads.get(who.team, []):
+		var next := at.distance_squared_to(pad.at)
+		if next < distance_squared and not pad.cooldowns.has(who.entity_id):
+			best = pad.at
+			distance_squared = next
+	return best
 
 
 ## Calls work(k) for k from 0 to count - 1, on WorkerThreadPool or serially.

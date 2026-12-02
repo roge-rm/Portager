@@ -6,6 +6,7 @@ signal closed
 const SCROLL_STEP := 25
 const PAD_SCROLL_DELAY := 0.3
 const PAD_SCROLL_INTERVAL := 0.07
+const LIVE_HEADINGS := ["K", "A", "Grb", "Cap", "Ret", "Stop", "Fix", "Esc", "Pass", "D"]
 
 var game: Match
 var viewer: Soldier
@@ -19,7 +20,7 @@ var _pad_device := 0
 var _pad_direction := 0
 var _pad_repeat_left := 0.0
 var _shown_rows: Array = []
-var _live_score: Label
+var team_rows: Array[VBoxContainer] = []
 
 
 func _ready() -> void:
@@ -28,16 +29,24 @@ func _ready() -> void:
 	var column := MenuKit.screen(self, "Scoreboard" if live else "Match results")
 	column.size_flags_horizontal = SIZE_EXPAND_FILL
 	if live:
-		_live_score = MenuKit.heading("", 26)
-		_live_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		column.add_child(_live_score)
-	rows = MenuKit.rows(column)
-	scroll = rows.get_parent().get_parent()
-	scroll.focus_mode = FOCUS_ALL
-	scroll.gui_input.connect(_scroll_input)
-	scroll.focus_exited.connect(set_process.bind(false))
+		var teams := HBoxContainer.new()
+		teams.size_flags_vertical = SIZE_EXPAND_FILL
+		teams.add_theme_constant_override("separation", MenuKit.pxi(16))
+		column.add_child(teams)
+		for team in 2:
+			var list := VBoxContainer.new()
+			list.size_flags_horizontal = SIZE_EXPAND_FILL
+			list.add_theme_constant_override("separation", MenuKit.pxi(1))
+			teams.add_child(list)
+			team_rows.append(list)
+	else:
+		rows = MenuKit.rows(column)
+		scroll = rows.get_parent().get_parent()
+		scroll.focus_mode = FOCUS_ALL
+		scroll.gui_input.connect(_scroll_input)
+		scroll.focus_exited.connect(set_process.bind(false))
 	var footer := MenuKit.button_row(column)
-	back = MenuKit.button("Back", closed.emit, 22, true)
+	back = MenuKit.button("Back", closed.emit, 16 if live else 22, true)
 	footer.add_child(back)
 	hide()
 	set_process(false)
@@ -51,9 +60,12 @@ func open() -> void:
 	if live:
 		columns.insert(1, MatchResults.Stat.DEATHS)
 	refresh()
-	MenuKit.scroll_to_top(rows)
 	show()
-	scroll.grab_focus()
+	if live:
+		back.grab_focus()
+	else:
+		MenuKit.scroll_to_top(rows)
+		scroll.grab_focus()
 
 
 func refresh() -> void:
@@ -81,20 +93,32 @@ func refresh() -> void:
 	if _shown_rows == roster:
 		return
 	_shown_rows = roster
-	if live:
-		_live_score.text = "%s %d  :  %d %s" % [Soldier.TEAM_NAMES[0], game.scores[0], game.scores[1], Soldier.TEAM_NAMES[1]]
-	var offset := scroll.scroll_vertical
-	for child in rows.get_children():
-		rows.remove_child(child)
-		child.queue_free()
+	var offset := scroll.scroll_vertical if scroll != null else 0
+	if not live:
+		_clear_rows(rows)
+	var headings := MatchResults.headings(game.haul())
+	var short := LIVE_HEADINGS.duplicate()
+	if game.haul():
+		short[MatchResults.Stat.CAPTURES] = "Haul"
 	for team in 2:
-		var team_name := Soldier.TEAM_NAMES[team]
-		var heading := MenuKit.heading(team_name if live else "%s · %d" % [team_name, roster[team][0]], 26)
-		rows.add_child(heading)
-		_add_row("Player", MatchResults.headings(game.haul()), true, "Ping (ms)" if live and replica != null else "")
+		var list := team_rows[team] if live else rows
+		if live:
+			_clear_rows(list)
+		var heading := MenuKit.heading("%s · %d" % [Soldier.TEAM_NAMES[team], roster[team][0]], 17 if live else 26)
+		if live:
+			heading.add_theme_color_override("font_color", Palette.team(team).darkened(0.55))
+		list.add_child(heading)
+		_add_row(list, "Player", short if live else headings, true, "Ping" if live and replica != null else "", headings)
 		for entry in roster[team][1]:
-			_add_row(entry[0], entry[1], false, entry[2])
-	scroll.set_deferred("scroll_vertical", offset)
+			_add_row(list, entry[0], entry[1], false, entry[2])
+	if scroll != null:
+		scroll.set_deferred("scroll_vertical", offset)
+
+
+func _clear_rows(list: VBoxContainer) -> void:
+	for child in list.get_children():
+		list.remove_child(child)
+		child.queue_free()
 
 
 func _higher_rank(a: Array, b: Array) -> bool:
@@ -128,22 +152,30 @@ func _process(delta: float) -> void:
 		_pad_repeat_left = PAD_SCROLL_INTERVAL
 
 
-func _add_row(label: String, cells: Array, header := false, ping := "") -> void:
+func _add_row(list: VBoxContainer, label: String, cells: Array, header := false, ping := "", headings: Array = []) -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", MenuKit.pxi(4))
-	rows.add_child(row)
+	row.add_theme_constant_override("separation", MenuKit.pxi(2 if live else 4))
+	list.add_child(row)
 	var name_cell := _cell(label, header)
 	name_cell.size_flags_stretch_ratio = 2.75
 	name_cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	row.add_child(name_cell)
 	for index in columns:
-		row.add_child(_cell(str(cells[index]) if index < cells.size() else "—", header))
+		var cell := _cell(str(cells[index]) if index < cells.size() else "—", header)
+		if live and header:
+			cell.mouse_filter = MOUSE_FILTER_PASS
+			cell.tooltip_text = headings[index]
+		row.add_child(cell)
 	if not ping.is_empty():
-		row.add_child(_cell(ping, header))
+		var ping_cell := _cell(ping, header)
+		if header:
+			ping_cell.mouse_filter = MOUSE_FILTER_PASS
+			ping_cell.tooltip_text = "Ping (ms)"
+		row.add_child(ping_cell)
 
 
 func _cell(words: String, header: bool) -> Label:
-	var cell := MenuKit.ink_label(words, 11 if live and header else 15, InkUi.Face.BLACK if header else InkUi.Face.SERIF)
+	var cell := MenuKit.ink_label(words, 10 if live else 15, InkUi.Face.BLACK if header else InkUi.Face.SERIF)
 	cell.size_flags_horizontal = SIZE_EXPAND_FILL
 	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cell.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

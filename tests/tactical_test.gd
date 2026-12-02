@@ -34,9 +34,9 @@ func _run() -> void:
 		% [board.visible, main.input.held_off, paused, board.columns])
 	game.scores[viewer.team] = 2
 	board.refresh()
+	var heading: Label = board.team_rows[viewer.team].get_child(0)
 	checks.check(board._shown_rows[viewer.team][0] == 2
-		and board._live_score.text.contains(Soldier.TEAM_NAMES[0]) and board._live_score.text.contains(Soldier.TEAM_NAMES[1]),
-		"the open scoreboard refreshes the score and shows both teams above the roster")
+		and heading.text.ends_with("2"), "the open scoreboard refreshes the team score")
 	game.scores[viewer.team] = 0
 	tab = tab.duplicate() as InputEventKey
 	tab.pressed = false
@@ -75,6 +75,7 @@ func _run() -> void:
 	await process_frame
 	checks.check(main.team_map.visible and main.input.held_off and not paused, "the team map holds input while the match runs")
 	checks.check(main.team_map.chart.relief != null, "the team map builds a terrain chart")
+	await _check_device_markers(main.team_map.chart)
 	checks.check(not game.tactical_soldier_visible(viewer, foe), "an unseen enemy is left off the map")
 	game.sensed[viewer.team].append(foe.entity_id)
 	checks.check(game.tactical_soldier_visible(viewer, foe), "an enemy sensor contact appears")
@@ -256,6 +257,61 @@ func _check_team_calls(main: Node, mate: Soldier, foe: Soldier) -> void:
 	checks.check(game.team_calls.active(viewer.team).is_empty(), "calls expire after a short window")
 
 
+func _check_device_markers(chart: TeamMap.Chart) -> void:
+	var game := chart.game
+	var team := chart.viewer.team
+	var centre := chart.bounds.get_center()
+	var at := Vector3(centre.x, 30.0, centre.y)
+	var devices: Array[BaseAsset] = []
+	for kind: BaseAsset.Kind in [
+		BaseAsset.Kind.TURRET, BaseAsset.Kind.SENSOR, BaseAsset.Kind.STATION,
+		BaseAsset.Kind.SUPPLY_CACHE, BaseAsset.Kind.JUMP_PAD, BaseAsset.Kind.BARRICADE,
+	]:
+		var machine := game.add_asset(team, kind, at + Vector3.RIGHT * devices.size() * 4.0, 0.0, true)
+		if kind == BaseAsset.Kind.TURRET:
+			machine.destroyed = true
+			machine.health = 0.0
+		devices.append(machine)
+	devices.append(game.add_asset(1 - team, BaseAsset.Kind.JUMP_PAD, at, 0.0, true))
+	devices.append(game.add_asset(team, BaseAsset.Kind.SENSOR, at))
+	await process_frame
+	var markers := TeamMap.Chart.device_markers(game, team, chart.bounds, chart._rect())
+	var labels := markers.map(func(mark: Dictionary) -> String: return mark.label)
+	checks.check(labels == ["T", "S", "I", "C", "J", "B"], "the chart keys all six friendly device kinds and leaves off enemy gear and fixed equipment")
+	checks.check(markers.filter(func(mark: Dictionary) -> bool: return mark.wreck).size() == 1
+		and not markers.is_empty() and markers[0].wreck, "the chart flags a repairable turret wreck for dimming")
+	var bottom := DuoPanel.map_snapshot(game, chart.viewer, chart.bounds)
+	var bottom_devices: Array = bottom.markers.filter(func(mark: Dictionary) -> bool: return mark.kind in ["device", "wreck"])
+	checks.check(bottom_devices.map(func(mark: Dictionary) -> String: return mark.label) == labels
+		and not bottom_devices.is_empty() and bottom_devices[0].kind == "wreck", "the Duo chart has the same friendly devices and wrecks")
+	checks.check(_device_stamps_fit(markers, chart._rect())
+		and markers.any(func(mark: Dictionary) -> bool: return not mark.anchor.is_equal_approx(mark.at)),
+		"nearby device icons get room and retain their map anchors")
+	for index in 24:
+		var corner := chart.bounds.position + Vector2(index % 5, floorf(index / 5.0)) * 4.0
+		var spot := Vector3(corner.x, 30.0, corner.y)
+		if index < 6:
+			devices[index].position = spot
+		else:
+			devices.append(game.add_asset(team, BaseAsset.Kind.BARRICADE, spot, 0.0, true))
+	markers = TeamMap.Chart.device_markers(game, team, chart.bounds, chart._rect())
+	checks.check(markers.size() == 24 and _device_stamps_fit(markers, chart._rect()),
+		"all 24 friendly devices fit even when grouped near a map corner")
+	for device in devices:
+		game._remove_asset(device)
+
+
+func _device_stamps_fit(markers: Array[Dictionary], area: Rect2) -> bool:
+	var stamp_rects: Array[Rect2] = []
+	var stamp_size := Vector2.ONE * TeamMap.Chart.DEVICE_SIZE
+	for mark in markers:
+		var stamp := Rect2(mark.at - stamp_size * 0.5, stamp_size)
+		if not area.encloses(stamp) or stamp_rects.any(func(other: Rect2) -> bool: return other.intersects(stamp)):
+			return false
+		stamp_rects.append(stamp)
+	return true
+
+
 func _check_full_team_map(main: Node) -> void:
 	var game: Match = main.game
 	var viewer: Soldier = main.player
@@ -292,6 +348,30 @@ func _check_full_team_map(main: Node) -> void:
 		and team_map.chart.is_visible_in_tree() and team_map.recipients.is_visible_in_tree(),
 		"switching panels keeps the map and waypoint controls visible")
 	main._close_team_map()
+	var board: ResultsBoard = main.scoreboard
+	var opposing := game.bots.commander(1 - viewer.team).members()
+	for index in range(opposing.size(), MatchProtocol.MAX_TEAM_SIZE):
+		var who := game.add_soldier(1 - viewer.team, main.map.spawn_point(1 - viewer.team, index))
+		who.display_name = "Player %d" % (index + 1)
+		added.append(who)
+	board.replica = MatchReplica.new()
+	main._open_scoreboard()
+	await process_frame
+	await process_frame
+	var left := board.team_rows[0]
+	var right := board.team_rows[1]
+	var left_bottom: Control = left.get_child(-1)
+	var right_bottom: Control = right.get_child(-1)
+	var back_top := board.back.get_global_rect().position.y
+	checks.check(left.get_child_count() == 18 and right.get_child_count() == 18
+		and left_bottom.get_child_count() == board.columns.size() + 2
+		and left.get_global_rect().end.x <= right.get_global_rect().position.x
+		and board.get_global_rect().encloses(board.back.get_global_rect())
+		and left_bottom.get_global_rect().end.y < back_top and right_bottom.get_global_rect().end.y < back_top,
+		"all 32 players fit side by side above Back (%s, %s, %.0f)"
+		% [left_bottom.get_global_rect(), right_bottom.get_global_rect(), back_top])
+	main._close_scoreboard()
+	board.replica = null
 	root.content_scale_aspect = previous_aspect
 	active.clear()
 	active.merge(prior)

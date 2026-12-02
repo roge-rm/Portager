@@ -31,6 +31,7 @@ func make_command(_delta: float) -> PlayerCommand:
 	var held := PlayerCommand.new()
 	held.yaw = last.yaw
 	held.pitch = last.pitch
+	held.hold_respawn = last.hold_respawn
 	if stale <= 8:
 		held.move = last.move
 		held.buttons = last.buttons & (MatchProtocol.MOVEMENT | PlayerCommand.FIRE | PlayerCommand.USE)

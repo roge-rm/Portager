@@ -4,18 +4,20 @@ extends StaticBody3D
 ## A machine in a team's base: its generator, a turret or its sensor. Shots and
 ## blasts from the other team wear its health down, and at 0 it's destroyed.
 ## A repair pack brings its health back up, and a destroyed one works again
-## once it's full. It's a solid upright cylinder on Match.ASSET_LAYER, so
-## shots hit it and soldiers can't walk through it. Its origin is its foot.
+## once it's full. Shots hit equipment and soldiers collide with larger
+## pieces. Its origin is its foot.
 ## The match changes it only on physics ticks, and its look is made in
 ## _ready().
 
-enum Kind { GENERATOR, TURRET, SENSOR, STATION }
+enum Kind { GENERATOR, TURRET, SENSOR, STATION, SUPPLY_CACHE, JUMP_PAD, BARRICADE }
 
 ## Per kind: most health, and the body's radius and height in metres.
-const MAX_HEALTH: Array[float] = [400.0, 250.0, 150.0, 175.0]
-const RADIUS: Array[float] = [1.3, 0.7, 0.45, 1.5]
-const HEIGHT: Array[float] = [2.2, 1.8, 2.6, 0.24]
-const NAMES: Array[String] = ["Generator", "Turret", "Sensor", "Inventory station"]
+const MAX_HEALTH: Array[float] = [400.0, 250.0, 150.0, 175.0, 85.0, 125.0, 180.0]
+const RADIUS: Array[float] = [1.3, 0.7, 0.45, 1.5, 0.65, 1.15, 1.52]
+const HEIGHT: Array[float] = [2.2, 1.8, 2.6, 0.24, 0.62, 0.2, 1.35]
+const NAMES: Array[String] = ["Generator", "Turret", "Sensor", "Inventory station", "Supply cache", "Jump pad", "Barricade"]
+const BARRICADE_SIZE := Vector3(3.0, 1.35, 0.45)
+const CACHE_CHARGES := 3
 ## A turret aims at the nearest enemy it can see within TURRET_RANGE metres,
 ## looking round every LOOK_TICKS ticks with up to LOOK_RAYS line of sight
 ## rays. It turns at TURN_RATE radians a second, 90°, and fires when its aim
@@ -49,6 +51,8 @@ var facing := 0.0
 var health := 0.0
 var destroyed := false
 var deployed := false
+var cache_charges := 0
+var cache_visitors: Array[int] = []
 ## A turret's aim, as a yaw and pitch in radians like a soldier's look.
 var aim_yaw := 0.0
 var aim_pitch := 0.0
@@ -71,19 +75,32 @@ static func make(of_kind: Kind, of_team: int) -> BaseAsset:
 	made.kind = of_kind
 	made.team = of_team
 	made.health = MAX_HEALTH[of_kind]
+	if of_kind == Kind.SUPPLY_CACHE:
+		made.cache_charges = CACHE_CHARGES
 	return made
 
 
 func _ready() -> void:
 	name = "%s%d" % [NAMES[kind], entity_id]
-	collision_layer = Match.PAD_LAYER if kind == Kind.STATION else Match.ASSET_LAYER
+	match kind:
+		Kind.STATION, Kind.SUPPLY_CACHE, Kind.JUMP_PAD:
+			collision_layer = Match.PAD_LAYER
+		Kind.BARRICADE:
+			collision_layer = Match.ASSET_LAYER | Match.COVER_LAYER
+		_:
+			collision_layer = Match.ASSET_LAYER
 	collision_mask = 0
 	rotation.y = facing
 	var shape := CollisionShape3D.new()
-	var cylinder := CylinderShape3D.new()
-	cylinder.radius = radius()
-	cylinder.height = height()
-	shape.shape = cylinder
+	if kind == Kind.BARRICADE:
+		var box := BoxShape3D.new()
+		box.size = BARRICADE_SIZE
+		shape.shape = box
+	else:
+		var cylinder := CylinderShape3D.new()
+		cylinder.radius = radius()
+		cylinder.height = height()
+		shape.shape = cylinder
 	shape.position = Vector3.UP * height() * 0.5
 	add_child(shape)
 	if kind != Kind.STATION:
@@ -146,8 +163,11 @@ func working() -> bool:
 	return not destroyed
 
 
-## Distance from a point to the body's cylinder, 0 inside it.
+## Distance from a point to the body, 0 inside it.
 func distance_to_body(point: Vector3) -> float:
+	if kind == Kind.BARRICADE:
+		var local := (to_local(point) - Vector3.UP * height() * 0.5).abs()
+		return (local - BARRICADE_SIZE * 0.5).max(Vector3.ZERO).length()
 	var d := point - global_position
 	var side := maxf(Vector2(d.x, d.z).length() - radius(), 0.0)
 	var up := maxf(maxf(-d.y, d.y - height()), 0.0)
@@ -155,7 +175,7 @@ func distance_to_body(point: Vector3) -> float:
 
 
 func get_state() -> Dictionary:
-	return {
+	var state := {
 		"kind": "asset",
 		"id": entity_id,
 		"team": team,
@@ -172,6 +192,10 @@ func get_state() -> Dictionary:
 		"guard_points": guard_points.duplicate(),
 		"guard_radius": guard_radius,
 	}
+	if kind == Kind.SUPPLY_CACHE:
+		state["cache_charges"] = cache_charges
+		state["cache_visitors"] = cache_visitors.duplicate()
+	return state
 
 
 func set_state(state: Dictionary) -> void:
@@ -190,4 +214,7 @@ func set_state(state: Dictionary) -> void:
 	cooldown = state.get("cooldown", 0.0)
 	guard_points.assign(state.get("guard_points", []))
 	guard_radius = state.get("guard_radius", 0.0)
+	if kind == Kind.SUPPLY_CACHE:
+		cache_charges = state.get("cache_charges", CACHE_CHARGES)
+		cache_visitors.assign(state.get("cache_visitors", []))
 	_pose_head()

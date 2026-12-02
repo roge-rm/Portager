@@ -808,6 +808,8 @@ func _draw_status(u: float, avoid: Array[Rect2]) -> float:
 	# left, or the energy a shot takes.
 	var weapon := Weapon.all[soldier.weapon_slot()]
 	var amount := "%d energy" % roundi(weapon.energy_per_shot) if weapon.uses_energy() else str(soldier.ammo[soldier.weapon])
+	if weapon.reset_spin_on_fire and soldier.spin > 0.0:
+		amount += " · %d%% charge" % floori(soldier.spin * 100.0)
 	var words := "%s · %s · %d m/s" % [weapon.name, amount, roundi(soldier.horizontal_speed())]
 	var hull: Vehicle = game.fleet.hulls.get(soldier.vehicle_id) if game != null else null
 	if hull != null:
@@ -894,13 +896,10 @@ func _draw_kit(u: float, middle: float, bottom: float) -> float:
 	var tall := 15.0 * u
 	var text_wide := InkUi.width(words, InkUi.Face.BLACK, px)
 	var pack := soldier.pack()
-	var tag_words := ""
+	var tag_words := _pack_tag(pack)
 	var tag_wide := 0.0
 	var gap := 0.0
 	if pack != null:
-		tag_words = pack.short_name + (" ON" if soldier.pack_on and pack.use == Pack.Use.TOGGLE else "")
-		if pack.use == Pack.Use.DEPLOY and not soldier.deploy_ready:
-			tag_words += " EMPTY"
 		tag_wide = InkUi.width(tag_words, InkUi.Face.BLACK, px) + 10.0 * u
 		gap = 6.0 * u
 	var left := middle - (tag_wide + gap + text_wide) * 0.5
@@ -914,6 +913,21 @@ func _draw_kit(u: float, middle: float, bottom: float) -> float:
 		InkUi.centred(self, tag.get_center(), tag_words, InkUi.Face.BLACK, px, _text_on(fill))
 	InkUi.centred(self, Vector2(left + tag_wide + gap + text_wide * 0.5, row_middle), words, InkUi.Face.BLACK, px, InkUi.CREAM, maxi(2, roundi(px * 0.22)))
 	return bottom - tall
+
+
+func _pack_tag(pack: Pack) -> String:
+	if pack == null:
+		return ""
+	var words := pack.short_name
+	if pack.use == Pack.Use.TOGGLE and soldier.pack_on:
+		words += " ON"
+	if pack.use == Pack.Use.DEPLOY:
+		if game != null:
+			var team := soldier.team
+			words += " %d/%d" % [game.deploy_count(team, pack.deploy_kind), pack.deploy_limit(game.team_size(team))]
+		if not soldier.deploy_ready:
+			words += " EMPTY"
+	return words
 
 
 ## One status arc from start (empty end) towards finish, filled by amount: a

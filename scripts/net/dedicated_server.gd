@@ -5,6 +5,8 @@ const SNAPSHOT_TICKS := 4
 const BETWEEN_ROUNDS := 12.0
 const HUMAN_NAME := "Player"
 const EVENT_LIMIT := 64
+const EVENT_RESERVE := 16
+const COMMON_EVENTS := ["damaged", "hit", "shield_hit", "impacted", "fired", "turret_fired"]
 const LOAD_TIMEOUT_MS := 60000
 const BROWSE_GRACE_MS := 1000
 
@@ -370,14 +372,16 @@ func _watch_events() -> void:
 	game.resupplied.connect(func(id: int) -> void: _event(["resupplied", id]))
 	game.station_entered.connect(func(a: int, b: int) -> void: _event(["station_entered", a, b]))
 	game.turret_fired.connect(func(a: int) -> void: _event(["turret_fired", a]))
-	game.asset_destroyed.connect(func(a: int, b: int) -> void: _event(["asset_destroyed", a, b]))
+	game.asset_destroyed.connect(func(a: int, b: int, at: Vector3) -> void: _event(["asset_destroyed", a, b, at]))
 	game.asset_damaged.connect(func(a: int, b: int, c: float, d: Vector3) -> void: _event(["asset_damaged", a, b, c, d]))
 	for team in director.commanders:
 		director.commanders[team].said.connect(func(a: int, b: int, c: int, d: String) -> void: _event(["chat", a, b, c, d]))
 
 
 func _event(value: Array) -> void:
-	if not assignments.is_empty() and events.size() < EVENT_LIMIT:
+	# Leave room for kills, objectives and state changes during heavy fire.
+	var limit := EVENT_LIMIT - EVENT_RESERVE if value[0] in COMMON_EVENTS else EVENT_LIMIT
+	if not assignments.is_empty() and events.size() < limit:
 		events.append(value)
 
 

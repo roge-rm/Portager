@@ -23,7 +23,8 @@ const SLOW_ANGLE_MAX := 0.14
 ## Only aim points within this angle of the crosshair count, about 11°.
 const PULL_ANGLE := 0.2
 ## Useful range in metres for each gun, by Weapon slot.
-const RANGES: Array[float] = [90.0, 60.0, 45.0, 80.0, 70.0, 250.0, 40.0]
+const RANGES: Array[float] = [90.0, 60.0, 45.0, 80.0, 70.0, 250.0, 40.0,
+	0.0, 0.0, 0.0, 24.0, 110.0, 85.0, 120.0, 75.0, 0.0]
 ## Share of the real lead taken for the fast guns (chaingun, sniper, blaster),
 ## which mostly aim at the body.
 const LIGHT_LEAD := 0.5
@@ -59,7 +60,7 @@ func find(shooter: Soldier, yaw: float, pitch: float) -> Aim:
 		return null
 	var game := shooter.game
 	var slot := shooter.weapon_slot()
-	if slot < 0 or slot >= RANGES.size():
+	if slot < 0 or slot >= RANGES.size() or RANGES[slot] <= 0.0:
 		return null
 	var w := Weapon.all[slot]
 	var eye := shooter.eye_transform().origin
@@ -75,6 +76,8 @@ func find(shooter: Soldier, yaw: float, pitch: float) -> Aim:
 		if distance > RANGES[slot] or distance < 0.5:
 			continue
 		if other.jamming() and distance > jam_sight:
+			continue
+		if game.smoke_blocks(eye, body):
 			continue
 		var aim := _aim_at(shooter, other, eye, body, w)
 		aim.error = view.angle_to(direction(aim.yaw, aim.pitch))
@@ -96,7 +99,7 @@ func _aim_at(shooter: Soldier, other: Soldier, eye: Vector3, body: Vector3, w: W
 	var at := body
 	var arced := false
 	match w.slot:
-		Weapon.CHAINGUN, Weapon.SNIPER, Weapon.BLASTER:
+		Weapon.CHAINGUN, Weapon.SNIPER, Weapon.BLASTER, Weapon.SCATTERGUN, Weapon.BURST_CARBINE, Weapon.HULL_LANCE:
 			var relative := other.vel() - shooter.vel() * w.inherit
 			at = body + relative * (eye.distance_to(body) / w.speed) * LIGHT_LEAD
 		_:

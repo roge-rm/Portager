@@ -142,6 +142,8 @@ func _ready() -> void:
 	input.device_changed.connect(_on_device_changed)
 	_on_device_changed(input.device)
 	loadout_screen = LoadoutScreen.new()
+	loadout_screen.game = game
+	loadout_screen.viewer = player
 	layer.add_child(loadout_screen)
 	loadout_screen.chosen.connect(input.want_loadout)
 	loadout_screen.closed.connect(_on_loadout_closed)
@@ -305,9 +307,11 @@ func open_loadout() -> void:
 	touch.blocked = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	loadout_screen.open()
+	input.hold_respawn = true
 
 
 func _on_loadout_closed() -> void:
+	input.hold_respawn = false
 	var online_paused := replica != null and pause_menu.visible
 	input.held_off = online_paused
 	touch.blocked = online_paused

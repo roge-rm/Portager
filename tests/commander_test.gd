@@ -609,8 +609,9 @@ func _changes_at_station() -> void:
 	var game: Match = setup.game
 	var director: BotDirector = setup.director
 	for team in 2:
-		for at in map.station_points(team):
-			game.add_station(team, at)
+		var pads := map.station_points(team)
+		game.add_station(team, pads[0], 0, -1, 0, InventoryStation.Mode.INVENTORY)
+		game.add_station(team, pads[1], 0, -1, 0, InventoryStation.Mode.REFILL)
 	var brain: BotBrain = director.brains[0]
 	brain.soldier.set_loadout(Loadout.standard())
 	var start := Vector3(map.base_x(0) + map.front(0) * 8.0, 0.0, -12.0)
@@ -625,6 +626,17 @@ func _changes_at_station() -> void:
 		if brain.soldier.loadout.armour == SoldierBody.Armour.HEAVY:
 			break
 	checks.check(went and brain.soldier.loadout.equals(brain.wanted_loadout()), "a bot moved to defence by its base goes to a station and changes to %s" % BotLoadouts.describe(brain.soldier.loadout, false))
+	var mortar := brain.soldier.weapons.find(Weapon.MORTAR)
+	var empty := mortar >= 0 and brain.soldier.ammo[mortar] == 0
+	var went_for_ammo := false
+	if empty:
+		for i in 60 * 20:
+			await physics_frame
+			went_for_ammo = went_for_ammo or brain.goal == BotBrain.Goal.AMMO
+			if brain.soldier.ammo[mortar] == brain.soldier.max_ammo(mortar):
+				break
+	checks.check(empty and went_for_ammo and brain.soldier.ammo[mortar] == brain.soldier.max_ammo(mortar),
+		"the bot goes to the refill pad for its newly equipped weapon's ammo")
 	await _done(setup)
 
 

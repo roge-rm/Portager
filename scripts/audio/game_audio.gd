@@ -20,8 +20,16 @@ const REACH := 260.0
 const STEP_TIME := 0.33
 ## Each weapon's firing sound and its hit or blast sound, by slot. The
 ## chaingun's hits make no sound.
-const FIRE_SOUNDS: Array[String] = ["disc_fire", "chaingun", "grenade_fire", "mortar_fire", "plasma_fire", "sniper_fire", "blaster_fire", "throw", "throw", "turret_fire"]
-const HIT_SOUNDS: Array[String] = ["disc_blast", "", "grenade_blast", "mortar_blast", "plasma_hit", "blaster_hit", "blaster_hit", "hand_grenade_blast", "mine_blast", "plasma_hit"]
+const FIRE_SOUNDS: Array[String] = [
+	"disc_fire", "chaingun", "grenade_fire", "mortar_fire", "plasma_fire", "sniper_fire",
+	"blaster_fire", "throw", "throw", "turret_fire", "scatter_fire", "carbine_fire",
+	"flak_fire", "lance_fire", "impulse_fire", "smoke_fire",
+]
+const HIT_SOUNDS: Array[String] = [
+	"disc_blast", "", "grenade_blast", "mortar_blast", "plasma_hit", "blaster_hit",
+	"blaster_hit", "hand_grenade_blast", "mine_blast", "plasma_hit", "", "",
+	"flak_blast", "lance_hit", "impulse_hit", "smoke_hiss",
+]
 ## Seconds between one soldier's chaingun sounds, so a burst doesn't take
 ## every voice.
 const CHAINGUN_GAP := 0.06
@@ -165,10 +173,8 @@ func _on_turret_fired(asset_id: int) -> void:
 		play_at("turret_fire", turret.pivot(), -4.0, 1)
 
 
-func _on_asset_destroyed(asset_id: int, _attacker_id: int) -> void:
-	var made := game.asset(asset_id)
-	if made != null:
-		play_at("asset_destroyed", made.centre(), 0.0, 3)
+func _on_asset_destroyed(_asset_id: int, _attacker_id: int, at: Vector3) -> void:
+	play_at("asset_destroyed", at, 0.0, 3)
 
 
 func _on_mine(_mine_id: int, at: Vector3, sound_name: String, volume_db: float) -> void:
@@ -238,7 +244,7 @@ func _on_fired(soldier_id: int, weapon: int) -> void:
 			return
 		_last_chaingun[soldier_id] = now
 		play_at("chaingun", at, -4.0 if who == soldier else -6.0, 0, 0.95 + 0.1 * randf())
-	elif weapon == Weapon.BLASTER or weapon == Weapon.HAND_GRENADE or weapon == Weapon.MINE:
+	elif weapon in [Weapon.BLASTER, Weapon.HAND_GRENADE, Weapon.MINE, Weapon.BURST_CARBINE]:
 		play_at(FIRE_SOUNDS[weapon], at, -6.0, 1 if who == soldier else 0)
 	else:
 		play_at(FIRE_SOUNDS[weapon], at, -2.0, 2 if who == soldier else 1)

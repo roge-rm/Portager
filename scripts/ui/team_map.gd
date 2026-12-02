@@ -5,6 +5,7 @@ signal closed
 signal waypoint_requested(recipient: int, point: Vector2)
 
 const SIDEBAR_WIDTH := 228.0
+const DEVICE_KEY := "T Turret · S Sensor · I Inventory · C Cache · J Jump pad · B Barricade · Dimmed wrecks"
 
 var game: Match
 var viewer: Soldier
@@ -46,7 +47,11 @@ func _ready() -> void:
 	chart.picked.connect(_sync_send)
 	map_column.add_child(chart)
 	var objective := "Flag diamonds" if game.hold_points.is_empty() else "Control points A–C"
-	map_column.add_child(MenuKit.ink_label("Teammate dots · Contact rings · " + objective, 13))
+	var legend := "Teammate dots · Contact rings · " + objective
+	legend += "\n" + DEVICE_KEY
+	var key := MenuKit.ink_label(legend, 13)
+	key.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	map_column.add_child(key)
 
 	var sidebar := VBoxContainer.new()
 	sidebar.custom_minimum_size.x = MenuKit.px(SIDEBAR_WIDTH)
@@ -261,6 +266,17 @@ class Chart extends Control:
 	signal picked
 
 	const GRID := 96
+	const DEVICE_MARKS := {
+		BaseAsset.Kind.TURRET: "T",
+		BaseAsset.Kind.SENSOR: "S",
+		BaseAsset.Kind.STATION: "I",
+		BaseAsset.Kind.SUPPLY_CACHE: "C",
+		BaseAsset.Kind.JUMP_PAD: "J",
+		BaseAsset.Kind.BARRICADE: "B",
+	}
+	const DEVICE_SIZE := 14.0
+	const DEVICE_PITCH := DEVICE_SIZE + 2.0
+	const DEVICE_SEARCH_STEPS := 5
 	var game: Match
 	var viewer: Soldier
 	var bounds: Rect2
@@ -340,6 +356,7 @@ class Chart extends Control:
 			draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), Color(InkUi.CREAM, 0.2))
 			draw_line(Vector2(rect.position.x, y), Vector2(rect.end.x, y), Color(InkUi.CREAM, 0.2))
 
+		_draw_devices(rect)
 		for team: int in game.stands:
 			var base := _at(game.stands[team], rect)
 			# The base's power as a bolt, filled while on.
@@ -388,6 +405,56 @@ class Chart extends Control:
 			var at := rect.position + cursor * rect.size
 			draw_line(at - Vector2(10, 0), at + Vector2(10, 0), InkUi.CREAM, 2.0)
 			draw_line(at - Vector2(0, 10), at + Vector2(0, 10), InkUi.CREAM, 2.0)
+
+
+	func _draw_devices(rect: Rect2) -> void:
+		var markers := device_markers(game, viewer.team, bounds, rect)
+		var colour := Palette.team(viewer.team)
+		var span := Vector2.ONE * DEVICE_SIZE
+		for marker in markers:
+			if not marker.at.is_equal_approx(marker.anchor):
+				draw_line(marker.anchor, marker.at, Color(InkUi.INK, 0.75), 1.5, true)
+		for marker in markers:
+			var fill := colour.lerp(InkUi.INK, 0.7) if marker.wreck else colour
+			var text := Color(InkUi.CREAM, 0.65) if marker.wreck else InkUi.INK
+			InkUi.box(self, Rect2(marker.at - span * 0.5, span), fill, 2.0)
+			InkUi.centred(self, marker.at, marker.label, InkUi.Face.BLACK, 11, text)
+
+
+	static func device_markers(match_node: Match, team: int, world_bounds: Rect2, rect: Rect2) -> Array[Dictionary]:
+		var markers: Array[Dictionary] = []
+		var occupied: Array[Rect2] = []
+		var safe := rect.grow(-DEVICE_PITCH * 0.5)
+		if not safe.has_area():
+			return markers
+		for machine: BaseAsset in match_node.assets.values():
+			if not machine.deployed or machine.team != team or not DEVICE_MARKS.has(machine.kind):
+				continue
+			var world := machine.global_position
+			var at_world := (Vector2(world.x, world.z) - world_bounds.position) / world_bounds.size
+			var anchor := rect.position + at_world.clamp(Vector2.ZERO, Vector2.ONE) * rect.size
+			var at := _device_position(anchor, safe, occupied)
+			markers.append({"anchor": anchor, "at": at, "label": DEVICE_MARKS[machine.kind], "wreck": machine.destroyed})
+		return markers
+
+
+	## Keep nearby stamps separate. A line points back to the device when moved.
+	static func _device_position(anchor: Vector2, safe: Rect2, occupied: Array[Rect2]) -> Vector2:
+		var span := Vector2.ONE * DEVICE_PITCH
+		var start := anchor.clamp(safe.position, safe.end)
+		for radius in range(DEVICE_SEARCH_STEPS + 1):
+			for y in range(-radius, radius + 1):
+				for x in range(-radius, radius + 1):
+					if maxi(absi(x), absi(y)) != radius:
+						continue
+					var at := start + Vector2(x, y) * DEVICE_PITCH
+					if at != at.clamp(safe.position, safe.end):
+						continue
+					var stamp := Rect2(at - span * 0.5, span)
+					if not occupied.any(func(other: Rect2) -> bool: return other.intersects(stamp)):
+						occupied.append(stamp)
+						return at
+		return start
 
 
 	func _mark(at: Vector2, colour: Color) -> void:

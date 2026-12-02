@@ -787,17 +787,24 @@ func _next_control_point(assigned: HoldPoint, points: Array[HoldPoint], crew: in
 
 
 func _ammo_detour() -> Vector3:
+	if combat.target_id != 0:
+		return Vector3.INF
+	for slot in soldier.weapons.size():
+		if soldier.max_ammo(slot) > 0 and soldier.ammo[slot] * 4 <= soldier.max_ammo(slot):
+			var nearby := director.refill_pad(soldier, STATION_RANGE)
+			return nearby if nearby.is_finite() else _midfield_ammo_pad()
+	return Vector3.INF
+
+
+func _midfield_ammo_pad() -> Vector3:
 	var station := game.neutral_station
-	if station == null or station.cooldowns.has(soldier.entity_id) or combat.target_id != 0:
+	if station == null or station.cooldowns.has(soldier.entity_id):
 		return Vector3.INF
 	if station.control_index >= 0 and game.station_team(station) != soldier.team:
 		return Vector3.INF
 	if soldier.at().distance_squared_to(game.neutral_supply_at) > 55.0 * 55.0:
 		return Vector3.INF
-	for slot in soldier.weapons.size():
-		if soldier.max_ammo(slot) > 0 and soldier.ammo[slot] * 4 <= soldier.max_ammo(slot):
-			return game.neutral_supply_at
-	return Vector3.INF
+	return game.neutral_supply_at
 
 
 func _deploy_goal() -> Vector3:

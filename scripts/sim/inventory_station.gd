@@ -1,14 +1,9 @@
 class_name InventoryStation
 extends Node3D
 
-## An inventory station: a round pad in a team's base. A living soldier of
-## that team stepping onto it gets its wanted loadout (Soldier.next_loadout)
-## at once, with full ammo, hand grenades and mines and health and energy kept
-## as shares. Powered base pads also heal while a soldier stands on them.
-## Stepping on again only restocks after COOLDOWN seconds, so
-## standing about on it doesn't loop, but a new wanted loadout sent while on
-## the pad goes on straight away. The match steps it once per physics tick,
-## and its look is made in _ready(). It has no collision.
+## A powered pad for changing kits or restocking and healing. Deployed
+## stations and the Dray can change kits and restock at the same pad.
+enum Mode { COMBINED, INVENTORY, REFILL }
 
 ## Pad radius, and how far above and below the pad's top feet still count,
 ## in metres.
@@ -25,6 +20,7 @@ const AMMO_COOLDOWN := 12.0
 
 var entity_id := 0
 var team := 0
+var mode := Mode.COMBINED
 var asset_id := 0
 var control_index := -1
 ## The open Cairn Dray it belongs to, or 0.
@@ -42,7 +38,7 @@ var _shown_team := NEUTRAL
 
 func _ready() -> void:
 	name = "Station%d" % entity_id
-	StationLook.build(self, team)
+	StationLook.build(self, team, mode)
 	_shown_team = team
 
 
@@ -72,6 +68,7 @@ func get_state() -> Dictionary:
 		"kind": "station",
 		"id": entity_id,
 		"team": team,
+		"mode": mode,
 		"asset_id": asset_id,
 		"control_index": control_index,
 		"hull_id": hull_id,
@@ -84,6 +81,7 @@ func get_state() -> Dictionary:
 func set_state(state: Dictionary) -> void:
 	entity_id = state.id
 	team = state.team
+	mode = state.get("mode", Mode.COMBINED)
 	asset_id = state.get("asset_id", 0)
 	control_index = state.get("control_index", -1)
 	hull_id = state.get("hull_id", 0)

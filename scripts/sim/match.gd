@@ -15,11 +15,17 @@ const WORLD_LAYER := 1
 const SOLDIER_LAYER := 2
 const ASSET_LAYER := 4
 const FIELD_LAYER := 8
-# Shots can hit a deployed station pad. Soldiers can walk through its rim.
+# Shots can hit low equipment that soldiers can walk over.
 const PAD_LAYER := 32
+# Barricades also stop splash damage.
+const COVER_LAYER := 128
 const DEPLOY_DISTANCE := 3.0
 const DEPLOY_SPACING := 3.5
 const DEPLOY_SPEED := 8.0
+const CACHE_RANGE := 1.6
+const CACHE_AMMO_SHARE := 0.4
+const JUMP_PAD_LIFT := 22.0
+const JUMP_PAD_FORWARD := 14.0
 
 ## Seconds from death to respawning.
 const RESPAWN_DELAY := 4.0
@@ -79,7 +85,7 @@ signal resupplied(soldier_id: int)
 ## A base asset took damage, was destroyed, or came back after a repair.
 ## attacker_id is 0 if it isn't known.
 signal asset_damaged(asset_id: int, attacker_id: int, amount: float, from: Vector3)
-signal asset_destroyed(asset_id: int, attacker_id: int)
+signal asset_destroyed(asset_id: int, attacker_id: int, at: Vector3)
 signal asset_repaired(asset_id: int, soldier_id: int)
 ## A team's generator went down or came back.
 signal power_lost(team: int)
@@ -102,6 +108,9 @@ var sources: Dictionary[int, CommandSource] = {}
 var next_id := 1
 ## Shots in flight, oldest first.
 var projectiles: Array[Projectile] = []
+const SMOKE_RADIUS := 9.0
+const SMOKE_TIME := 7.0
+var smoke_clouds: Array[Dictionary] = []
 ## Mines stuck to the world, oldest first.
 var mines: Array[Mine] = []
 ## Team to the places its soldiers respawn. Set from the map.
@@ -117,6 +126,7 @@ var drops: Dictionary[int, Vector3] = {}
 var stations: Dictionary[int, InventoryStation] = {}
 ## Base assets (generators, turrets and sensors) by id.
 var assets: Dictionary[int, BaseAsset] = {}
+var field_gear: Dictionary[int, BaseAsset] = {}
 ## Each team's generator (the lowest id if it has more than one), by team.
 var generators: Dictionary[int, BaseAsset] = {}
 ## Force fields over the ways into the generator rooms, by id.
@@ -190,6 +200,7 @@ func step(delta: float) -> void:
 	_step_turrets(delta)
 	_step_projectiles(delta)
 	_step_mines(delta)
+	_step_field_gear(ids)
 	_step_objectives(delta)
 	_step_fields()
 	_step_sensors()
@@ -233,6 +244,7 @@ func _profiled_step(delta: float) -> void:
 	Prof.add("projectiles", Time.get_ticks_usec() - t)
 	Prof.count("projectiles_live", projectiles.size())
 	_step_mines(delta)
+	_step_field_gear(ids)
 	t = Time.get_ticks_usec()
 	_step_objectives(delta)
 	Prof.add("flags", Time.get_ticks_usec() - t)
@@ -475,11 +487,12 @@ func score_point(team: int) -> Vector3:
 
 ## Puts an inventory station for a team with its pad's foot at a point. An
 ## open Cairn Dray's has its hull_id.
-func add_station(team: int, at: Vector3, asset_id := 0, control_index := -1, hull_id := 0) -> InventoryStation:
+func add_station(team: int, at: Vector3, asset_id := 0, control_index := -1, hull_id := 0, mode := InventoryStation.Mode.COMBINED) -> InventoryStation:
 	var station := InventoryStation.new()
 	station.entity_id = next_id
 	next_id += 1
 	station.team = team
+	station.mode = mode
 	station.asset_id = asset_id
 	station.control_index = control_index
 	station.hull_id = hull_id
@@ -504,9 +517,9 @@ func remove_station(id: int) -> void:
 ## The working station a soldier is standing on, or null. Stations are off
 ## while their team has no power.
 func station_under(who: Soldier) -> InventoryStation:
-	for id: int in stations:
-		if stations[id].team == who.team and stations[id].holds(who) and station_working(stations[id]):
-			return stations[id]
+	for station: InventoryStation in stations.values():
+		if station.mode != InventoryStation.Mode.REFILL and station.team == who.team and station.holds(who) and station_working(station):
+			return station
 	return null
 
 
@@ -522,10 +535,24 @@ func add_asset(team: int, kind: BaseAsset.Kind, at: Vector3, facing := 0.0, depl
 		made.aim_yaw = facing
 	made.deployed = deployed
 	add_child(made)
-	assets[made.entity_id] = made
+	_track_asset(made)
 	if kind == BaseAsset.Kind.GENERATOR and not generators.has(team):
 		generators[team] = made
 	return made
+
+
+func _track_asset(machine: BaseAsset) -> void:
+	assets[machine.entity_id] = machine
+	match machine.kind:
+		BaseAsset.Kind.SUPPLY_CACHE, BaseAsset.Kind.JUMP_PAD, BaseAsset.Kind.BARRICADE:
+			field_gear[machine.entity_id] = machine
+
+
+func _remove_asset(machine: BaseAsset) -> void:
+	assets.erase(machine.entity_id)
+	field_gear.erase(machine.entity_id)
+	remove_child(machine)
+	machine.queue_free()
 
 
 func asset_powered(machine: BaseAsset) -> bool:
@@ -562,6 +589,15 @@ func deploy_count(team: int, kind: BaseAsset.Kind) -> int:
 	return count
 
 
+## Bots and players waiting to respawn still occupy team slots.
+func team_size(team: int) -> int:
+	var roster_size := 0
+	for who: Soldier in entities.values():
+		if who.team == team:
+			roster_size += 1
+	return roster_size
+
+
 func deploy_clear(at: Vector3) -> bool:
 	for stand: Vector3 in stands.values():
 		if stand.distance_to(at) < DEPLOY_SPACING:
@@ -579,7 +615,7 @@ func deploy(who: Soldier, pack: Pack) -> void:
 	if not who.deploy_ready:
 		deploy_result.emit(who.entity_id, "Pack empty")
 		return
-	if deploy_count(who.team, pack.deploy_kind) >= pack.team_limit:
+	if deploy_count(who.team, pack.deploy_kind) >= pack.deploy_limit(team_size(who.team)):
 		deploy_result.emit(who.entity_id, "Team limit reached")
 		return
 	var at := _deploy_ground(who, pack.deploy_kind)
@@ -593,6 +629,59 @@ func deploy(who: Soldier, pack: Pack) -> void:
 	deploy_result.emit(who.entity_id, "%s deployed" % BaseAsset.NAMES[machine.kind])
 
 
+func launch_from_pad(who: Soldier) -> void:
+	for id: int in field_gear:
+		var machine := field_gear[id]
+		if machine.kind != BaseAsset.Kind.JUMP_PAD or machine.destroyed or machine.team != who.team:
+			continue
+		var offset := who.position - machine.position
+		if absf(offset.y) > 0.4 or Vector2(offset.x, offset.z).length_squared() > machine.radius() ** 2:
+			continue
+		var forward := BaseAsset.direction(machine.facing, 0.0)
+		who.velocity += forward * maxf(JUMP_PAD_FORWARD - who.velocity.dot(forward), 0.0)
+		who.velocity.y = maxf(who.velocity.y, JUMP_PAD_LIFT)
+		who.grounded = false
+		who.skiing = false
+		return
+
+
+func _step_field_gear(ids: Array) -> void:
+	for id: int in field_gear.keys():
+		var machine := field_gear[id]
+		if not machine.destroyed and machine.kind == BaseAsset.Kind.SUPPLY_CACHE:
+			_supply_cache(machine, ids)
+		if machine.destroyed or (machine.kind == BaseAsset.Kind.SUPPLY_CACHE and machine.cache_charges == 0):
+			_remove_asset(machine)
+
+
+func _supply_cache(machine: BaseAsset, ids: Array) -> void:
+	var visitors: Array[int] = []
+	for id: int in ids:
+		var who := soldier(id)
+		if who.team != machine.team or who.dead or who.vehicle_id != 0 or not who.grounded:
+			continue
+		if who.position.distance_squared_to(machine.position) > CACHE_RANGE ** 2:
+			continue
+		if not world_ray(machine.centre(), who.centre(), WORLD_LAYER | COVER_LAYER).is_empty():
+			continue
+		visitors.append(id)
+		if machine.cache_visitors.has(id):
+			continue
+		var supplied := false
+		for slot in who.weapons.size():
+			var full := who.max_ammo(slot)
+			var rounds := mini(full - who.ammo[slot], ceili(full * CACHE_AMMO_SHARE))
+			if rounds > 0:
+				who.ammo[slot] += rounds
+				supplied = true
+		if supplied:
+			machine.cache_charges -= 1
+			resupplied.emit(id)
+			if machine.cache_charges == 0:
+				break
+	machine.cache_visitors = visitors
+
+
 func _deploy_ground(who: Soldier, kind: BaseAsset.Kind) -> Vector3:
 	if not who.grounded or who.horizontal_speed() > DEPLOY_SPEED:
 		return Vector3.INF
@@ -604,19 +693,36 @@ func _deploy_ground(who: Soldier, kind: BaseAsset.Kind) -> Vector3:
 	at = ground.position
 	if not deploy_clear(at) or not line_clear(who.eye_transform().origin, at + Vector3.UP * 0.25):
 		return Vector3.INF
+	var barricade := kind == BaseAsset.Kind.BARRICADE
+	var rotation := Basis(Vector3.UP, who.yaw) if barricade else Basis.IDENTITY
 	var radius := BaseAsset.RADIUS[kind]
-	for direction in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
-		var rim: Vector3 = at + direction * radius
+	var offsets: Array[Vector3] = [Vector3.FORWARD * radius, Vector3.BACK * radius, Vector3.LEFT * radius, Vector3.RIGHT * radius]
+	if barricade:
+		var half := BaseAsset.BARRICADE_SIZE * 0.5
+		offsets = [
+			Vector3(-half.x, 0.0, -half.z), Vector3(-half.x, 0.0, half.z),
+			Vector3(half.x, 0.0, -half.z), Vector3(half.x, 0.0, half.z),
+		]
+	for offset in offsets:
+		var rim := at + rotation * offset
 		var support := world_ray(rim + Vector3.UP * 0.45, rim + Vector3.DOWN * 0.45, WORLD_LAYER)
 		if support.is_empty() or support.normal.y < 0.94:
 			return Vector3.INF
-	var shape := CylinderShape3D.new()
-	shape.radius = radius
-	shape.height = maxf(BaseAsset.HEIGHT[kind], 0.9)
+	var height := maxf(BaseAsset.HEIGHT[kind], 0.9)
 	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = shape
-	query.transform.origin = at + Vector3.UP * (0.45 + shape.height * 0.5)
-	query.collision_mask = WORLD_LAYER | SOLDIER_LAYER | ASSET_LAYER | enemy_fields(who.team) | field_layer(who.team)
+	var clearance := 0.45
+	if barricade:
+		var box := BoxShape3D.new()
+		box.size = BaseAsset.BARRICADE_SIZE
+		query.shape = box
+		clearance = 0.08
+	else:
+		var cylinder := CylinderShape3D.new()
+		cylinder.radius = radius
+		cylinder.height = height
+		query.shape = cylinder
+	query.transform = Transform3D(rotation, at + Vector3.UP * (clearance + height * 0.5))
+	query.collision_mask = WORLD_LAYER | SOLDIER_LAYER | ASSET_LAYER | Vehicle.HULL_LAYER | enemy_fields(who.team) | field_layer(who.team)
 	if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
 		return Vector3.INF
 	return at
@@ -684,7 +790,8 @@ func powered(team: int) -> bool:
 	return made == null or not made.destroyed
 
 
-## Takes health off an asset, none from its own team, and destroys it at 0.
+## Takes health off an asset and destroys it at 0. Teams can clear their own
+## barricades.
 ## team is the attacker's team, used when the attacker is gone.
 func damage_asset(target: BaseAsset, amount: float, attacker_id: int, team: int, from: Vector3) -> void:
 	if target.destroyed or amount <= 0.0:
@@ -692,13 +799,13 @@ func damage_asset(target: BaseAsset, amount: float, attacker_id: int, team: int,
 	var attacker := soldier(attacker_id)
 	if attacker != null:
 		team = attacker.team
-	if team == target.team:
+	if team == target.team and target.kind != BaseAsset.Kind.BARRICADE:
 		return
 	target.health = maxf(target.health - amount, 0.0)
 	asset_damaged.emit(target.entity_id, attacker_id, amount, from)
 	if target.health <= 0.0:
 		target.destroyed = true
-		asset_destroyed.emit(target.entity_id, attacker_id)
+		asset_destroyed.emit(target.entity_id, attacker_id, target.centre())
 		if target.kind == BaseAsset.Kind.GENERATOR:
 			power_lost.emit(target.team)
 
@@ -770,7 +877,8 @@ func _turret_target(turret: BaseAsset, pivot: Vector3) -> int:
 		var id: int = near[k][1]
 		if Prof.on:
 			Prof.count("ray_by_turret")
-		if world_ray(pivot, soldier(id).centre(), blocks).is_empty():
+		var at := soldier(id).centre()
+		if not smoke_blocks(pivot, at) and world_ray(pivot, at, blocks).is_empty():
 			return id
 	return 0
 
@@ -834,11 +942,8 @@ func repair_asset(target: BaseAsset, amount: float, by: int) -> void:
 			power_back.emit(target.team)
 
 
-## Each station counts down its cooldowns, then puts the wanted loadout on
-## each soldier that just stepped on (once its cooldown is over) and on each
-## one on the pad whose wanted loadout differs from what it wears. A station
-## without power does nothing and forgets who's on it, so stepping on counts
-## again once power is back.
+## Each pad counts down its cooldowns and serves the soldiers on it.
+## Unpowered pads forget who's on them so they can serve again when power is back.
 func _step_stations(delta: float, ids: Array) -> void:
 	if stations.is_empty():
 		return
@@ -856,7 +961,6 @@ func _step_stations(delta: float, ids: Array) -> void:
 			station.on.clear()
 			continue
 		var allowed_team := station_team(station)
-		var heals := station.team != InventoryStation.NEUTRAL and station.asset_id == 0 and station.hull_id == 0
 		var now: Array[int] = []
 		for id: int in ids:
 			var who := soldier(id)
@@ -869,9 +973,19 @@ func _step_stations(delta: float, ids: Array) -> void:
 				if entered and not station.cooldowns.has(id):
 					_refill_ammo(station, who)
 				continue
+			if station.mode == InventoryStation.Mode.REFILL:
+				who.health = minf(who.tuning.health_max, who.health + InventoryStation.BASE_HEAL_PER_SECOND * delta)
+				if entered and not station.cooldowns.has(id):
+					_refill_supplies(station, who)
+				continue
 			if entered:
 				station_entered.emit(station_id, id)
 			var changed := not who.next_loadout.equals(who.loadout)
+			if station.mode == InventoryStation.Mode.INVENTORY:
+				if changed:
+					who.set_loadout(who.next_loadout, true)
+					station_used.emit(station_id, id)
+				continue
 			if changed or (entered and not station.cooldowns.has(id)):
 				if changed:
 					# During the cooldown a change keeps what was left, so
@@ -881,12 +995,27 @@ func _step_stations(delta: float, ids: Array) -> void:
 					who.restock()
 				station.cooldowns[id] = InventoryStation.COOLDOWN
 				station_used.emit(station_id, id)
-			if heals:
+			if station.asset_id == 0 and station.hull_id == 0:
 				who.health = minf(who.tuning.health_max, who.health + InventoryStation.BASE_HEAL_PER_SECOND * delta)
 		station.on = now
 
 
-## Starts the match clock again with the time limit in the settings.
+## Restocks a base refill pad's supplies and gives the same feedback as a
+## midfield ammo pad.
+func _refill_supplies(station: InventoryStation, who: Soldier) -> void:
+	var needs_stock := not who.deploy_ready or who.grenades < Pack.scaled(who.loadout.grenades, who.loadout.pack) \
+		or who.mines < Pack.scaled(who.loadout.mines, who.loadout.pack)
+	for slot in who.weapons.size():
+		if who.ammo[slot] < who.max_ammo(slot):
+			needs_stock = true
+			break
+	if needs_stock:
+		who.restock()
+		station.cooldowns[who.entity_id] = InventoryStation.COOLDOWN
+		resupplied.emit(who.entity_id)
+		station_used.emit(station.entity_id, who.entity_id)
+
+
 func _refill_ammo(station: InventoryStation, who: Soldier) -> void:
 	var refilled := false
 	for slot in who.weapons.size():
@@ -900,6 +1029,7 @@ func _refill_ammo(station: InventoryStation, who: Soldier) -> void:
 		station_used.emit(station.entity_id, who.entity_id)
 
 
+## Starts the match clock again with the time limit in the settings.
 func start_clock() -> void:
 	time_left = settings.time_limit
 
@@ -1380,13 +1510,15 @@ func soldier(id: int) -> Soldier:
 func fire(shooter: Soldier) -> void:
 	var weapon := Weapon.all[shooter.weapon_slot()]
 	var eye := shooter.eye_transform()
-	var dir := -eye.basis.z
-	if weapon.spread > 0.0:
-		# An even spread over the cone's disc.
-		var angle := rng.randf() * TAU
-		var off := sqrt(rng.randf()) * tan(weapon.spread)
-		dir = (dir + (eye.basis.x * cos(angle) + eye.basis.y * sin(angle)) * off).normalized()
-	_launch(shooter, weapon, dir, eye.basis * Soldier.MUZZLE, shooter.shots + 1)
+	for pellet in weapon.pellets:
+		var dir := -eye.basis.z
+		if weapon.spread > 0.0 and (weapon.pellets == 1 or pellet > 0):
+			# An even spread over the cone's disc.
+			var angle := rng.randf() * TAU
+			var off := sqrt(rng.randf()) * tan(weapon.spread)
+			dir = (dir + (eye.basis.x * cos(angle) + eye.basis.y * sin(angle)) * off).normalized()
+		_launch(shooter, weapon, dir, eye.basis * Soldier.MUZZLE, shooter.shots + 1)
+	fired.emit(shooter.entity_id, weapon.slot)
 
 
 ## Throws a hand grenade or a mine (Weapon.HAND_GRENADE or Weapon.MINE) from
@@ -1394,6 +1526,7 @@ func fire(shooter: Soldier) -> void:
 func throw(shooter: Soldier, slot: int) -> void:
 	var eye := shooter.eye_transform()
 	_launch(shooter, Weapon.all[slot], -eye.basis.z, eye.basis * Soldier.THROW_HAND)
+	fired.emit(shooter.entity_id, slot)
 
 
 func _launch(shooter: Soldier, weapon: Weapon, dir: Vector3, muzzle_offset: Vector3, personal_shot := 0) -> void:
@@ -1412,7 +1545,35 @@ func _launch(shooter: Soldier, weapon: Weapon, dir: Vector3, muzzle_offset: Vect
 	shot.bounces_left = weapon.bounces
 	shot.muzzle_offset = muzzle_offset
 	projectiles.append(shot)
-	fired.emit(shooter.entity_id, weapon.slot)
+
+
+func smoke_blocks(from: Vector3, to: Vector3) -> bool:
+	for cloud in smoke_clouds:
+		var centre: Vector3 = cloud.position
+		var closest := Geometry3D.get_closest_point_to_segment(centre, from, to)
+		if centre.distance_squared_to(closest) < SMOKE_RADIUS * SMOKE_RADIUS:
+			return true
+	return false
+
+
+func _flak_near_air_target(shot: Projectile, to: Vector3) -> bool:
+	if shot.age < 0.13:
+		return false
+	for other: Soldier in entities.values():
+		if other.dead or other.team == shot.team or other.grounded or other.vehicle_id != 0:
+			continue
+		var centre := other.centre()
+		var at := Geometry3D.get_closest_point_to_segment(centre, shot.position, to)
+		if at.distance_squared_to(centre) < 3.5 * 3.5 and line_clear(at, centre):
+			return true
+	for hull: Vehicle in fleet.hulls.values():
+		if hull.team == shot.team or hull.empty() or not hull.flies():
+			continue
+		var centre := hull.global_position
+		var at := Geometry3D.get_closest_point_to_segment(centre, shot.position, to)
+		if at.distance_squared_to(centre) < 4.5 * 4.5 and centre.y - fleet.ground_at(centre) > 3.0 and line_clear(at, centre):
+			return true
+	return false
 
 
 ## Moves every shot along its path for one tick, with a ray cast over the
@@ -1420,6 +1581,10 @@ func _launch(shooter: Soldier, weapon: Weapon, dir: Vector3, muzzle_offset: Vect
 ## bounces left glances off the world, and one with a fuse blows up where it
 ## is when the fuse runs out.
 func _step_projectiles(delta: float) -> void:
+	for index in range(smoke_clouds.size() - 1, -1, -1):
+		smoke_clouds[index].left -= delta
+		if smoke_clouds[index].left <= 0.0:
+			smoke_clouds.remove_at(index)
 	if projectiles.is_empty():
 		return
 	var kept: Array[Projectile] = []
@@ -1479,7 +1644,7 @@ func _step_projectiles(delta: float) -> void:
 					kept.append(shot)
 			else:
 				_impact(shot, hit.position + normal * 0.05, normal, victim, machine, hull)
-		elif weapon.fuse > 0.0 and shot.age >= weapon.fuse:
+		elif (weapon.fuse > 0.0 and shot.age >= weapon.fuse) or (shot.weapon == Weapon.FLAK_LAUNCHER and _flak_near_air_target(shot, to)):
 			_impact(shot, to, Vector3.UP, null)
 		elif shot.age >= weapon.lifetime:
 			pass
@@ -1493,6 +1658,13 @@ func _impact(shot: Projectile, at: Vector3, normal: Vector3, victim: Soldier, ma
 	var weapon := Weapon.all[shot.weapon]
 	shot.position = at
 	impacted.emit(weapon.slot, at, normal)
+	if weapon.slot == Weapon.SMOKE_PROJECTOR:
+		if smoke_clouds.size() >= 20:
+			smoke_clouds.pop_front()
+		smoke_clouds.append({"id": shot.id, "position": at + normal * 0.55, "left": SMOKE_TIME})
+		return
+	if weapon.falloff_start > 0.0:
+		shot.damage *= lerpf(1.0, 0.2, clampf(inverse_lerp(weapon.falloff_start, weapon.lifetime, shot.age), 0.0, 1.0))
 	# A shot with no direct damage, like a grenade, just blows up on the
 	# soldier it hits.
 	var direct := victim if victim != null and shot.damage > 0.0 else null
@@ -1504,7 +1676,8 @@ func _impact(shot: Projectile, at: Vector3, normal: Vector3, victim: Soldier, ma
 		var push := shot.velocity.normalized() * weapon.hit_impulse
 		if weapon.splash_radius > 0.0:
 			push = (direct.centre() - at).normalized() * weapon.splash_impulse
-		direct.push(push)
+		if weapon.slot != Weapon.IMPULSE_LAUNCHER or direct.team != shot.team:
+			direct.push(push)
 		var from := at
 		if attacker != null:
 			from = attacker.global_position
@@ -1519,7 +1692,7 @@ func _impact(shot: Projectile, at: Vector3, normal: Vector3, victim: Soldier, ma
 	var direct_hull := hull if hull != null and shot.damage > 0.0 else null
 	if direct_hull != null:
 		direct_hull.push(shot.velocity.normalized() * maxf(weapon.hit_impulse, weapon.splash_impulse))
-		fleet.damage(direct_hull, shot.damage, shot.shooter, shot.team, weapon.slot)
+		fleet.damage(direct_hull, shot.damage * weapon.hull_damage_scale, shot.shooter, shot.team, weapon.slot)
 	if weapon.splash_radius > 0.0:
 		explode(at, weapon.slot, shot.shooter, direct, -1, direct_asset, shot.team, direct_hull)
 
@@ -1533,8 +1706,7 @@ func explode(at: Vector3, weapon_slot: int, attacker_id: int, skip: Soldier = nu
 	var weapon := Weapon.all[weapon_slot]
 	# With the attacker gone, its team still takes no damage, as in damage().
 	var orphan_team := attacker_team if soldier(attacker_id) == null else -1
-	# Walls and ground block it. Force fields don't.
-	var blocks := WORLD_LAYER
+	var blocks := WORLD_LAYER | COVER_LAYER
 	var ids := entities.keys()
 	ids.sort()
 	for id: int in ids:
@@ -1551,10 +1723,11 @@ func explode(at: Vector3, weapon_slot: int, attacker_id: int, skip: Soldier = nu
 			continue
 		var away := target.centre() - at
 		away = away.normalized() if away.length() > 0.01 else Vector3.UP
-		target.push(away * weapon.splash_impulse_at(distance))
+		var flak_share := 0.3 if weapon_slot == Weapon.FLAK_LAUNCHER and target.grounded else 1.0
+		target.push(away * weapon.splash_impulse_at(distance) * flak_share)
 		if target.team == orphan_team:
 			continue
-		damage(target, weapon.splash_damage_at(distance), attacker_id, weapon_slot, at)
+		damage(target, weapon.splash_damage_at(distance) * flak_share, attacker_id, weapon_slot, at)
 	if not assets.is_empty():
 		var team := asset_team if attacker_team < 0 else attacker_team
 		var asset_ids := assets.keys()
@@ -1564,7 +1737,7 @@ func explode(at: Vector3, weapon_slot: int, attacker_id: int, skip: Soldier = nu
 			if target == skip_asset or target.destroyed:
 				continue
 			var distance := target.distance_to_body(at)
-			if distance > weapon.splash_radius or not world_ray(at, target.centre(), blocks).is_empty():
+			if distance > weapon.splash_radius or not world_ray(at, target.centre(), blocks, [target.get_rid()]).is_empty():
 				continue
 			damage_asset(target, weapon.splash_damage_at(distance), attacker_id, team, at)
 	var vehicle_team := team_of(attacker_id)
@@ -1577,7 +1750,7 @@ func explode(at: Vector3, weapon_slot: int, attacker_id: int, skip: Soldier = nu
 		if hull == null or hull == skip_hull:
 			continue
 		var distance := hull.distance_to_body(at)
-		if distance > weapon.splash_radius or not line_clear(at, hull.position):
+		if distance > weapon.splash_radius or not world_ray(at, hull.position, blocks).is_empty():
 			continue
 		hull.push((hull.position - at).normalized() * weapon.splash_impulse_at(distance))
 		fleet.damage(hull, weapon.splash_damage_at(distance), attacker_id, vehicle_team, weapon_slot)
@@ -1889,6 +2062,7 @@ func get_state(include_sources := true, world_delta := false) -> Dictionary:
 		"next_id": next_id,
 		"entities": states,
 		"projectiles": shots,
+		"smoke_clouds": smoke_clouds.duplicate(true),
 		"mines": mines.map(func(mine: Mine) -> Dictionary: return mine.get_state()),
 		"sources": source_states,
 	}
@@ -1964,7 +2138,9 @@ func set_state(state: Dictionary) -> void:
 	for id: int in stations.keys():
 		var station := stations[id]
 		var saved: Dictionary = station_states.get(id, {})
-		if (station.asset_id != 0 or station.hull_id != 0 or station.team == InventoryStation.NEUTRAL) and (saved.is_empty() or station.team != saved.team):
+		var dynamic := station.asset_id != 0 or station.hull_id != 0 or station.team == InventoryStation.NEUTRAL
+		var changed: bool = not saved.is_empty() and (station.team != saved.team or station.mode != saved.get("mode", InventoryStation.Mode.COMBINED))
+		if changed or (dynamic and saved.is_empty()):
 			remove_child(station)
 			station.queue_free()
 			stations.erase(id)
@@ -1973,6 +2149,7 @@ func set_state(state: Dictionary) -> void:
 			var made := InventoryStation.new()
 			made.entity_id = id
 			made.team = station_states[id].team
+			made.mode = station_states[id].get("mode", InventoryStation.Mode.COMBINED)
 			made.position = station_states[id].position
 			add_child(made)
 			stations[id] = made
@@ -1985,9 +2162,7 @@ func set_state(state: Dictionary) -> void:
 		var machine := assets[id]
 		var saved: Dictionary = asset_states.get(id, {})
 		if machine.deployed and (saved.is_empty() or machine.kind != saved.asset or machine.team != saved.team):
-			remove_child(machine)
-			machine.queue_free()
-			assets.erase(id)
+			_remove_asset(machine)
 	for id: int in asset_states:
 		if not assets.has(id):
 			var made := BaseAsset.make(asset_states[id].asset, asset_states[id].team)
@@ -1996,7 +2171,7 @@ func set_state(state: Dictionary) -> void:
 			made.facing = asset_states[id].facing
 			made.deployed = asset_states[id].get("deployed", false)
 			add_child(made)
-			assets[id] = made
+			_track_asset(made)
 		assets[id].set_state(asset_states[id])
 	generators.clear()
 	var generator_ids := assets.keys()
@@ -2023,6 +2198,7 @@ func set_state(state: Dictionary) -> void:
 	projectiles.clear()
 	for shot_state: Dictionary in state.get("projectiles", []):
 		projectiles.append(Projectile.from_state(shot_state))
+	smoke_clouds.assign(state.get("smoke_clouds", []).duplicate(true))
 	mines.clear()
 	for mine_state: Dictionary in state.get("mines", []):
 		mines.append(Mine.from_state(mine_state))

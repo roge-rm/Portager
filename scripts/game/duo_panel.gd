@@ -53,6 +53,16 @@ func clear() -> void:
 
 static func map_snapshot(game: Match, viewer: Soldier, bounds: Rect2) -> Dictionary:
 	var markers: Array[Dictionary] = []
+	# Match the lower screen's 640 by 480 canvas and its chart area.
+	var chart_max := Vector2(584, 330)
+	var chart_size := bounds.size * minf(chart_max.x / bounds.size.x, chart_max.y / bounds.size.y)
+	for item in TeamMap.Chart.device_markers(game, viewer.team, bounds, Rect2(Vector2.ZERO, chart_size)):
+		var at: Vector2 = item.at / chart_size
+		var anchor: Vector2 = item.anchor / chart_size
+		markers.append({
+			"x": at.x, "y": at.y, "from_x": anchor.x, "from_y": anchor.y, "team": viewer.team,
+			"kind": "wreck" if item.wreck else "device", "label": item.label,
+		})
 	for who: Soldier in game.entities.values():
 		if not game.tactical_soldier_visible(viewer, who):
 			continue
@@ -74,7 +84,7 @@ static func map_snapshot(game: Match, viewer: Soldier, bounds: Rect2) -> Diction
 		"type": "map", "title": game.arena.title, "scores": game.scores,
 		"seconds": int(ceil(maxf(game.time_left, 0.0))),
 		"powers": [game.powered(0), game.powered(1)],
-		"aspect": bounds.size.x / bounds.size.y, "markers": markers,
+		"aspect": bounds.size.x / bounds.size.y, "markers": markers, "device_key": TeamMap.DEVICE_KEY,
 	}
 
 

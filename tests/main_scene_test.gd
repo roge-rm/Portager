@@ -43,9 +43,12 @@ func _run() -> void:
 	checks.check(main.enemy.team != player.team and not main.enemy.dead, "the enemy bots are on the other team")
 	checks.check(player.loadout.equals(Settings.loadout(0)) and player.weapons.size() == 3, "you start in the first saved loadout")
 	var per_team := [0, 0]
+	var refill_per_team := [0, 0]
 	for id: int in main.game.stations:
 		per_team[main.game.stations[id].team] += 1
-	checks.check(per_team == [2, 2], "each base has two stations (%s)" % [per_team])
+		if main.game.stations[id].mode == InventoryStation.Mode.REFILL:
+			refill_per_team[main.game.stations[id].team] += 1
+	checks.check(per_team == [2, 2] and refill_per_team == [1, 1], "each base has one inventory pad and one refill pad")
 	var moving := 0
 	var leaving := 0
 	for brain: BotBrain in main.bots.brains:
@@ -254,8 +257,9 @@ func _run() -> void:
 	# pick is worn at once.
 	var station: InventoryStation
 	for id: int in main.game.stations:
-		if main.game.stations[id].team == player.team:
-			station = main.game.stations[id]
+		var candidate: InventoryStation = main.game.stations[id]
+		if candidate.team == player.team and candidate.mode == InventoryStation.Mode.INVENTORY:
+			station = candidate
 	player.global_position = station.global_position + Vector3.UP * 0.3
 	player.velocity = Vector3.ZERO
 	await ticks(10)
@@ -265,6 +269,30 @@ func _run() -> void:
 	await ticks(3)
 	checks.check(player.loadout.equals(Settings.loadout(1)) and player.loadout.armour == SoldierBody.Armour.LIGHT, "a loadout picked on the station is worn at once")
 	checks.check(Settings.loadout_slot == 1, "and is the last one used")
+	var game: Match = main.game
+	var hud: Hud = main.hud
+	var cover_kind := BaseAsset.Kind.BARRICADE
+	var cover_point := Vector3.UP * 250.0
+	game.add_asset(1 - player.team, cover_kind, cover_point, 0.0, true)
+	var barricade_pack := Pack.get_pack(Pack.BARRICADE)
+	var limit := barricade_pack.deploy_limit(game.team_size(player.team))
+	screen.set_pack(Pack.BARRICADE)
+	await ticks(3)
+	checks.check(screen._deploy_count.is_visible_in_tree() and screen._deploy_count.text == "0/%d deployed" % limit,
+		"loadout shows the selected pack's team limit and excludes enemy gear")
+	var cover := game.add_asset(player.team, cover_kind, cover_point + Vector3.RIGHT * 6.0, 0.0, true)
+	await ticks(3)
+	checks.check(screen._deploy_count.text == "1/%d deployed" % limit and hud._pack_tag(player.pack()) == "BARRICADE 1/%d" % limit,
+		"loadout and the HUD show the live friendly placement count")
+	player.deploy_ready = false
+	checks.check(hud._pack_tag(player.pack()) == "BARRICADE 1/%d EMPTY" % limit, "the HUD shows the team count even when your own pack is empty")
+	player.deploy_ready = true
+	game.damage_asset(cover, cover.health, 0, 1 - player.team, cover.position)
+	await ticks(3)
+	checks.check(screen._deploy_count.text == "0/%d deployed" % limit, "the count updates while loadout stays open when a device is removed")
+	screen.set_pack(Pack.SHIELD)
+	await ticks(3)
+	checks.check(not screen._deploy_count.visible, "loadout hides the placement count for a non-deployable pack")
 	screen.close()
 	await ticks(2)
 	checks.check(not screen.visible and not main.input.held_off, "closing the screen gives you back control")
@@ -279,17 +307,26 @@ func _run() -> void:
 	main.hud.loadout_button.pressed.emit()
 	await process_frame
 	checks.check(screen.visible, "it opens the loadout screen")
+	screen.close()
+	await _pad_button(JOY_BUTTON_BACK, true)
+	checks.check(main.scoreboard.visible and not screen.visible, "holding the controller's Back button opens Scores")
+	await _pad_button(JOY_BUTTON_BACK, false)
+	await _pad_button(JOY_BUTTON_LEFT_STICK, true)
+	checks.check(screen.visible and not main.scoreboard.visible, "clicking the controller's left stick opens Loadout")
+	await _pad_button(JOY_BUTTON_LEFT_STICK, false)
 	screen.pick_slot(2)
 	await ticks(3)
 	checks.check(player.next_loadout.equals(Settings.loadout(2)) and player.loadout.armour == SoldierBody.Armour.LIGHT, "a pick while dead is for the respawn")
 	await ticks(ceili(player.respawn_in * 60.0) + 5)
-	checks.check(not player.dead and player.loadout.armour == SoldierBody.Armour.HEAVY, "you respawn in it")
+	checks.check(player.dead and player.respawn_ready and screen.visible, "an open loadout screen holds you past the scheduled respawn")
+	screen.close()
+	await ticks(3)
+	checks.check(not player.dead and player.loadout.armour == SoldierBody.Armour.HEAVY, "closing loadouts respawns you in the selected kit")
 	checks.check(not screen.visible and not main.hud.loadout_button.visible, "the screen and button go once you're back")
 
 	# Power: with your generator down you get the notice, its power mark goes
 	# off, your generator gets a marker and your station stops offering
 	# loadouts. Repaired, it comes back. Then the same for the enemy's.
-	var game: Match = main.game
 	var own: BaseAsset = game.generator(player.team)
 	var theirs: BaseAsset = game.generator(1 - player.team)
 	checks.check(main.hud.power_mark_on(0) and main.hud.power_mark_on(1) and main.hud.generator_marker() == "", "both power marks start on, with no generator marker")
@@ -333,3 +370,11 @@ func _tap(touch: TouchControls, to_window: Transform2D, k: int) -> void:
 	tap.pressed = false
 	Input.parse_input_event(tap)
 	await ticks(3)
+
+
+func _pad_button(button: JoyButton, down: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	event.pressed = down
+	Input.parse_input_event(event)
+	await process_frame

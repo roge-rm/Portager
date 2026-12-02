@@ -130,6 +130,16 @@ static func build() -> void:
 	for i in latch.size():
 		swing[shut + i] += latch[i]
 	_streams["dray_fold"] = _wav(swing)
+	_streams["scatter_fire"] = _wav(_blast(rng, 0.17, 2.1, 0.93))
+	_streams["carbine_fire"] = _wav(_thud(rng, 0.08, 1160.0, 0.8))
+	_streams["flak_fire"] = _wav(_tube(rng, 0.21, 320.0, 0.9))
+	_streams["flak_blast"] = _wav(_blast(rng, 0.35, 1.9, 0.85))
+	_streams["lance_fire"] = _wav(_zap(rng, 0.36, 2200.0, 200.0, 0.35))
+	_streams["lance_hit"] = _wav(_contact(rng, "metal", 0.23, 0.65))
+	_streams["impulse_fire"] = _wav(_sweep(rng, 0.24, 440.0, 115.0, 0.8))
+	_streams["impulse_hit"] = _wav(_thud(rng, 0.23, 170.0, 0.8))
+	_streams["smoke_fire"] = _wav(_tube(rng, 0.15, 510.0, 0.65))
+	_streams["smoke_hiss"] = _wav(_fizz(rng, 0.5, 0.45))
 	load_files()
 	build_ms = (Time.get_ticks_usec() - started) / 1000.0
 

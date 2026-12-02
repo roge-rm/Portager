@@ -240,6 +240,7 @@ func _run() -> void:
 	checks.check(b.ammo[Weapon.DISC] == disc.ammo and b.collision_layer == Match.SOLDIER_LAYER, "with full ammo and a body again")
 
 	await _new_weapons()
+	await _expanded_weapons()
 
 	# Match state with shots in flight and a hurt soldier: save, play on, put
 	# it back and play on again. Both runs must end the same.
@@ -426,6 +427,93 @@ func _new_weapons() -> void:
 	a.set_loadout(Loadout.standard())
 	input_a.command = PlayerCommand.new()
 	await ticks(30)
+
+
+func _expanded_weapons() -> void:
+	place(b, Vector3(12.0, 0.0, -30.0))
+	var origin := Vector3(0.0, 0.2, 0.0)
+	arm(a, Armour.LIGHT, [Weapon.SCATTERGUN], origin)
+	input_a.command.pitch = 0.4
+	var start := a.shots
+	await fire_once(input_a)
+	var pellets := game.projectiles.filter(func(shot: Projectile) -> bool: return shot.weapon == Weapon.SCATTERGUN)
+	checks.check(pellets.size() == 8 and a.shots == start + 1 and a.ammo[0] == a.max_ammo(0) - 1,
+		"the scattergun fires eight pellets with one shell")
+	await ticks(20)
+
+	arm(a, Armour.LIGHT, [Weapon.BURST_CARBINE], origin)
+	start = a.shots
+	await fire_once(input_a)
+	await ticks(20)
+	checks.check(a.shots == start + 3 and a.ammo[0] == a.max_ammo(0) - 3,
+		"a single press fires three spaced carbine rounds")
+	await ticks(80)
+
+	arm(a, Armour.HEAVY, [Weapon.HULL_LANCE], origin)
+	start = a.shots
+	input_a.command.buttons = PlayerCommand.FIRE
+	await ticks(30)
+	checks.check(a.shots == start and a.spin > 0.5, "the Hull Lance charges before firing")
+	await ticks(18)
+	input_a.command.buttons = 0
+	var lance := last_shot(a)
+	checks.check(a.shots == start + 1 and lance != null and lance.weapon == Weapon.HULL_LANCE,
+		"holding fire through the charge launches the lance")
+	if lance != null and lance.weapon == Weapon.HULL_LANCE:
+		var pad := game.fleet.add_pad(1, Vehicle.Kind.TANK, Vector3(25.0, 0.0, -5.0), 0.0)
+		await ticks(2)
+		var hull: Vehicle = game.fleet.hulls.get(pad.hull_id)
+		var hp := hull.health
+		game._impact(lance, hull.position, Vector3.UP, null, null, hull)
+		checks.check(is_equal_approx(hp - hull.health, lance.damage * 4.0), "the lance deals four times its infantry damage to a hull")
+	game.projectiles.clear()
+
+	arm(a, Armour.MEDIUM, [Weapon.FLAK_LAUNCHER], origin)
+	var shell := Projectile.new()
+	shell.id = 9301
+	shell.weapon = Weapon.FLAK_LAUNCHER
+	shell.shooter = a.entity_id
+	shell.team = a.team
+	shell.age = 0.3
+	shell.position = Vector3(0.0, 12.0, -2.0)
+	shell.velocity = Vector3.FORWARD * 83.0
+	place(b, Vector3(2.3, 11.0, -3.0))
+	b.grounded = false
+	game.projectiles.append(shell)
+	await ticks(2)
+	checks.check(not game.projectiles.has(shell) and b.health < b.tuning.health_max,
+		"flak bursts near an airborne enemy without a direct hit")
+
+	arm(a, Armour.MEDIUM, [Weapon.IMPULSE_LAUNCHER], origin)
+	var pulse := Projectile.new()
+	pulse.weapon = Weapon.IMPULSE_LAUNCHER
+	pulse.shooter = a.entity_id
+	pulse.team = a.team
+	pulse.damage = Weapon.all[pulse.weapon].damage
+	pulse.velocity = Vector3.RIGHT * 95.0
+	place(b, Vector3(8.0, 0.0, -4.0))
+	game._impact(pulse, b.centre(), Vector3.LEFT, b)
+	checks.check(b.velocity.x > 8.0 and b.health == b.tuning.health_max - pulse.damage,
+		"an impulse hit moves an enemy with little damage")
+
+	arm(a, Armour.LIGHT, [Weapon.SMOKE_PROJECTOR], origin)
+	input_a.command.pitch = -0.45
+	await fire_once(input_a)
+	await ticks(30)
+	checks.check(game.smoke_clouds.size() == 1, "a smoke round leaves a cloud")
+	if not game.smoke_clouds.is_empty():
+		var at: Vector3 = game.smoke_clouds[0].position
+		var state := game.get_state()
+		game.smoke_clouds.clear()
+		game.set_state(state)
+		checks.check(game.smoke_blocks(at + Vector3.LEFT * 15.0, at + Vector3.RIGHT * 15.0)
+			and not game.smoke_blocks(at + Vector3.UP * 12.0, at + Vector3.ONE * 15.0),
+			"smoke blocks sight across the cloud after a snapshot round trip")
+		await ticks(ceili(Match.SMOKE_TIME * 60.0) + 1)
+		checks.check(game.smoke_clouds.is_empty(), "the smoke clears")
+
+	a.set_loadout(Loadout.standard())
+	input_a.command = PlayerCommand.new()
 
 
 ## Two match states agree on every soldier's place and health and every shot.

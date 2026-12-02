@@ -3,7 +3,7 @@ extends RefCounted
 
 ## The look of an inventory station, in two draw calls: one merged ink mesh
 ## (a bevelled round plinth with a team coloured top, dark trim blocks round
-## its rim and a team coloured diamond floating over it) and a glowing ring
+## its rim and a team coloured marker floating over it) and a glowing ring
 ## round the pad's top. Its origin is the bottom of the plinth. Without power
 ## its team colour darkens and the ring goes out.
 
@@ -16,7 +16,7 @@ const MARKER_HEIGHT := 2.4
 const RING_OFF := Color(0.2, 0.19, 0.23)
 
 
-static func build(parent: Node3D, team: int) -> void:
+static func build(parent: Node3D, team: int, mode := InventoryStation.Mode.COMBINED) -> void:
 	var colour := HoldPoint.NEUTRAL if team == InventoryStation.NEUTRAL else Palette.team(team)
 	var r := InventoryStation.PAD_RADIUS
 	var top := InventoryStation.PAD_TOP
@@ -29,12 +29,17 @@ static func build(parent: Node3D, team: int) -> void:
 		var angle := TAU * k / 6.0
 		var at := Vector3(sin(angle), 0.0, cos(angle)) * (r + 0.05)
 		parts.append([Cel.bevel_box(Vector3(0.45, top + 0.03, 0.19), 0.04), Transform3D(Basis(Vector3.UP, angle), at + Vector3.UP * (top + 0.03) * 0.5), TRIM if k % 2 else TEAM_PART])
-	# A four sided diamond over the pad, point down, with a dark band round
-	# its middle.
 	var marker := Vector3.UP * (top + MARKER_HEIGHT)
-	parts.append([Cel.cylinder(0.32, 0.0, 0.5, 4), Transform3D(Basis.IDENTITY, marker - Vector3.UP * 0.25), TEAM_PART])
-	parts.append([Cel.cylinder(0.0, 0.32, 0.3, 4), Transform3D(Basis.IDENTITY, marker + Vector3.UP * 0.15), TEAM_PART])
-	parts.append([Cel.cylinder(0.34, 0.34, 0.06, 4), Transform3D(Basis.IDENTITY, marker), TRIM])
+	if mode == InventoryStation.Mode.REFILL:
+		# A plus from either side of the pad.
+		var at := Transform3D(Basis.IDENTITY, marker)
+		parts.append([Cel.bevel_box(Vector3(0.26, 0.86, 0.26), 0.035), at, TEAM_PART])
+		parts.append([Cel.bevel_box(Vector3(0.86, 0.26, 0.26), 0.035), at, TEAM_PART])
+		parts.append([Cel.bevel_box(Vector3(0.26, 0.26, 0.86), 0.035), at, TEAM_PART])
+	else:
+		parts.append([Cel.cylinder(0.32, 0.0, 0.5, 4), Transform3D(Basis.IDENTITY, marker - Vector3.UP * 0.25), TEAM_PART])
+		parts.append([Cel.cylinder(0.0, 0.32, 0.3, 4), Transform3D(Basis.IDENTITY, marker + Vector3.UP * 0.15), TEAM_PART])
+		parts.append([Cel.cylinder(0.34, 0.34, 0.06, 4), Transform3D(Basis.IDENTITY, marker), TRIM])
 	var view := MeshInstance3D.new()
 	view.name = "Look"
 	view.mesh = Cel.merged(parts)

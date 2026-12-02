@@ -9,7 +9,7 @@ config/description="Team capture the flag with jetpacks."
 run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://art/icon.png"
-config/version="0.19.1"
+config/version="0.20.0"
 boot_splash/bg_color=Color(0.1, 0.12, 0.2, 1)
 boot_splash/show_image=false
 config/quit_on_go_back=false
@@ -114,7 +114,7 @@ weapon_4={
 }
 loadout={
 "deadzone": 0.5,
-"events": [Object(InputEventKey,"device":-1,"physical_keycode":73), Object(InputEventKey,"device":-1,"physical_keycode":66), Object(InputEventJoypadButton,"device":-1,"button_index":4,"pressed":true)]
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":73), Object(InputEventKey,"device":-1,"physical_keycode":66), Object(InputEventJoypadButton,"device":-1,"button_index":7,"pressed":true)]
 }
 grenade={
 "deadzone": 0.5,

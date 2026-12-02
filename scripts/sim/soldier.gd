@@ -28,6 +28,9 @@ const BODY_SKID_BRAKE := 24.0
 ## Landing speed in m/s and damage per m/s above it.
 const FALL_SAFE_SPEED := 24.0
 const FALL_DAMAGE_PER_SPEED := 3.75
+## Airbrake target descent and minimum horizontal speed to engage, in m/s.
+const BRAKE_FALL_SPEED := 12.0
+const BRAKE_SIDE_SPEED := 2.0
 ## Ground steeper than this (the floor normal's y) is rock and doesn't wear.
 ## The ground shader draws rock from the same steepness.
 const WEAR_STEEPEST := 0.72
@@ -63,6 +66,7 @@ var dead := false
 var drafting := 0.0
 ## Seconds left until a dead soldier respawns.
 var respawn_in := 0.0
+var respawn_ready := false
 ## What the soldier carries now, set with set_loadout().
 var loadout := Loadout.standard()
 ## The loadout the soldier wants: put on at the next respawn, or at once on
@@ -83,6 +87,7 @@ var ammo: Array[int] = []
 var cooldown := 0.0
 ## How far a weapon that spins up has spun, 0 to 1.
 var spin := 0.0
+var burst_left := 0
 ## Shots fired since the start, so the view model can kick on each one.
 var shots := 0
 ## Hand grenades and mines left.
@@ -96,7 +101,7 @@ var mine_held := false
 ## A throw pressed during throw_cooldown, done when it ends: NO_THROW,
 ## Weapon.HAND_GRENADE or Weapon.MINE.
 var throw_pending := NO_THROW
-## A shield or jammer switched on, or a repair pack repairing this tick.
+## A shield or jammer switched on, or a repair pack or airbrake in use.
 var pack_on := false
 ## The use button was held last tick, so a press toggles a pack once.
 var use_held := false
@@ -209,6 +214,7 @@ func set_loadout(value: Loadout, keep_stock := false) -> void:
 	weapon = maxi(weapons.find(in_hand), 0)
 	if weapon_slot() != in_hand:
 		spin = 0.0
+		burst_left = 0
 	if armour_changed:
 		body.set_look(team, fixed.armour, fixed.pack)
 	else:
@@ -309,9 +315,11 @@ func die() -> void:
 	dead = true
 	health = 0.0
 	respawn_in = game.respawn_delay() if game != null else Match.RESPAWN_DELAY
+	respawn_ready = false
 	jetting = false
 	skiing = false
 	spin = 0.0
+	burst_left = 0
 	pack_on = false
 	repair_target = 0
 	throw_pending = NO_THROW
@@ -342,7 +350,9 @@ func revive(where: Transform3D) -> void:
 	throw_pending = NO_THROW
 	cooldown = 0.0
 	spin = 0.0
+	burst_left = 0
 	respawn_in = 0.0
+	respawn_ready = false
 	global_position = where.origin
 	velocity = Vector3.ZERO
 	yaw = where.basis.get_euler().y
@@ -362,6 +372,8 @@ func _set_alive_layers(alive: bool) -> void:
 
 
 func mount(id: int, seat: int) -> void:
+	if id != vehicle_id or seat != vehicle_seat:
+		burst_left = 0
 	vehicle_id = id
 	vehicle_seat = seat
 	body.visible = id == 0
@@ -450,6 +462,7 @@ func _wall_normals() -> PackedVector3Array:
 
 func simulate(command: PlayerCommand, delta: float, movement_only := false) -> void:
 	var started_on_floor := grounded
+	var hold_respawn := command.hold_respawn
 	if not movement_only and not command.loadout.is_empty():
 		next_loadout = Loadout.from_dict(command.loadout).fixed()
 	if not movement_only and command.spawn >= 0:
@@ -461,6 +474,9 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 		command = still
 	var t := tuning
 	var weight := cargo_load()
+	var climb_weight := weight
+	if weight > 0.0 and loadout.pack == Pack.CARGO_HARNESS:
+		climb_weight *= pack().cargo_penalty_scale
 	var wade := wading()
 	yaw = wrapf(command.yaw, -PI, PI)
 	pitch = clampf(command.pitch, -PITCH_LIMIT, PITCH_LIMIT)
@@ -474,10 +490,12 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 	jump_held = command.has(PlayerCommand.JUMP)
 	ski_held = command.has(PlayerCommand.SKI)
 
-	jetting = command.has(PlayerCommand.JET) and energy > 0.0
+	var brake := _airbrake(command, delta, movement_only) if loadout.pack == Pack.AIRBRAKE else 0.0
+	var brake_held := loadout.pack == Pack.AIRBRAKE and pack_on
+	jetting = not brake_held and command.has(PlayerCommand.JET) and energy > 0.0
 	skiing = grounded and ski_held and not jetting
 	if skiing:
-		_ski(wish_dir, delta, weight, wade)
+		_ski(wish_dir, delta, weight, climb_weight, wade)
 		if jump_pressed:
 			velocity = velocity.slide(floor_normal) + Vector3.UP * t.jump_speed
 			grounded = false
@@ -513,16 +531,21 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 		if game != null:
 			horizontal += game.world_state.wind_at(global_position) * t.wind_jet_push * delta
 		if v_y < t.jet_max_rise:
-			v_y = minf(v_y + t.jet_up_accel * (1.0 - t.cargo_jet_loss * weight) * delta, t.jet_max_rise)
+			v_y = minf(v_y + t.jet_up_accel * (1.0 - t.cargo_jet_loss * climb_weight) * delta, t.jet_max_rise)
 		grounded = false
-	else:
+	elif brake == 0.0:
 		since_jet += delta
 		if since_jet >= refill_delay():
 			energy = minf(energy + refill_rate() * delta, t.energy_max)
 
 	if not skiing:
 		v_y -= t.gravity * delta
+		if brake > 0.0:
+			horizontal = horizontal.move_toward(Vector3.ZERO, brake)
+			v_y += minf(maxf(-BRAKE_FALL_SPEED - v_y, 0.0), brake)
 		velocity = Vector3(horizontal.x, v_y, horizontal.z)
+	if started_on_floor and not dead and game != null:
+		game.launch_from_pad(self)
 	_drag(delta)
 	var before := velocity
 	var was_grounded := grounded
@@ -567,9 +590,11 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 			if dead:
 				return
 	if dead:
-		respawn_in -= delta
-		if game != null and game.ready_to_respawn(respawn_in, delta):
-			game.respawn(self)
+		respawn_in = maxf(respawn_in - delta, 0.0)
+		if game != null:
+			respawn_ready = respawn_ready or game.ready_to_respawn(respawn_in, delta)
+			if respawn_ready and not hold_respawn:
+				game.respawn(self)
 	else:
 		use_weapon(command, delta)
 		_throw(command, delta)
@@ -591,10 +616,13 @@ func use_weapon(command: PlayerCommand, delta: float, predict := false) -> int:
 	if wanted != weapon:
 		weapon = wanted
 		spin = 0.0
+		burst_left = 0
 		cooldown = maxf(cooldown, SWITCH_TIME)
 	cooldown = maxf(cooldown - delta, 0.0)
 	var w := Weapon.all[weapons[weapon]]
-	var trigger := command.has(PlayerCommand.FIRE) and loaded(w.slot)
+	if not loaded(w.slot):
+		burst_left = 0
+	var trigger := (command.has(PlayerCommand.FIRE) or burst_left > 0) and loaded(w.slot)
 	if w.spin_up > 0.0:
 		spin = move_toward(spin, 1.0, delta / w.spin_up) if trigger else move_toward(spin, 0.0, delta / w.spin_down)
 	if trigger and cooldown <= 0.0 and spin >= w.spin_to_fire and game != null:
@@ -607,7 +635,10 @@ func use_weapon(command: PlayerCommand, delta: float, predict := false) -> int:
 		else:
 			ammo[weapon] -= 1
 		shots += 1
-		cooldown = w.interval_at(spin)
+		burst_left = burst_left - 1 if burst_left > 0 else w.burst_size - 1
+		cooldown = w.burst_gap if burst_left > 0 and loaded(w.slot) else w.interval_at(spin)
+		if w.reset_spin_on_fire:
+			spin = 0.0
 		return w.slot
 	return -1
 
@@ -644,6 +675,22 @@ func _pass(command: PlayerCommand) -> void:
 		game.pass_flag(self)
 
 
+## Returns the speed the brake can take off this tick with the energy left.
+func _airbrake(command: PlayerCommand, delta: float, predict: bool) -> float:
+	var engaged := not grounded and energy > 0.0 and command.has(PlayerCommand.USE)
+	if predict:
+		pack_on = engaged
+	else:
+		switch_pack(engaged)
+	if not engaged or (horizontal_speed() <= BRAKE_SIDE_SPEED and velocity.y - tuning.gravity * delta >= -BRAKE_FALL_SPEED):
+		return 0.0
+	var p := pack()
+	var duration := minf(delta, energy / p.drain)
+	energy = maxf(energy - p.drain * duration, 0.0)
+	since_jet = 0.0
+	return p.brake_accel * duration
+
+
 ## Works the pack: repair while use is held, a shield or jammer switched with
 ## each press, and the energy they take. A shield or jammer goes off at no
 ## energy, and repairing stops.
@@ -654,6 +701,8 @@ func _use_pack(command: PlayerCommand, delta: float) -> void:
 	var deploying := command.has(PlayerCommand.DEPLOY)
 	var deploy_pressed := deploying and not deploy_held
 	deploy_held = deploying
+	if loadout.pack == Pack.AIRBRAKE:
+		return
 	var p := pack()
 	if p != null and p.use == Pack.Use.DEPLOY:
 		if game != null and (pressed or deploy_pressed):
@@ -710,13 +759,13 @@ func cargo_load() -> float:
 
 ## Skiing on the ground: speed along the slope only, gravity along the slope
 ## speeds you up or slows you down, little friction, and pushing only steers.
-func _ski(wish_dir: Vector3, delta: float, weight: float, wade := 0.0) -> void:
+func _ski(wish_dir: Vector3, delta: float, weight: float, climb_weight: float, wade: float) -> void:
 	var t := tuning
 	var n := floor_normal
 	var v := velocity.slide(n)
 	var pull := Vector3.DOWN.slide(n) * t.gravity * delta
 	# Cargo adds to the slope's pull going down and against you going up.
-	pull *= 1.0 + (t.cargo_ski_down if v.dot(pull) >= 0.0 else t.cargo_ski_up) * weight
+	pull *= 1.0 + (t.cargo_ski_down * weight if v.dot(pull) >= 0.0 else t.cargo_ski_up * climb_weight)
 	v += pull
 	var speed := v.length()
 	if speed > 0.0:
@@ -846,6 +895,7 @@ func get_state() -> Dictionary:
 		"health": health,
 		"dead": dead,
 		"respawn_in": respawn_in,
+		"respawn_ready": respawn_ready,
 		"spawn_hull": spawn_hull,
 		"loadout": loadout.to_dict(),
 		"next_loadout": next_loadout.to_dict(),
@@ -853,6 +903,7 @@ func get_state() -> Dictionary:
 		"ammo": ammo.duplicate(),
 		"cooldown": cooldown,
 		"spin": spin,
+		"burst_left": burst_left,
 		"shots": shots,
 		"grenades": grenades,
 		"mines": mines,
@@ -896,6 +947,7 @@ func set_state(state: Dictionary) -> void:
 	health = state.health
 	dead = state.dead
 	respawn_in = state.respawn_in
+	respawn_ready = state.get("respawn_ready", false)
 	spawn_hull = state.get("spawn_hull", 0)
 	weapon = state.weapon
 	ammo.assign(state.ammo)
@@ -916,3 +968,4 @@ func set_state(state: Dictionary) -> void:
 	board_held = state.get("board_held", false)
 	repair_target = state.get("repair_target", 0)
 	mount(state.get("vehicle", 0), state.get("vehicle_seat", -1))
+	burst_left = state.get("burst_left", 0)

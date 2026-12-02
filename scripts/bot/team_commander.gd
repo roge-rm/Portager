@@ -1892,7 +1892,7 @@ func _raid_target() -> int:
 	ids.sort()
 	for id: int in ids:
 		var machine := game.assets[id]
-		if machine.team != enemy or machine.destroyed or machine.kind == BaseAsset.Kind.GENERATOR:
+		if machine.team != enemy or machine.destroyed or machine.kind == BaseAsset.Kind.GENERATOR or game.field_gear.has(id):
 			continue
 		# Turrets before the sensor.
 		var d := machine.global_position.distance_to(stand) + (1000.0 if machine.kind != BaseAsset.Kind.TURRET else 0.0)

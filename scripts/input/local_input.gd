@@ -60,6 +60,7 @@ var _spawn := -1
 ## While true, as when the loadout screen is open, commands only keep looking
 ## where they were and carry orders and loadouts.
 var held_off := false
+var hold_respawn := false
 ## Read each tick for gyro aim: the turn rate in radians per second and the
 ## gravity, both in the screen's frame. Tests swap in their own.
 var read_gyro: Callable = Input.get_gyroscope
@@ -280,6 +281,7 @@ func make_command(delta: float) -> PlayerCommand:
 	command.loadout = _loadout
 	_loadout = {}
 	command.spawn = _pending_spawn()
+	command.hold_respawn = hold_respawn
 	if held_off:
 		_next_presses = 0
 		_prev_presses = 0

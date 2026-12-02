@@ -1,12 +1,12 @@
 class_name MatchProtocol
 extends RefCounted
 
-const VERSION := 12
+const VERSION := 13
 const MAX_TEAM_SIZE := 16
 const GAME_PORT := 27300
 const DISCOVERY_PORT := 27301
 const WEB_PORT := 27302
-const DISCOVERY_QUERY := "portager/2"
+const DISCOVERY_QUERY := "portager/3"
 const INPUT_MAX := 2048
 const SNAPSHOT_MAX := 96 * 1024
 const COMMANDS_MAX := 12
@@ -27,6 +27,8 @@ static func command(data: Variant) -> PlayerCommand:
 		if not data.get(key) is int:
 			return null
 	if not data.get("spawn", -1) is int:
+		return null
+	if not data.get("hold_respawn", false) is bool:
 		return null
 	var kit: Variant = data.get("loadout")
 	if not kit is Dictionary:

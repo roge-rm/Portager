@@ -46,6 +46,8 @@ var loadout: Dictionary = {}
 ## Where the soldier wants to respawn: an open Cairn Dray's hull id, 0 for
 ## the base, or -1 to leave it as it is.
 var spawn := -1
+## Wait to respawn while the loadout screen is open.
+var hold_respawn := false
 
 
 func has(button: int) -> bool:
@@ -60,6 +62,8 @@ func to_dict() -> Dictionary:
 	var data := { "move": move, "yaw": yaw, "pitch": pitch, "buttons": buttons, "board_id": board_id, "weapon": weapon, "order": order, "order_arg": order_arg, "loadout": loadout.duplicate(true), "spawn": spawn }
 	if order == Orders.Kind.WAYPOINT:
 		data["order_point"] = order_point
+	if hold_respawn:
+		data["hold_respawn"] = true
 	return data
 
 
@@ -76,4 +80,5 @@ static func from_dict(data: Dictionary) -> PlayerCommand:
 	command.order_point = data.get("order_point", Vector2.ZERO)
 	command.loadout = data.get("loadout", {}).duplicate(true)
 	command.spawn = data.get("spawn", -1)
+	command.hold_respawn = data.get("hold_respawn", false) == true
 	return command

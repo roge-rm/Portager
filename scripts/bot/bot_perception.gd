@@ -73,6 +73,8 @@ func look(me: Soldier, game: Match, director: BotDirector) -> void:
 		# A soldier with a sensor jammer on isn't seen past its jam_sight.
 		if other.jamming() and distance > Pack.all[Pack.JAMMER].jam_sight:
 			in_view = false
+		if in_view and game.smoke_blocks(eye.origin, eye.origin + to):
+			in_view = false
 		if in_view:
 			if not director.take_ray():
 				if Prof.on:

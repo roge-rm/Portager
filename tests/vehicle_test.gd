@@ -53,6 +53,25 @@ func board(craft: Vehicle, who: Soldier, input: TestWorld.Scripted) -> void:
 	input.command.board_id = 0
 
 
+func _check_camera_follows_hull(wing: Vehicle) -> void:
+	var camera := FirstPersonCamera.new()
+	camera.soldier = pilot
+	root.add_child(camera)
+	var start := wing.global_position
+	wing.global_position += Vector3.UP * 10.0
+	camera._process(TICK)
+	var before := camera.global_transform
+	var step := Vector3(4.0, 1.0, 5.0)
+	# A replica draws the hull between snapshots while the rider stays put.
+	wing.global_position += step
+	camera._process(TICK)
+	var after := camera.global_transform
+	checks.check(after.origin.is_equal_approx(before.origin + step) and after.basis.is_equal_approx(before.basis),
+		"the Needlewing camera follows the moving hull without tilting towards the stale rider position")
+	wing.global_position = start
+	camera.free()
+
+
 func _run() -> void:
 	await ticks(4)
 	checks.check(game.fleet.hulls.size() == Vehicle.NAMES.size(), "every kind spawns on a powered pad")
@@ -99,6 +118,7 @@ func _run() -> void:
 
 	var wing := hull(Vehicle.Kind.GUNSHIP)
 	await board(wing, pilot, pilot_input)
+	_check_camera_follows_hull(wing)
 	await board(wing, rider, rider_input)
 	pilot_input.command.buttons = PlayerCommand.FIRE
 	var no_shot := game.next_id

@@ -14,6 +14,11 @@ const JAMMER := 4
 const TURRET := 5
 const SENSOR := 6
 const STATION := 7
+const CARGO_HARNESS := 8
+const AIRBRAKE := 9
+const TEAM_SUPPLY := 10
+const JUMP_PAD := 11
+const BARRICADE := 12
 
 ## A pack can be held, toggled, passive or placed with one press.
 enum Use { HOLD, TOGGLE, ALWAYS, DEPLOY }
@@ -27,9 +32,9 @@ var short_name := ""
 var use := Use.ALWAYS
 ## Energy a second taken while it's on.
 var drain := 0.0
-## Equipment and team limit for placement packs.
+## Equipment and placement limit for an eight-player team.
 var deploy_kind := BaseAsset.Kind.GENERATOR
-var team_limit := 0
+var limit_at_eight := 0
 
 ## Repair: health a second on yourself, and on a teammate in front of you
 ## within reach metres.
@@ -46,6 +51,10 @@ var delay_scale := 1.0
 var ammo_scale := 1.0
 ## Jammer: enemy bots don't see you past this many metres.
 var jam_sight := 0.0
+## Share of the flag and pod movement penalty still applied.
+var cargo_penalty_scale := 1.0
+## Airbrake deceleration in m/s².
+var brake_accel := 0.0
 
 
 static func make_all() -> Array[Pack]:
@@ -105,9 +114,43 @@ static func make_all() -> Array[Pack]:
 		deploy.short_name = spec[2]
 		deploy.use = Use.DEPLOY
 		deploy.deploy_kind = spec[3]
-		deploy.team_limit = spec[4]
+		deploy.limit_at_eight = spec[4]
+		list.append(deploy)
+
+	var harness := Pack.new()
+	harness.slot = CARGO_HARNESS
+	harness.name = "Cargo harness"
+	harness.short_name = "HARNESS"
+	harness.cargo_penalty_scale = 0.45
+	list.append(harness)
+
+	var brake := Pack.new()
+	brake.slot = AIRBRAKE
+	brake.name = "Airbrake pack"
+	brake.short_name = "AIRBRAKE"
+	brake.use = Use.HOLD
+	brake.drain = 30.0
+	brake.brake_accel = 52.0
+	list.append(brake)
+
+	for spec in [
+		[TEAM_SUPPLY, "Team supply pack", "SUPPLY", BaseAsset.Kind.SUPPLY_CACHE, 2],
+		[JUMP_PAD, "Jump pad pack", "JUMP PAD", BaseAsset.Kind.JUMP_PAD, 2],
+		[BARRICADE, "Barricade pack", "BARRICADE", BaseAsset.Kind.BARRICADE, 3],
+	]:
+		var deploy := Pack.new()
+		deploy.slot = spec[0]
+		deploy.name = spec[1]
+		deploy.short_name = spec[2]
+		deploy.use = Use.DEPLOY
+		deploy.deploy_kind = spec[3]
+		deploy.limit_at_eight = spec[4]
 		list.append(deploy)
 	return list
+
+
+func deploy_limit(team_size: int) -> int:
+	return ceili(team_size * limit_at_eight / 8.0)
 
 
 ## The pack in a slot, or null for Loadout.NO_PACK or an unknown slot.

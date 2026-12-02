@@ -2,8 +2,8 @@ class_name ProjectileView
 extends Node3D
 
 ## Draws every shot in flight with a MultiMesh per kind of shot (discs,
-## disc trails, chaingun tracers, grenades, mortar shells, plasma balls and
-## blaster bolts, hand grenades), so hundreds of rounds cost a draw call and
+## disc trails, tracers, shells, energy bolts and thrown grenades), so
+## hundreds of rounds cost one draw call per kind and
 ## its ink outline each. Mines, thrown or stuck, are drawn per team with a
 ## blinking light. Sniper shots are drawn as a beam by Effects. It only reads
 ## the match.
@@ -15,13 +15,16 @@ const TRAIL_LENGTH := 4.0
 const BOLT_LENGTH := 1.6
 const PLASMA_RADIUS := 0.17
 ## MultiMesh per kind of shot.
-enum Kind { DISC, TRACER, TRAIL, GRENADE, SHELL, PLASMA, BOLT, HAND_GRENADE }
+enum Kind { DISC, TRACER, TRAIL, GRENADE, SHELL, PLASMA, BOLT, HAND_GRENADE,
+	PELLET, CARBINE, FLAK, LANCE, IMPULSE, SMOKE }
 const GRENADE_COLOUR := Color(1.0, 0.82, 0.25)
 const SHELL_COLOUR := WeaponModels.SHELL
 const PLASMA_COLOUR := WeaponModels.PLASMA_GLOW
 const BOLT_COLOUR := WeaponModels.BLASTER_GLOW
 ## Kind for each weapon slot, -1 for not drawn here.
-const KINDS: Array[int] = [Kind.DISC, Kind.TRACER, Kind.GRENADE, Kind.SHELL, Kind.PLASMA, -1, Kind.BOLT, Kind.HAND_GRENADE, -1, Kind.PLASMA]
+const KINDS: Array[int] = [Kind.DISC, Kind.TRACER, Kind.GRENADE, Kind.SHELL, Kind.PLASMA, -1,
+	Kind.BOLT, Kind.HAND_GRENADE, -1, Kind.PLASMA, Kind.PELLET, Kind.CARBINE, Kind.FLAK,
+	Kind.LANCE, Kind.IMPULSE, Kind.SMOKE]
 const MAX_MINES := 128
 ## A mine's light blinks for BLINK_ON seconds every BLINK_EVERY, twice as
 ## often while it arms.
@@ -73,6 +76,18 @@ func _init() -> void:
 	var inked := Cel.material(Color.WHITE, 1.0, true, true, false, false, true)
 	var meshes: Array[Mesh] = [disc, tracer, trail, Cel.sphere(0.11, 0.22, 8), Cel.sphere(0.2, 0.4, 10), Effects.lumpy_ball(10, 5, 0.45, 2), bolt, hand_grenade_mesh()]
 	var overrides: Array = [null, null, null, Cel.glow(GRENADE_COLOUR), Cel.glow(SHELL_COLOUR), Cel.glow(PLASMA_COLOUR), null, inked]
+	var impulse := TorusMesh.new()
+	impulse.inner_radius = 0.22
+	impulse.outer_radius = 0.31
+	impulse.rings = 12
+	impulse.ring_segments = 6
+	impulse.material = Cel.glow(WeaponModels.IMPULSE_GLOW)
+	meshes.append_array([
+		_streak(0.05, WeaponModels.SCATTER_GLOW), _streak(0.054, WeaponModels.CARBINE_GLOW),
+		Cel.cylinder(0.09, 0.13, 0.39, 6), _streak(0.11, WeaponModels.LANCE_GLOW), impulse,
+		_smoke_canister(),
+	])
+	overrides.append_array([null, null, Cel.glow(WeaponModels.FLAK_GLOW), null, null, inked])
 	for k in meshes.size():
 		_views.append(_multi(meshes[k], overrides[k], MAX_SHOTS))
 	for team in 2:
@@ -80,6 +95,20 @@ func _init() -> void:
 		Cel.set_team(body, Palette.team(team))
 		_mines.append(body)
 		_blinks.append(_multi(Cel.sphere(0.045, 0.06, 8), Cel.glow(Palette.team(team).lightened(0.3)), MAX_MINES))
+
+
+static func _streak(width: float, colour: Color) -> BoxMesh:
+	var streak := BoxMesh.new()
+	streak.size = Vector3(width, width, 1.0)
+	streak.material = Cel.glow(colour)
+	return streak
+
+
+static func _smoke_canister() -> ArrayMesh:
+	var parts := [[Cel.bevel_cylinder(0.085, 0.3, 0.015, 8), Transform3D.IDENTITY, Color(WeaponModels.SMOKE_COLOUR, 0.0)]]
+	for y: float in [-0.11, 0.11]:
+		parts.append([Cel.cylinder(0.09, 0.09, 0.045, 8), Transform3D(Basis.IDENTITY, Vector3(0.0, y, 0.0)), Color(WeaponModels.DARK, 0.0)])
+	return Cel.merged(parts)
 
 
 func _multi(mesh: Mesh, material: Material, count: int) -> MultiMeshInstance3D:
@@ -151,11 +180,19 @@ func _process(_delta: float) -> void:
 					_place(Kind.TRAIL, counts, Transform3D(basis.scaled_local(Vector3(1.0, 1.0, trail_length)), at))
 				# Lies flat along its path, spinning.
 				basis = basis * Basis(Vector3.UP, shot.age * 25.0)
-			Kind.TRACER, Kind.BOLT:
-				var longest := TRACER_LENGTH if kind == Kind.TRACER else BOLT_LENGTH
+			Kind.TRACER, Kind.BOLT, Kind.PELLET, Kind.CARBINE, Kind.LANCE:
+				var longest := BOLT_LENGTH
+				match kind:
+					Kind.TRACER: longest = TRACER_LENGTH
+					Kind.PELLET: longest = 0.75
+					Kind.CARBINE: longest = 2.1
+					Kind.LANCE: longest = 4.5
 				var length := minf(longest, shot.age * shot.velocity.length())
 				basis = basis.scaled_local(Vector3(1.0, 1.0, maxf(length, 0.2)))
 				at -= dir * length * 0.5
+			Kind.IMPULSE:
+				var wide := minf(2.4, 1.0 + shot.age * 2.0)
+				basis = (basis * Basis(Vector3.RIGHT, PI * 0.5)).scaled_local(Vector3(wide, 0.7, wide))
 			_:
 				# Grenades, shells and plasma tumble as they go.
 				basis = Basis.from_euler(Vector3(shot.age * 11.0, shot.age * 7.0, 0.0))

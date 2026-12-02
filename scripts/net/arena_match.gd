@@ -30,8 +30,10 @@ static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed
 		game.add_pod(map.pod_rest(), [map.drop_point(0), map.drop_point(1)])
 	# Keep flag, station and pad IDs in the same order on both ends.
 	for team in 2:
-		for at in map.station_points(team):
-			game.add_station(team, at)
+		var stations := map.station_points(team)
+		for index in stations.size():
+			var mode := InventoryStation.Mode.INVENTORY if index == 0 else InventoryStation.Mode.REFILL
+			game.add_station(team, stations[index], 0, -1, 0, mode)
 		map.add_base_power(game, team)
 		map.add_vehicle_pads(game, team)
 	map.add_neutral_pads(game)

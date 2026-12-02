@@ -105,21 +105,31 @@ Choose any arena in `Match setup` and set `Mode` to `Capture and hold`.
 
 Stay inside a control point for three seconds with no enemies inside to take it. Your team gets a point for every five seconds it holds. Enemies in the area stop the points. The team with the most points when time runs out wins.
 
-On Nightline Foundry and Gannet Reach, turn on `Midfield ammo` to add a resupply pad. In Capture and Hold on Nightline Foundry, your team needs to hold B and keep enemies out of it to use the pad. Wait 12 seconds after a refill. Step back onto the pad to use it again. Use a base station to change your loadout or replace grenades, mines and deployables.
+On Nightline Foundry and Gannet Reach, turn on `Midfield ammo` to add an ammo pad. In Capture and Hold on Nightline Foundry, your team needs to hold B and keep enemies out of it to use the pad. Wait 12 seconds after a refill, then step back on to use it again.
 
 ### Team map and results
 
-Open the team map with M, the right stick button or `Map` on touch. Pick a teammate and a spot on the map, then press `Send waypoint`. Waypoints, team calls and control points show as icons on the HUD and the map.
+Open the team map with M, the right stick button or `Map` on touch. Pick a teammate and a spot on the map, then press `Send waypoint`. Waypoints, team calls and control points show as icons on the HUD and the map. The map also marks friendly deployed devices and dims repairable wrecks.
 
-Hold Tab or the controller's Back button for the live scoreboard, or tap `Scores` on touch. It shows team scores, player stats and online ping in milliseconds.
+Hold Tab or the controller's Back button for the live scoreboard, or tap `Scores` on touch. Both teams fit side by side, with player stats and online ping in milliseconds.
 
 Open `Match results` after the match. An assist counts if you hurt an enemy in the eight seconds before a teammate kills them. An escort counts if you're within 35 metres of a teammate when they capture the flag. A repair counts when you bring a destroyed piece of equipment back online. A pass counts when a teammate catches your pass or you hand them the flag.
 
 ### Loadouts and base equipment
 
-Light armour carries up to two weapons, medium carries three and heavy carries four. Armour determines which weapons you can take and how many grenades and mines you can carry. There are seven weapons, including the disc launcher, chaingun, sniper rifle and mortar. Change your loadout while dead or at a friendly inventory station. You can save loadouts.
+Light armour carries up to two weapons, medium carries three and heavy carries four. Armour determines which weapons you can take and how many grenades and mines you can carry. Change your loadout while dead or at a friendly inventory station. You can save loadouts.
 
-Stand on your base's powered inventory pad to heal. Knock out the enemy generator to cut power to their base. The generator powers the turrets, sensors, inventory station and vehicle pads. Use a repair pack to bring it back online. Use a deployable pack to put a field turret, sensor or inventory station on clear ground. Field equipment has its own power.
+The scattergun is for close range. The burst carbine fires in three-round bursts. Medium and heavy armour can carry the flak launcher, whose shells burst near airborne enemies. Heavy armour can carry the hull lance. Hold Fire to charge its anti-vehicle shot. The impulse launcher shoves enemies off their line, and the smoke projector obscures sight for both teams.
+
+At your base, the diamond marks the inventory pad. Change your kit there, then step onto the refill pad marked with a cross to restock ammo, grenades, mines and deployable packs. Stay on the refill pad to heal. Knock out the enemy generator to cut power to their turrets, sensors, base pads and vehicle pads. Use a repair pack to bring it back online. Field equipment has its own power.
+
+- Cargo harness makes it easier to ski and jet uphill while carrying a flag or pod.
+- Hold your pack control in the air to slow down with the Airbrake pack. It uses jet energy.
+- The Team supply pack sets down a cache with three ammo refills. Walk up to a friendly cache to top up your weapons.
+- The Jump pad pack places a pad facing the way you look. Step onto a friendly pad to launch in that direction.
+- The Barricade pack sets down cover that blocks shots and blasts. Either team can break it.
+
+Loadout shows the selected device's count and team limit, and the HUD shows it for the pack you carry. A readout of 3/4 means your team has deployed three and can place one more. Repairable wrecks count toward the limit. Deployment limits use your team's roster, including bots. At eight players per side, each team can place two turrets, sensors, caches and jump pads, three barricades and one inventory station. Smaller teams get a rounded-up share of those limits. A 16-player team gets twice as many.
 
 ### Vehicles
 
@@ -178,7 +188,7 @@ Upgrade the game and the server together, since the list only shows servers runn
 | Use pack or place equipment | E, or G to place | X | PACK or PLACE |
 | Grenade and mine | F and C | D-pad left and right | GREN and MINE |
 | Pass the flag or let go of a tow | X | D-pad down | PASS or RELEASE |
-| Loadout | I or B | Back | LOADOUT |
+| Loadout | I or B | Left stick button | LOADOUT |
 | Board or exit | R | B | BOARD or EXIT |
 | Unfold or fold a Dray, pick a respawn | E or G, and E while dead | X | DEPLOY or FOLD, and SPAWN |
 | Team map | M | Right stick button | MAP |
@@ -190,7 +200,7 @@ Choose how the touch controls work under `Touch scheme` in `Settings`.
 
 - `Jet button`, the default. The stick moves you, and JUMP, JET and FIRE sit together on the right. One thumb can slide between them.
 - `Stick and button`. The same, and you can also jet by double-tapping and holding the stick or pushing it past its ring.
-- `Two thumbs`. The stick does all your moving. Push it past its ring to jet and flick it up to jump, and you ski by yourself. Hold your right thumb still for a moment to fire while you aim, except with the sniper rifle and plasma gun. With the disc, grenade launcher or mortar, FIRE shoots when you let go. Swipe along the strip above FIRE to change weapon.
+- `Two thumbs`. The stick does all your moving. Push it past its ring to jet and flick it up to jump, and you ski by yourself. Hold your right thumb still for a moment to fire while you aim, except with the sniper rifle and plasma gun. With the disc, grenade launcher, mortar, flak launcher or smoke projector, FIRE shoots when you let go. Swipe along the strip above FIRE to change weapon.
 
 The stick starts where your thumb lands in the left 30% of the screen, or the right 30% when the layout is swapped. A touch anywhere else that misses the buttons aims, so either thumb can aim.
 
@@ -201,6 +211,16 @@ The buttons sit at thumb height, about halfway up the sides. Turn on `Low button
 Open `Settings` to change look speed for each input. Set the view distance, render scale, outlines, ski lines and wind streaks there too. There are separate volume controls for effects, voices and music.
 
 ## What's new
+
+New in 0.20.0
+
+- Six new weapons. The scattergun and burst carbine cover close and medium range, the flak launcher and hull lance take on aircraft and vehicles, and the impulse launcher and smoke projector help your team get through.
+- Five new packs. Carry a flag or pod uphill with a Cargo harness, slow a landing with the Airbrake, or put down a team supply cache, jump pad or barricade.
+- Deployment limits scale with team size. Loadout and the HUD show how many devices are out, and the team map marks friendly gear and repairable wrecks.
+- The diamond pad changes your loadout. The cross pad restocks and heals you. If Loadout is open when your respawn comes due, you come back when you close it.
+- The live scoreboard shows both teams side by side, with all 32 players visible in 16v16. On a controller, hold Back for Scores and click the left stick for Loadout.
+- The Needlewing camera follows the seat smoothly when you turn or climb.
+- Online play requires matching 0.20.0 clients and dedicated servers.
 
 New in 0.19.1
 

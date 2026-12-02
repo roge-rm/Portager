@@ -20,8 +20,8 @@ extends Control
 ## past its ring and jumps on a quick flick up, and skiing is automatic. JET
 ## and JUMP only show as UP and DOWN in a flying vehicle. The right thumb
 ## aims anywhere on the right, and a look touch held still for
-## HOLD_FIRE_SECONDS fires until it lifts. FIRE fires on release with the
-## disc, grenade launcher and mortar, and while held with the rest. The weapon
+## HOLD_FIRE_SECONDS fires until it lifts. Depending on the weapon, FIRE
+## fires on release or while held. The weapon
 ## button is a strip above FIRE: swipe left or right for the previous or next
 ## weapon, or tap for the next. PACK, GREN and MINE sit in a row above it.
 ## Sizes are design pixels on a 390 pixel high screen (InkUi), scaled by the
@@ -156,7 +156,7 @@ const RELEASE_FIRE_SECONDS := 0.3
 ## Weapons a still look touch doesn't fire, see hold_fires_weapon().
 const HOLD_FIRE_SKIPS := [Weapon.SNIPER, Weapon.PLASMA]
 ## Weapons the FIRE button fires on release with Settings.TWO_THUMBS.
-const RELEASE_WEAPONS := [Weapon.DISC, Weapon.GRENADE_LAUNCHER, Weapon.MORTAR]
+const RELEASE_WEAPONS := [Weapon.DISC, Weapon.GRENADE_LAUNCHER, Weapon.MORTAR, Weapon.FLAK_LAUNCHER, Weapon.SMOKE_PROJECTOR]
 ## Buttons sent for one tick per tap.
 const PULSES := PlayerCommand.NEXT_WEAPON | PlayerCommand.GRENADE | PlayerCommand.MINE | PlayerCommand.BOARD | PlayerCommand.PASS
 ## Buttons held while touched and also sent for a tick on the tap, so a
@@ -540,8 +540,7 @@ func _press(index: int, at: Vector2) -> void:
 			_holds[index] = {"from": at, "since": _clock, "far": false, "fires": false}
 
 
-## Whether FIRE fires on release now: on foot with the disc, grenade
-## launcher or mortar in hand.
+## Whether FIRE fires on release with this weapon while on foot.
 func fires_on_release() -> bool:
 	return soldier != null and soldier.vehicle_id == 0 and RELEASE_WEAPONS.has(soldier.weapon_slot())
 
