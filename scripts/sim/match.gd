@@ -37,6 +37,11 @@ const MINE_TRIGGER := 2.5
 const MINE_SPLASH_TRIGGER := 2.0
 ## Half angle in radians around where you look that a repair pack reaches.
 const REPAIR_CONE := 0.9
+## Ticks at the start of a match when everyone can look and change loadout
+## but can't move, fire or score.
+const COUNTDOWN_TICKS := 3 * 60
+## How long overtime runs before it's a draw, in seconds.
+const OVERTIME_SECONDS := 180.0
 
 signal fired(soldier_id: int, weapon: int)
 ## A soldier took damage. from is where it came from: the blast or the shooter.
@@ -77,6 +82,8 @@ signal flag_passed(team: int, from_id: int, to_id: int)
 signal flag_captured(team: int, soldier_id: int)
 ## winner is a team, or -1 for a draw.
 signal match_over(winner: int)
+## Time ran out with the scores level, so the next score wins.
+signal overtime_started
 ## A soldier stepped onto one of its team's inventory stations, and a station
 ## put a loadout on a soldier or restocked it.
 signal station_entered(station_id: int, soldier_id: int)
@@ -137,6 +144,12 @@ var sensed: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]
 var scores: Array[int] = [0, 0]
 var time_left := 0.0
 var over := false
+## The last tick of the start countdown, or 0 for none. Ticks up to and
+## including it are held (see counting_down()).
+var countdown_end := 0
+## Time ran out level: time_left counts down the overtime and the next score
+## wins.
+var overtime := false
 ## The winning team, or -1 for a draw, once the match is over.
 var winner := -1
 ## The map's chunked ground, if it has one. Its collision is kept under the
@@ -181,19 +194,24 @@ func step(delta: float) -> void:
 		_profiled_step(delta)
 		return
 	tick += 1
+	var holding := tick <= countdown_end
 	world_state.step(tick)
 	var ids := entities.keys()
 	ids.sort()
 	if terrain != null:
 		_keep_terrain_collision(ids)
 	_step_waypoints()
-	if bots != null:
+	if bots != null and not holding:
 		bots.run_bots(delta)
 	for id: int in ids:
 		var source: CommandSource = sources.get(id)
 		var command := source.make_command(delta) if source != null else PlayerCommand.new()
+		if holding:
+			command = command.held()
 		_apply_order(id, command)
 		_move_soldier(entities[id], command, delta)
+	if holding:
+		_wear_chosen_loadouts(ids)
 	_step_wear(ids)
 	_step_fleet(delta)
 	_step_stations(delta, ids)
@@ -201,7 +219,8 @@ func step(delta: float) -> void:
 	_step_projectiles(delta)
 	_step_mines(delta)
 	_step_field_gear(ids)
-	_step_objectives(delta)
+	if not holding:
+		_step_objectives(delta)
 	_step_fields()
 	_step_sensors()
 
@@ -210,6 +229,7 @@ func step(delta: float) -> void:
 func _profiled_step(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	tick += 1
+	var holding := tick <= countdown_end
 	world_state.step(tick)
 	var ids := entities.keys()
 	ids.sort()
@@ -219,7 +239,7 @@ func _profiled_step(delta: float) -> void:
 	Prof.add("terrain_collision", Time.get_ticks_usec() - t)
 	t = Time.get_ticks_usec()
 	_step_waypoints()
-	if bots != null:
+	if bots != null and not holding:
 		bots.run_bots(delta)
 	Prof.add("bots", Time.get_ticks_usec() - t)
 	for id: int in ids:
@@ -227,10 +247,14 @@ func _profiled_step(delta: float) -> void:
 		t = Time.get_ticks_usec()
 		var command := source.make_command(delta) if source != null else PlayerCommand.new()
 		Prof.add("bots" if source is BotBrain else "other_sources", Time.get_ticks_usec() - t)
+		if holding:
+			command = command.held()
 		_apply_order(id, command)
 		t = Time.get_ticks_usec()
 		_move_soldier(entities[id], command, delta)
 		Prof.add("soldier_sim", Time.get_ticks_usec() - t)
+	if holding:
+		_wear_chosen_loadouts(ids)
 	_step_wear(ids)
 	t = Time.get_ticks_usec()
 	_step_fleet(delta)
@@ -246,11 +270,35 @@ func _profiled_step(delta: float) -> void:
 	_step_mines(delta)
 	_step_field_gear(ids)
 	t = Time.get_ticks_usec()
-	_step_objectives(delta)
+	if not holding:
+		_step_objectives(delta)
 	Prof.add("flags", Time.get_ticks_usec() - t)
 	_step_fields()
 	_step_sensors()
 	Prof.add("tick", Time.get_ticks_usec() - t0)
+
+
+## Holds everyone still for COUNTDOWN_TICKS from now.
+func start_countdown() -> void:
+	countdown_end = tick + COUNTDOWN_TICKS
+
+
+## True while the next tick is still in the start countdown.
+func counting_down() -> bool:
+	return tick < countdown_end
+
+
+## Ticks of the start countdown still to run.
+func countdown_left() -> int:
+	return maxi(countdown_end - tick, 0)
+
+
+## In the countdown a new loadout is worn at once, wherever you stand.
+func _wear_chosen_loadouts(ids: Array) -> void:
+	for id: int in ids:
+		var who := soldier(id)
+		if who != null and not who.dead and who.vehicle_id == 0 and not who.next_loadout.equals(who.loadout):
+			who.set_loadout(who.next_loadout)
 
 
 func _apply_order(id: int, command: PlayerCommand) -> void:
@@ -1032,6 +1080,7 @@ func _refill_ammo(station: InventoryStation, who: Soldier) -> void:
 ## Starts the match clock again with the time limit in the settings.
 func start_clock() -> void:
 	time_left = settings.time_limit
+	overtime = false
 
 
 func carried_flag(soldier_id: int) -> Flag:
@@ -1195,7 +1244,15 @@ func _step_flags(delta: float) -> void:
 
 func _step_clock(delta: float) -> void:
 	time_left = maxf(time_left - delta, 0.0)
-	if time_left <= 0.0:
+	if time_left > 0.0:
+		return
+	if overtime:
+		_end(-1)
+	elif scores[0] == scores[1] and settings.overtime and hold_points.is_empty():
+		overtime = true
+		time_left = OVERTIME_SECONDS
+		overtime_started.emit()
+	else:
 		_end(-1 if scores[0] == scores[1] else (0 if scores[0] > scores[1] else 1))
 
 
@@ -1466,7 +1523,7 @@ func _capture(flag: Flag, carrier: Soldier) -> void:
 	if assist != 0 and assist != carrier.entity_id:
 		results.add(self, assist, MatchResults.Stat.ASSISTS)
 	flag_captured.emit(carrier.team, carrier.entity_id)
-	if scores[carrier.team] >= settings.capture_limit:
+	if overtime or scores[carrier.team] >= settings.capture_limit:
 		_end(carrier.team)
 
 
@@ -2049,6 +2106,8 @@ func get_state(include_sources := true, world_delta := false) -> Dictionary:
 		"time_left": time_left,
 		"over": over,
 		"winner": winner,
+		"countdown_end": countdown_end,
+		"overtime": overtime,
 		"stands": stands.duplicate(),
 		"drops": drops.duplicate(),
 		"flags": flag_states,
@@ -2106,6 +2165,8 @@ func set_state(state: Dictionary) -> void:
 	time_left = state.time_left
 	over = state.over
 	winner = state.winner
+	countdown_end = state.get("countdown_end", 0)
+	overtime = state.get("overtime", false)
 	for team: int in state.stands:
 		stands[team] = state.stands[team]
 	var drop_states: Dictionary = state.get("drops", {})

@@ -534,7 +534,7 @@ func _situation() -> Dictionary:
 			runner = true
 	return {
 		"diff": game.scores[team] - game.scores[1 - team] if game.scores.size() > 1 else 0,
-		"late": game.settings.time_limit > 0.0 and game.time_left < game.settings.time_limit * LATE,
+		"late": game.overtime or (game.settings.time_limit > 0.0 and game.time_left < game.settings.time_limit * LATE),
 		"own_taken": own != null and own.mode == Flag.Mode.CARRIED,
 		"we_carry": theirs != null and theirs.mode == Flag.Mode.CARRIED,
 		"runner": runner,
@@ -555,7 +555,7 @@ func _haul_situation() -> Dictionary:
 		holder = hull.team if hull != null else -1
 	return {
 		"diff": game.scores[team] - game.scores[1 - team],
-		"late": game.settings.time_limit > 0.0 and game.time_left < game.settings.time_limit * LATE,
+		"late": game.overtime or (game.settings.time_limit > 0.0 and game.time_left < game.settings.time_limit * LATE),
 		"pod_ours": holder == team,
 		"pod_theirs": holder == 1 - team,
 		"pod_loose": pod.mode == Flag.Mode.DROPPED,
@@ -1860,7 +1860,7 @@ func _raid_allowed() -> bool:
 		return false
 	if brains().size() < RAID_TEAM or not game.powered(1 - team):
 		return false
-	var late := game.settings.time_limit > 0.0 and game.time_left < game.settings.time_limit * LATE
+	var late := game.overtime or (game.settings.time_limit > 0.0 and game.time_left < game.settings.time_limit * LATE)
 	return not (late and game.scores[team] < game.scores[1 - team])
 
 

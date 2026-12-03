@@ -37,6 +37,7 @@ var hold := false
 var haul := false
 var resupply := false
 var classic_flag := false
+var overtime := true
 var game_port := MatchProtocol.GAME_PORT
 var discovery_port := MatchProtocol.DISCOVERY_PORT
 var web_port := MatchProtocol.WEB_PORT
@@ -66,6 +67,7 @@ func _ready() -> void:
 	_apply_rotation(rotation.current())
 	resupply = OS.get_environment("PORTAGER_MIDFIELD_RESUPPLY") == "1"
 	classic_flag = OS.get_environment("PORTAGER_CLASSIC_FLAG") == "1"
+	overtime = OS.get_environment("PORTAGER_OVERTIME") != "0"
 	teams = _setting("TEAM_SIZE", 8, 1, MatchProtocol.MAX_TEAM_SIZE)
 	minutes = _setting("MINUTES", 20, 1, 60)
 	captures = _setting("CAPTURES", 5, 1, 20)
@@ -122,8 +124,9 @@ func _new_round() -> void:
 		rotation.align(map_name, mode)
 	map = GameMap.make(map_name)
 	add_child(map)
-	game = ArenaMatch.make(self, map, minutes, captures, epoch, maxi(8, teams), hold, resupply, classic_flag, haul)
+	game = ArenaMatch.make(self, map, minutes, captures, epoch, maxi(8, teams), hold, resupply, classic_flag, haul, overtime)
 	game.running = false
+	game.start_countdown()
 	director = BotDirector.new(game, map.route_graph)
 	for team in 2:
 		for index in teams:

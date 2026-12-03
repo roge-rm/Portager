@@ -46,6 +46,7 @@ In `.env` the names have no prefix. When running the server or dashboard directl
 | `CAPTURES` | 5 | Captures or hauls to win, from 1 to 20. |
 | `MIDFIELD_RESUPPLY` | 0 | Set to 1 for the ammo pad on Nightline Foundry and Gannet Reach. |
 | `CLASSIC_FLAG` | 0 | Set to 1 so a carried flag or pod adds no weight. |
+| `OVERTIME` | 1 | Set to 0 so a level CTF or Haul match ends in a draw at time. |
 | `GAME_PORT` | 27300 | UDP game port. |
 | `DISCOVERY_PORT` | 27301 | UDP LAN discovery port. |
 | `WS_PORT` | 27302 | TCP WebSocket port. |
@@ -70,6 +71,8 @@ Set `MODE=hold` for Capture and Hold. The round runs for `MINUTES`, and the team
 Set `MODE=haul` for Haul. One cargo pod waits in midfield, and either team can take it. Bring it to the other team's drop to score. The pod comes back to midfield 10 seconds after a haul, and a dropped pod goes back after 30 seconds. `CAPTURES` sets the hauls to win. On the test map, which has no pod and drop sites, the pod starts in the middle and the drops are at the flag stands.
 
 Carrying a flag or the pod adds weight, which slows jetting and climbing and speeds up downhill skiing, most for light armour. Set `CLASSIC_FLAG=1` to turn that off.
+
+Each round starts with a 3 second countdown, when players can look round and change loadout but can't move or fire. When time runs out in CTF or Haul with the scores level, the round goes to overtime: the next capture or haul wins, and after 3 more minutes it's a draw. Capture and hold has no overtime.
 
 ## Ports
 

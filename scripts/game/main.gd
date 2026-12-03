@@ -13,6 +13,8 @@ extends Node
 const MENU_SCENE := "res://scenes/menu.tscn"
 
 var setup: MatchSetup
+## The GameMap.NAMES entry being played.
+var map_name := ""
 var map: GameMap
 var game: Match
 var input: LocalInput
@@ -49,6 +51,7 @@ func _ready() -> void:
 		ladder_round = BotLadder.active
 		setup = BotLadder.match_setup(ladder_round)
 		selected = setup.map
+	map_name = selected
 	map = GameMap.make(selected)
 	add_child(map)
 	map.set_view_distance(Settings.view_distance)
@@ -65,7 +68,10 @@ func _ready() -> void:
 		match_seed = setup.seed
 		if match_seed == MatchSetup.RANDOM_SEED:
 			match_seed = MatchSetup.forced_seed if MatchSetup.forced_seed != MatchSetup.RANDOM_SEED else randi_range(1, 0x7fffffff)
-	game = ArenaMatch.make(self, map, minutes, captures, match_seed, 8, hold, resupply, classic_flag, haul)
+	game = ArenaMatch.make(self, map, minutes, captures, match_seed, 8, hold, resupply, classic_flag, haul, setup.overtime)
+	# Online the countdown comes from the server's snapshot.
+	if connection == null:
+		game.start_countdown()
 	game.match_over.connect(_on_match_over)
 	input = LocalInput.new()
 	add_child(input)
@@ -107,7 +113,9 @@ func _ready() -> void:
 	audio.watch(game, player, map, replica)
 	if replica != null:
 		camera.view_model.watch_replica(replica)
-	Sound.event("match_start")
+	# After a countdown the HUD plays it as the countdown ends.
+	if not game.counting_down():
+		Sound.event("match_start")
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -116,6 +124,7 @@ func _ready() -> void:
 	hud.input = input
 	hud.watch(game)
 	hud.restart_requested.connect(restart)
+	hud.next_map_requested.connect(next_map)
 	hud.menu_requested.connect(quit_to_menu)
 	layer.add_child(hud)
 	menu = OrderMenu.new()
@@ -186,6 +195,8 @@ func _ready() -> void:
 	pause_menu.restart_pressed.connect(restart)
 	pause_menu.quit_pressed.connect(quit_to_menu)
 	pause_menu.settings.changed.connect(apply_settings)
+	if ladder_round != BotLadder.Round.NONE:
+		hud.hide_next_map()
 	if replica != null:
 		replica.client.arena_ready()
 		hud.online_round()
@@ -294,12 +305,12 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## Opens the loadout screen while you're dead or on one of your stations.
-## Your soldier stands still while it's open.
+## Opens the loadout screen while you're dead, on one of your stations or
+## in the start countdown. Your soldier stands still while it's open.
 func open_loadout() -> void:
 	if loadout_screen.visible or game.over or pause_menu.visible or team_map.visible or scoreboard.visible:
 		return
-	if not player.dead and game.station_under(player) == null:
+	if not player.dead and game.station_under(player) == null and not game.counting_down():
 		return
 	if menu.visible:
 		menu.close()
@@ -335,8 +346,9 @@ func _process(delta: float) -> void:
 		if _scoreboard_refresh <= 0.0:
 			_scoreboard_refresh = 0.25
 			scoreboard.refresh()
-	# It closes once you're back to life off a station, or pushed off one.
-	if loadout_screen != null and loadout_screen.visible and (game.over or (not player.dead and game.station_under(player) == null)):
+	# It closes once you're back to life off a station, or pushed off one, or
+	# the countdown ends away from one.
+	if loadout_screen != null and loadout_screen.visible and (game.over or (not player.dead and game.station_under(player) == null and not game.counting_down())):
 		loadout_screen.close()
 
 
@@ -419,6 +431,22 @@ func restart() -> void:
 	get_tree().reload_current_scene()
 
 
+## Starts again with the same setup on the next map in GameMap.NAMES, and
+## saves that map as the setup's choice.
+func next_map() -> void:
+	if replica != null or ladder_round != BotLadder.Round.NONE:
+		return
+	var next := setup.duplicate()
+	next.map = GameMap.NAMES[(GameMap.NAMES.find(map_name) + 1) % GameMap.NAMES.size()]
+	if next.map not in GameMap.RESUPPLY_ARENAS:
+		next.resupply = false
+	if GameMap.chosen != "":
+		GameMap.chosen = next.map
+	next.save()
+	MatchSetup.current = next
+	restart()
+
+
 func quit_to_menu() -> void:
 	if OnlineClient.active != null:
 		OnlineClient.active.stop()
@@ -452,5 +480,9 @@ func _exit_tree() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if game.over and not results_board.visible and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
+	if not game.over or results_board.visible or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode == KEY_R:
 		restart()
+	elif event.physical_keycode == KEY_N and hud.next_map_shown():
+		next_map()

@@ -54,6 +54,16 @@ func has(button: int) -> bool:
 	return buttons & button != 0
 
 
+## A copy that only looks, changes loadout, switches weapon and gives orders,
+## for the start countdown.
+func held() -> PlayerCommand:
+	var still := duplicate()
+	still.move = Vector2.ZERO
+	still.buttons &= NEXT_WEAPON | PREV_WEAPON
+	still.board_id = 0
+	return still
+
+
 func duplicate() -> PlayerCommand:
 	return PlayerCommand.from_dict(to_dict())
 

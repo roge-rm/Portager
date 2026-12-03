@@ -119,8 +119,12 @@ func _run() -> void:
 	checks.check(battle.bots.skill_levels == [BotDirector.NORMAL, BotDirector.NORMAL], "the Haul opponents are Normal")
 	game.time_left = 0.0
 	game._step_clock(0.0)
+	checks.check(game.overtime and not game.over, "a Haul round that times out level goes to overtime")
+	checks.check(not battle.hud.next_map_shown(), "a ladder round has no Next map")
+	game.time_left = 0.0
+	game._step_clock(0.0)
 	checks.check(game.over and game.scores == [0, 0] and BotLadder.completed() == BotLadder.Round.HOLD,
-		"a Haul round that times out with no hauls is a draw and doesn't clear it")
+		"a Haul round with no hauls by the end of overtime is a draw and doesn't clear it")
 	battle.hud._restart_button.pressed.emit()
 	await scene_changed
 	battle = current_scene

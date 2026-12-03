@@ -25,6 +25,9 @@ var flag_touch_range := 1.6
 var stand_touch_range := 2.2
 ## A carried flag adds no weight, as in plain Tribes CTF.
 var classic_flag := false
+## CTF and Haul: time out with the scores level plays on until the next
+## score, or a draw after Match.OVERTIME_SECONDS. Hold never has it.
+var overtime := false
 ## Haul: seconds after a haul before the pod comes back to its site. A
 ## dropped pod goes back after flag_return_time, like a flag.
 var pod_respawn_time := 10.0

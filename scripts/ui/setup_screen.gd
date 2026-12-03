@@ -17,6 +17,7 @@ var _rows: VBoxContainer
 var _supply_row: Control
 var _flag_row: Control
 var _captures_row: Control
+var _overtime_row: Control
 
 
 func _init() -> void:
@@ -75,6 +76,7 @@ func _update_mode_rows() -> void:
 	_supply_row.visible = setup.map in GameMap.RESUPPLY_ARENAS
 	_captures_row.visible = not setup.hold
 	_flag_row.visible = not setup.hold
+	_overtime_row.visible = not setup.hold
 	(_captures_row.get_child(0) as Label).text = "Hauls to win" if setup.haul else "Captures to win"
 
 
@@ -116,4 +118,5 @@ func _build() -> void:
 		captures.append(str(n))
 	_captures_row = _row("Captures to win", captures, MenuKit.nearest(MatchSetup.CAPTURE_LIMITS, setup.capture_limit), "capture_limit", MatchSetup.CAPTURE_LIMITS)
 	_flag_row = _row("Classic flag", ["Off", "On"], int(setup.classic_flag), "classic_flag", [false, true])
+	_overtime_row = _row("Overtime", ["Off", "On"], int(setup.overtime), "overtime", [false, true])
 	_update_mode_rows()

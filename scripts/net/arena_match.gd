@@ -2,11 +2,12 @@ class_name ArenaMatch
 extends RefCounted
 
 
-static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed := 1, spawn_count := 8, hold := false, resupply := false, classic_flag := false, haul := false) -> Match:
+static func make(parent: Node, map: GameMap, minutes: float, captures: int, seed := 1, spawn_count := 8, hold := false, resupply := false, classic_flag := false, haul := false, overtime := true) -> Match:
 	var game := Match.new(seed)
 	game.settings.time_limit = minutes * 60.0
 	game.settings.capture_limit = captures
 	game.settings.classic_flag = classic_flag
+	game.settings.overtime = overtime
 	game.start_clock()
 	game.terrain = map.terrain
 	game.arena = map

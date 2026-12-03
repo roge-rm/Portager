@@ -253,7 +253,7 @@ func run_bots(delta: float) -> void:
 	_delta = delta
 	if game.tick % WORN_TICKS == 0:
 		_refresh_worn()
-	if game.tick % WORN_TICKS == 0 or game.tick == 1:
+	if game.tick % WORN_TICKS == 0 or game.tick == game.countdown_end + 1:
 		_refresh_flooded()
 	var prof_t := Time.get_ticks_usec() if Prof.on else 0
 	for other in soldiers():

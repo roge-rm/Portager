@@ -15,6 +15,7 @@ extends Control
 ## controls show, the feed and the weapon line keep clear of them.
 
 signal restart_requested
+signal next_map_requested
 signal menu_requested
 ## The LOADOUT button under the respawn count, to pick what you respawn in.
 signal loadout_requested
@@ -74,6 +75,12 @@ var _end_band: MenuKit.Band
 var _end_score: Label
 var _ladder_status: Label
 var _restart_button: Button
+var _next_map_button: Button
+var _again_row: HBoxContainer
+## The countdown number last shown, to play a sound as it changes. -1 before
+## the first frame.
+var _countdown_shown := -1
+var _overtime_heard := false
 var _end_menu_button: Button
 var _results_button: Button
 var _map_button: Button
@@ -128,8 +135,8 @@ func _init(ladder_run := false) -> void:
 	_make_end_card(ladder_run)
 
 
-## The results: a cream card titled with the winner, the score, Restart and
-## Main menu, over the game dimmed.
+## The results: a cream card titled with the winner, the score, Restart,
+## Next map and Main menu, over the game dimmed.
 func _make_end_card(ladder_run: bool) -> void:
 	_end = Control.new()
 	_end.name = "MatchOver"
@@ -153,8 +160,21 @@ func _make_end_card(ladder_run: bool) -> void:
 		box.add_child(_ladder_status)
 	_results_button = MenuKit.button("Match results", results_requested.emit, MenuKit.BUTTON_SIZE)
 	box.add_child(_results_button)
+	_again_row = HBoxContainer.new()
+	_again_row.add_theme_constant_override("separation", MenuKit.pxi(8))
+	box.add_child(_again_row)
 	_restart_button = MenuKit.button("Restart (R)", restart_requested.emit, MenuKit.BUTTON_SIZE, false, true)
-	box.add_child(_restart_button)
+	_restart_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_again_row.add_child(_restart_button)
+	_next_map_button = MenuKit.button("Next map (N)", next_map_requested.emit, MenuKit.BUTTON_SIZE)
+	_next_map_button.name = "NextMap"
+	_next_map_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_again_row.add_child(_next_map_button)
+	var wide := maxf(_restart_button.custom_minimum_size.x, _next_map_button.custom_minimum_size.x)
+	_restart_button.custom_minimum_size.x = wide
+	_next_map_button.custom_minimum_size.x = wide
+	if ladder_run:
+		hide_next_map()
 	var menu_title := "Bot ladder" if ladder_run else "Main menu"
 	_end_menu_button = MenuKit.button(menu_title, menu_requested.emit, MenuKit.BUTTON_SIZE, true)
 	box.add_child(_end_menu_button)
@@ -162,6 +182,16 @@ func _make_end_card(ladder_run: bool) -> void:
 
 func online_round() -> void:
 	_restart_button.hide()
+	hide_next_map()
+	_again_row.hide()
+
+
+func hide_next_map() -> void:
+	_next_map_button.hide()
+
+
+func next_map_shown() -> bool:
+	return _next_map_button.is_visible_in_tree()
 
 
 func show_ladder_clear(words: String) -> void:
@@ -172,6 +202,7 @@ func show_ladder_clear(words: String) -> void:
 ## Listens to a match for hits and kills.
 func watch(value: Match) -> void:
 	game = value
+	_overtime_heard = game.overtime
 	game.damaged.connect(_on_damaged)
 	game.vehicle_crashed.connect(_on_vehicle_crashed)
 	game.shield_hit.connect(_on_shield_hit)
@@ -390,6 +421,8 @@ func _process(delta: float) -> void:
 		return
 	if game != null and not game.over:
 		_hear_team_calls()
+	if game != null:
+		_hear_match_clock()
 	# Counted down and dropped in place, with no new arrays each frame.
 	for k in range(_lines.size() - 1, -1, -1):
 		_lines[k].left -= delta
@@ -413,8 +446,8 @@ func _process(delta: float) -> void:
 		_hurts[k].left -= delta
 		if _hurts[k].left <= 0.0:
 			_hurts.remove_at(k)
-	# Shown while dead and while on one of your stations.
-	var show_loadout := soldier.dead or (game != null and game.station_under(soldier) != null)
+	# Shown while dead, on one of your stations or in the start countdown.
+	var show_loadout := soldier.dead or (game != null and (game.station_under(soldier) != null or game.counting_down()))
 	show_loadout = show_loadout and (game == null or not game.over)
 	_map_button.visible = device == LocalInput.Device.TOUCH and game != null and game.arena != null and not game.over
 	_scores_button.visible = _map_button.visible
@@ -449,6 +482,26 @@ func _process(delta: float) -> void:
 		spawn_button.size = spawn_button.get_combined_minimum_size()
 		spawn_button.position = Vector2((size.x - spawn_button.size.x) * 0.5, loadout_button.position.y + loadout_button.size.y + 10.0 * _u())
 	queue_redraw()
+
+
+## The countdown beeps for 3, 2 and 1, the start sound as it ends, and a
+## sting when overtime starts.
+func _hear_match_clock() -> void:
+	var left := countdown_number()
+	if left != _countdown_shown:
+		if left > 0:
+			Sound.event("countdown")
+		elif _countdown_shown > 0:
+			Sound.event("match_start")
+		_countdown_shown = left
+	if game.overtime and not _overtime_heard and not game.over:
+		Sound.event("match_start")
+	_overtime_heard = game.overtime
+
+
+## The number the countdown shows, 3, 2 or 1, or 0 once it's over.
+func countdown_number() -> int:
+	return ceili(game.countdown_left() / float(Engine.physics_ticks_per_second))
 
 
 ## Where you'll respawn: an open Dray's hull id or 0 for the base, from the
@@ -595,6 +648,17 @@ func _draw() -> void:
 		_banner(notice_area, words, 20, alpha)
 	if soldier.dead:
 		_banner(respawn_area, respawn, 26, 1.0)
+	if game != null and game.counting_down():
+		_draw_countdown(u, centre)
+
+
+## The countdown number in a cream box above the crosshair.
+func _draw_countdown(u: float, centre: Vector2) -> void:
+	var number := str(maxi(countdown_number(), 1))
+	var side := 84.0 * u
+	var rect := Rect2(Vector2(centre.x - side * 0.5, size.y * 0.3 - side * 0.5), Vector2(side, side))
+	InkUi.box(self, rect, InkUi.CREAM, maxf(3.0, 3.0 * u))
+	InkUi.centred(self, rect.get_center(), number, InkUi.Face.BLACK, _px(60), InkUi.INK)
 
 
 func _banner_rect(at: Vector2, words: String, font_size: int) -> Rect2:
@@ -610,6 +674,8 @@ func _banner(rect: Rect2, words: String, font_size: int, alpha: float) -> void:
 
 
 func _clock_text() -> String:
+	if game.overtime:
+		return "OVERTIME"
 	var seconds := ceili(game.time_left)
 	return "%d:%02d" % [seconds / 60, seconds % 60]
 
@@ -637,7 +703,7 @@ func _status_line() -> String:
 		return "Your team is towing their flag"
 	if own != null and own.mode == Flag.Mode.DROPPED:
 		return "Your flag is down"
-	return "First to %d" % game.settings.capture_limit
+	return _to_win()
 
 
 func _haul_status() -> String:
@@ -656,6 +722,12 @@ func _haul_status() -> String:
 			return "The pod is loose"
 		Flag.Mode.GONE:
 			return "Pod back in %d" % ceili(pod.return_in)
+	return _to_win()
+
+
+func _to_win() -> String:
+	if game.overtime:
+		return "Next haul wins" if game.haul() else "Next capture wins"
 	return "First to %d" % game.settings.capture_limit
 
 

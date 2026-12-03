@@ -284,6 +284,9 @@ func _match() -> void:
 	root.add_child(main)
 	await ticks(60)
 	var game: Match = main.game
+	checks.check(game.countdown_end == Match.COUNTDOWN_TICKS and main.hud.countdown_number() in [1, 2, 3], "a match from the menu starts with the countdown (%d at tick %d)" % [main.hud.countdown_number(), game.tick])
+	while game.counting_down():
+		await ticks(1)
 	checks.check(main.map is TestMap, "the chosen map loads")
 	checks.check(main.game.fleet.hulls.size() == 10, "the Test map spawns all five vehicles for each team")
 	checks.check(main.player.team == 1 and game.entities.size() == 8, "you're on the chosen team with 2 and 5 bots (%d soldiers)" % game.entities.size())
@@ -414,6 +417,13 @@ func _match() -> void:
 	command = main.input.make_command(1.0 / 60.0)
 	Input.action_release("move_forward")
 	checks.check(command.buttons & PlayerCommand.SKI == 0, "and doesn't with it off")
+	main.hud._on_match_over(-1)
+	await ticks(2)
+	var next_button: Button = main.hud._next_map_button
+	var again: Button = main.hud._restart_button
+	checks.check(main.hud.next_map_shown() and next_button.focus_mode == Control.FOCUS_ALL
+		and absf(next_button.global_position.y - again.global_position.y) < 1.0 and next_button.global_position.x > again.global_position.x,
+		"the end card offers Next map beside Restart")
 	main.free()
 	MatchSetup.current = MatchSetup.new()
 

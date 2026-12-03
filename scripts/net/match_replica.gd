@@ -214,6 +214,8 @@ func _confirmed_prediction(batch: Dictionary, index: int, weapon: int) -> bool:
 func _predict(command: PlayerCommand) -> int:
 	if player.dead:
 		return -1
+	if game.counting_down():
+		command = command.held()
 	if player.vehicle_id == 0:
 		player.simulate(command, OnlineClient.STEP, true)
 		return player.use_weapon(command, OnlineClient.STEP, true)

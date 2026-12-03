@@ -73,6 +73,13 @@ func _run() -> void:
 	checks.check(landings == [hard_speed] and scene.hud._hull_damage == 17.5, "the host relays hard landings and the actual hull loss to the client")
 	checks.check(native.initial.hold_points.size() == 3 and native.initial.flags.is_empty(),
 		"the welcome includes the right objectives")
+	# The round starts with a countdown that holds fire; wait it out on both
+	# ends.
+	checks.check(original.countdown_end == Match.COUNTDOWN_TICKS, "the server starts the round with the countdown")
+	for index in 300:
+		if not original.counting_down() and not scene.game.counting_down():
+			break
+		await physics_frame
 	var feedback: Array[int] = []
 	var confirmed: Array[int] = []
 	scene.replica.fire_feedback.connect(func(id: int, weapon: int) -> void:

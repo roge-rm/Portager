@@ -18,6 +18,7 @@ extends Node
 ##   --out PATH    write the report there instead
 ##   --crew-share N  share of living bots that can crew vehicles (0.25)
 ##   --no-waves    use the four-second respawn for comparison
+##   --no-countdown  start at once, with no 3 second countdown
 ##   --no-raids    the commanders send no raids on the enemy base
 ##   --threaded-bots  bots work on worker threads instead of one after
 ##                 another on the main thread, for comparing; the match is the
@@ -144,6 +145,8 @@ func _ready() -> void:
 	game.settings.capture_limit = 1000000
 	game.settings.time_limit = minutes * 60.0 + 10.0
 	game.start_clock()
+	if not args.has("--no-countdown"):
+		game.start_countdown()
 	add_child(game)
 	director = BotDirector.new(game, map.route_graph)
 	if args.has("--vehicle-report"):
