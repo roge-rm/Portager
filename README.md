@@ -63,9 +63,15 @@ Choose Xbox or Nintendo under Gamepad layout in Settings. On the Retroid Pocket 
 
 ## Playing
 
-The title screen is a trail map with a stop for each menu: `Play`, `Training`, `Online`, `Settings` and `How to play`.
+The title screen is a trail map with a stop for each menu: `Quick`, `Play`, `Training`, `Records`, `Online`, `Settings` and `How to play`.
 
-Open `Play` to set up a local match. Pick one of ten arenas and a mode: Capture the flag, Capture and hold or Haul. Pick Lime or Blue. Set the number of bots and their skill for each side. Set the time and capture limits. Local matches go up to 8v8.
+`Quick` starts a 5v5 Capture the flag match against Normal bots on a small or medium arena you haven't played lately, with your last loadout. Haul and Capture and hold join the pick once you've played them.
+
+Open `Play` to set up a local match. Pick one of ten arenas and a mode: Capture the flag, Capture and hold or Haul. Pick Lime or Blue. Set the number of bots and their skill for each side. Set the time and capture limits, 12 minutes and 3 captures to start with. Local matches go up to 8v8.
+
+Each match starts with a 3 second countdown. You can look round and change your loadout, but you can't move or fire until it ends. When time runs out in Capture the flag or Haul with the scores level, the match goes to overtime: the next capture or haul wins, and after 3 more minutes it's a draw. Turn off `Overtime` in `Match setup` if you don't want it. At the end, `Next map` plays the same setup on the next arena.
+
+The first time something comes up, like a flag grab, a storm or a jump pad, a line in the feed says what to do. Turn off `Show hints` in `Settings`, or press `Reset hints` to see them again.
 
 Open `Training` to learn the game.
 
@@ -112,6 +118,12 @@ On Nightline Foundry and Gannet Reach, turn on `Midfield ammo` to add an ammo pa
 Open the team map with M, the right stick button or `Map` on touch. Pick a teammate and a spot on the map, then press `Send waypoint`. Waypoints, team calls and control points show as icons on the HUD and the map. The map also marks friendly deployed devices and dims repairable wrecks.
 
 Hold Tab or the controller's Back button for the live scoreboard, or tap `Scores` on touch. Both teams fit side by side, with player stats and online ping in milliseconds.
+
+When you die, the view turns to whoever killed you for 2 seconds, with their name, weapon and health left at the bottom.
+
+A callout shows for a midair disc kill, a kill from over 150 metres, a return near the enemy stand, a capture or haul at a new top speed, catching an enemy pass and a double kill. Your team sees yours in the feed. The end card hands out up to four awards: Top runner, Fastest skier, Sharpshooter, Anchor, Mechanic and Playmaker. Bots earn them too.
+
+`Records` keeps your matches, wins, captures, hauls, kills, passes, midairs and hours played, plus your best top speed, fastest capture, longest pass, longest kill and most captures in a match. Local and online matches count, drills don't. A new record shows on the end card.
 
 Open `Match results` after the match. An assist counts if you hurt an enemy in the eight seconds before a teammate kills them. An escort counts if you're within 35 metres of a teammate when they capture the flag. A repair counts when you bring a destroyed piece of equipment back online. A pass counts when a teammate catches your pass or you hand them the flag.
 
@@ -208,9 +220,23 @@ The buttons sit at thumb height, about halfway up the sides. Turn on `Low button
 
 `Aim assist` slows your aim over an enemy and turns it gently toward them on touch and gamepad. Choose Off, Low, Medium or High. `Auto fire` fires the chaingun and blaster on touch while your aim is on an enemy you have a clear shot at. `Auto ski` skis for you in the air, while jetting and while you push to move faster than a run. On phones and tablets, turn on `Gyro aim` to aim by turning the device.
 
-Open `Settings` to change look speed for each input. Set the view distance, render scale, outlines, ski lines and wind streaks there too. There are separate volume controls for effects, voices and music.
+Open `Settings` to change look speed for each input. Set the field of view, from 60 to 110, there too. `Speed effects` widens the view and adds streaks and wind as you speed up. Set the view distance, render scale, outlines, ski lines and wind streaks there too. There are separate volume controls for effects, voices and music.
 
 ## What's new
+
+New in 0.21.0
+
+- Matches start with a 3 second countdown. A tied Capture the flag or Haul match goes to overtime, where the next score wins.
+- Matches default to 12 minutes and 3 captures, the same as dedicated servers. Your saved limits are reset to these once.
+- `Next map` on the end card plays the same setup on the next arena.
+- `Quick` on the title starts a 5v5 match against bots in one tap.
+- `Records` keeps your lifetime stats and personal bests.
+- First-time hints in the feed. Turn them off or reset them in `Settings`.
+- `Field of view` and `Speed effects` in `Settings`. The view widens and wind picks up as you go faster.
+- When you die, the view turns to your killer.
+- Callouts for midairs, long kills and other big plays, and awards on the end card.
+- Bot Haul carriers deliver more often, and the drops sit closer to the middle.
+- Online play requires matching 0.21.0 clients and dedicated servers.
 
 New in 0.20.0
 
