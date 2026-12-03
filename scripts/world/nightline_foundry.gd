@@ -87,6 +87,8 @@ static func make_spec() -> MapSpec:
 	# and the hold points on the north road, in the cross aisle (B, with the
 	# midfield ammo) and on the slag bank.
 	s.add_site(RouteGraph.POD, -1, Vector2(0.0, 92.0))
+	# Further out the drop sits among the sheds and fails the map checks.
+	s.drop_share = 0.42
 	s.add_drop_sites(40.0)
 	for z in [road_z(0.0), 0.0, bank_z(0.0)]:
 		s.add_site(RouteGraph.HOLD, -1, Vector2(0.0, z))

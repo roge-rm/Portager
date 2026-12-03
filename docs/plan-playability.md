@@ -36,13 +36,15 @@ Target: a haul every 4 to 6 minutes in even bot matches, on every map.
 
 Result: the target isn't met. The full Haul pass gave 44 hauls in 80 matches against 54 in the baseline, within match-to-match spread. Carriers live a median 10 s and gain a median 16 m toward a drop about 300 m away, and 63% die with no teammate within 30 m, mostly to chasers. The carrier stopped jetting 65 m out and walked the rest; now within 80 m it jets on to 10 m, doesn't pass and doesn't route round the drop's guards (7e7e7c0). That left the share of carriers within 80 m who deliver the same, 0.15 before and 0.16 after. Leaving a loose pod to a healthier teammate further away raised grab health but not hauls, and was dropped. Bots now say "I've got the pod". Glass Ravine had no matches without grabs; its pod is on the south ledge 40 m up, first reached at about 70 s against 20 to 30 s elsewhere, a map fix for later. The ladder round (5v5 Ochre Fold, 5 minutes) had a haul in 11 of 16 matches, 7 to 4 between the sides, so it can be lost. At 5v5 hauls come about every 4 minutes, so the crowd round the pod at 8v8 is most of the problem. For Dan: a larger `MapSpec.DROP_SHARE` (0.6 puts the drop about 80 m nearer the middle) would likely raise hauls several times over. Runs are in `/srv/downloads/temp/debug/portager/bots/playability/p3/`.
 
+Drop share: moving the drops from 0.42 to 0.6 of the way to the middle took hauls from 44 to 130 over 80 bot matches (`p3-drop06/`). Nightline Foundry keeps 0.42, as its drop at 0.6 sits among the sheds and fails the map checks. Gannet Reach now gets nearly 5 hauls a match and Copper Steps still 0.25; check both with people.
+
 ## Match flow
 
 ### P4 Countdown, overtime and match length (Opus)
 - Countdown: a match starts with 3 seconds where everyone has spawned and can look and change loadout but can't move or fire. The HUD shows 3, 2, 1 and plays `countdown.wav`, then `match-start.wav`. Online, the countdown is part of the snapshot, and a dedicated server runs it at the start of each round. Drills and ski practice have no countdown.
 - Overtime: when time runs out with the scores level in CTF or Haul, the match goes on until the next capture or haul, up to 3 minutes, then it's a draw. The HUD shows OVERTIME in place of the clock, with a sting. Capture and Hold gets no overtime.
 - Match setup gets an `Overtime` switch, on by default.
-- Default match length: 12 minutes and 3 captures, the same as the dedicated server. Saved settings stay as they are, so only new players and anyone who presses a reset see the new defaults.
+- Default match length: 12 minutes and 3 captures, the same as the dedicated server. Everyone moves to it once: a saved time and capture limit from before 0.21 is replaced on first load, and after that saved choices stick.
 - End card: add `Next map`, which restarts with the same settings on the next arena in the list.
 - Bump the protocol version.
 - Checks: `flag_test`, `haul_test`, `online_match_test`, `menu_test`, `sound_test`, plus a new `match_flow_test.gd` (the countdown holds movement and fire for exactly its ticks, overtime ends on the next capture, a draw after 3 minutes, a state round trip during both).
@@ -93,7 +95,7 @@ Result: the target isn't met. The full Haul pass gave 44 hauls in 80 matches aga
 - Full `run-tests.sh`, `check-online.sh`, the P1 summary run on every map and mode against the baseline, and the reviewer on the whole diff.
 - A human playtest: the "before the next release" list in HANDOFF.md plus the countdown and overtime online, the FOV range on a phone and a PC, the death view, the callouts not getting in the way, and Quick match on touch and gamepad.
 
-## For Dan to decide
-- Turret numbers, if P2 can't reach the target with tactics alone.
-- New default match length (12 minutes and 3 captures) for new players only, or for everyone.
-- Overtime cap of 3 minutes, or until someone scores.
+## Decided
+- Turrets stay at 20 every 1.0 s. P2 showed they aren't the cause.
+- The new default match length applies to everyone once.
+- Overtime ends on the next score, or in a draw after 3 minutes.
