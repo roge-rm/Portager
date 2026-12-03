@@ -140,6 +140,7 @@ func _ready() -> void:
 		map.add_neutral_pads(game)
 	if not args.has("--no-waves"):
 		game.settings.respawn_wave_ticks = roundi(wave_seconds * 60.0) if wave_seconds > 0.0 else MatchSettings.CTF_RESPAWN_WAVE_TICKS
+	game.settings.classic_flag = args.has("--classic-flag")
 	game.settings.capture_limit = 1000000
 	game.settings.time_limit = minutes * 60.0 + 10.0
 	game.start_clock()

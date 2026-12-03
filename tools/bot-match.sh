@@ -6,6 +6,7 @@
 #   tools/bot-match.sh --bots 4 --seed 7 --minutes 2
 #   tools/bot-match.sh --map test               on the test map
 #   tools/bot-match.sh --summary [DIR]          every map in CTF and Haul
+#   tools/bot-match.sh --classic-flag           with no cargo weight
 #
 # --summary plays 8v8 matches on every map but the test one, in CTF and in
 # Haul, over seeds 1 to 8, up to 8 at a time, and writes each report and log

@@ -23,6 +23,8 @@ Target: two even Normal bot teams average a capture every 4 to 6 minutes on ever
 - Add a captures floor per map to `bot-check.sh` so later changes can't quietly bring back 0 to 0 matches.
 - Checks: `commander_test`, `orders_test`, `tactical_test`, `bot_fight_test`, plus the P1 summary run compared to the baseline.
 
+Result: tactics didn't reach the target and were dropped. Waves, generator raids and staging further out all gave 13 to 16 captures on Glass Ravine, Greenfall and Ochre Fold over 8 seeds, against 15 before. Carriers jetting out of the enemy base under fire landed (3f95f96) and gave 18. Runners grab at a median of 39 health and chasers kill most of them within 60 m of the stand. Turrets off gave 15 to 21, and Classic flag gave 15, so neither turrets nor cargo weight is the cause. The target is dropped for now: P4's shorter matches and overtime cover the long 0 to 0 match, and players do most of the scoring. Glass Ravine's low grab count is a map fix for later. Runs are in `/srv/downloads/temp/debug/portager/bots/playability/p2/` and `p2-classic/`.
+
 ### P3 Haul delivery (Opus)
 Target: a haul every 4 to 6 minutes in even bot matches, on every map.
 - Find out why carriers stop 5 to 45 m short of the drop: look at the carrier samples from `bot_match --out` near the drop, and fix what they show (route ends, drop radius, escorts pulling the carrier aside, the carrier turning to fight).
