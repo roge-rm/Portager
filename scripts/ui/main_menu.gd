@@ -111,7 +111,7 @@ func _ready() -> void:
 ## here when they're ready; the cover spaces out however many there are.
 func stops() -> Array[Dictionary]:
 	var list: Array[Dictionary] = [
-		{"words": "Quick match", "pressed": start_quick},
+		{"words": "Quick", "pressed": start_quick},
 		{"words": "Play", "pressed": show_setup},
 		{"words": "Training", "pressed": show_training},
 		{"words": "Records", "pressed": show_records},
@@ -283,6 +283,8 @@ class CoverPage:
 	const TOP := BAND + 18.0
 	const BUTTON_HEIGHT := 40.0
 	const BUTTON_FONT := 28.0
+	## Design pixels kept between two labels in a row.
+	const ROW_GAP := 8.0
 
 	var footnote := ""
 	var buttons: Array[MenuKit.CoverButton] = []
@@ -352,17 +354,38 @@ class CoverPage:
 		var first := 104.0
 		var last := wide - 104.0
 		var markers := PackedVector2Array()
+		var widths: Array[float] = []
+		var centres: Array[float] = []
 		for k in count:
 			var x := (first + last) * 0.5 if count == 1 else lerpf(first, last, float(k) / (count - 1))
 			var above := k % 2 == 0
 			markers.append(Vector2(x, mid + reach * (-0.24 if above else 0.24)))
 			var button := buttons[k]
 			button.font_size = roundi(BUTTON_FONT * u)
-			var width := maxf(InkUi.width(button.words, InkUi.Face.BLACK, button.font_size) / u + 40.0, 116.0)
-			var centre := Vector2(clampf(x, 20.0 + width * 0.5, wide - 20.0 - width * 0.5), mid + (-reach if above else reach))
-			button.custom_minimum_size = Vector2(width, BUTTON_HEIGHT) * u
+			widths.append(maxf(InkUi.width(button.words, InkUi.Face.BLACK, button.font_size) / u + 40.0, 116.0))
+			centres.append(x)
+		# Labels in a row slide apart until they clear each other, each still
+		# over its own marker.
+		for row in 2:
+			var ids: Array[int] = []
+			for k in range(row, count, 2):
+				ids.append(k)
+			for pass_count in 8:
+				for n in ids.size():
+					var k := ids[n]
+					var floor_x := 20.0 + widths[k] * 0.5 if n == 0 else centres[ids[n - 1]] + (widths[ids[n - 1]] + widths[k]) * 0.5 + ROW_GAP
+					centres[k] = maxf(centres[k], floor_x)
+				for n in range(ids.size() - 1, -1, -1):
+					var k := ids[n]
+					var limit := wide - 20.0 - widths[k] * 0.5 if n == ids.size() - 1 else centres[ids[n + 1]] - (widths[ids[n + 1]] + widths[k]) * 0.5 - ROW_GAP
+					centres[k] = minf(centres[k], limit)
+		for k in count:
+			var above := k % 2 == 0
+			var button := buttons[k]
+			var centre := Vector2(centres[k], mid + (-reach if above else reach))
+			button.custom_minimum_size = Vector2(widths[k], BUTTON_HEIGHT) * u
 			button.size = button.custom_minimum_size
-			button.position = (centre - Vector2(width, BUTTON_HEIGHT) * 0.5) * u
+			button.position = (centre - Vector2(widths[k], BUTTON_HEIGHT) * 0.5) * u
 		map.position = Vector2(0.0, 0.0)
 		map.size = size
 		map.shape(u, wide, high, TOP, mid, reach, markers)

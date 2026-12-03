@@ -242,7 +242,17 @@ func _menu() -> void:
 	checks.check(menu.how_to._controls.text.contains("JUMP"), "the touch tab shows the touch controls")
 	menu.show_home()
 	checks.check(menu.home.footnote == "Test map · 8 against 7 · bots", "the cover's footnote shows the chosen map and teams (%s)" % menu.home.footnote)
-	checks.check(menu.get_viewport().gui_get_focus_owner() == menu.home.buttons[0] and menu.home.buttons[0].words == "QUICK MATCH", "Quick match, the first stop, has the focus on the home screen")
+	checks.check(menu.get_viewport().gui_get_focus_owner() == menu.home.buttons[0] and menu.home.buttons[0].words == "QUICK", "Quick match, the first stop, has the focus on the home screen")
+	var boxes: Array[Rect2] = []
+	for button in menu.home.buttons:
+		boxes.append(Rect2(button.position, button.size))
+	var clear := true
+	for a in boxes.size():
+		var inside := Rect2(Vector2.ZERO, menu.home.size).encloses(boxes[a])
+		clear = clear and inside and boxes[a].size.x >= InkUi.width(menu.home.buttons[a].words, InkUi.Face.BLACK, menu.home.buttons[a].font_size)
+		for b in range(a + 1, boxes.size()):
+			clear = clear and not boxes[a].intersects(boxes[b])
+	checks.check(clear, "no stop's box overlaps another, leaves the screen or is narrower than its label")
 	var play := menu.home.buttons[1]
 	var training := menu.home.buttons[2]
 	play.grab_focus()
@@ -327,7 +337,7 @@ func _quick() -> void:
 	var quick := QuickMatch.make()
 	checks.check(quick.map not in Settings.recent_maps, "Quick match skips them")
 	var home_started := menu.stops()[0]
-	checks.check(home_started.words == "Quick match", "Quick match is the first stop on the trail")
+	checks.check(home_started.words == "Quick", "Quick is the first stop on the trail")
 	var after := MatchSetup.load_saved()
 	checks.check(after.map == "test" and after.team == 1 and after.enemy_bots == 3 and after.time_limit == 300.0, "the saved Match setup is untouched")
 	menu.free()
