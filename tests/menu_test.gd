@@ -35,6 +35,7 @@ func _run() -> void:
 	_settings()
 	_settings_row()
 	await _menu()
+	_quick()
 	await _match()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_FILE))
 	checks.finish(self)
@@ -241,9 +242,10 @@ func _menu() -> void:
 	checks.check(menu.how_to._controls.text.contains("JUMP"), "the touch tab shows the touch controls")
 	menu.show_home()
 	checks.check(menu.home.footnote == "Test map · 8 against 7 · bots", "the cover's footnote shows the chosen map and teams (%s)" % menu.home.footnote)
-	checks.check(menu.get_viewport().gui_get_focus_owner() == menu.home.buttons[0], "Play has the focus on the home screen")
-	var play := menu.home.buttons[0]
-	var training := menu.home.buttons[1]
+	checks.check(menu.get_viewport().gui_get_focus_owner() == menu.home.buttons[0] and menu.home.buttons[0].words == "QUICK MATCH", "Quick match, the first stop, has the focus on the home screen")
+	var play := menu.home.buttons[1]
+	var training := menu.home.buttons[2]
+	play.grab_focus()
 	var down := InputEventJoypadButton.new()
 	down.button_index = JOY_BUTTON_DPAD_DOWN
 	down.pressed = true
@@ -266,6 +268,68 @@ func _menu() -> void:
 	back.pressed = false
 	root.push_input(back)
 	checks.check(menu.home.visible and training.has_focus(), "controller Back restores focus to Training")
+	menu.free()
+
+
+## Quick match: the same saved state gives the same match, it skips the last
+## three maps, modes join once played, and the saved setup stays as it was.
+func _quick() -> void:
+	Settings.recent_maps.clear()
+	Settings.modes_played.clear()
+	var saved := MatchSetup.new()
+	saved.map = "test"
+	saved.team = 1
+	saved.enemy_bots = 3
+	saved.time_limit = 300.0
+	saved.save()
+	var menu := MainMenu.new()
+	var first := QuickMatch.make()
+	checks.check(QuickMatch.make().map == first.map and QuickMatch.make().mode == first.mode, "the same saved state picks the same match")
+	checks.check(first.mode == MatchSettings.Mode.CTF and first.own_bots == 4 and first.enemy_bots == 5 and first.own_skill == BotDirector.NORMAL
+		and first.time_limit == 720.0 and first.capture_limit == 3 and first.team == 0, "it's CTF, 5 against 5, Normal, 12 minutes and 3 captures")
+	for name in QuickMatch.MAPS:
+		var base_x: float = (load("res://scripts/world/%s.gd" % name) as GDScript).get_script_constant_map().get("BASE_X", 999.0)
+		checks.check(base_x < 450.0 and GameMap.NAMES.has(name), "%s is a small or medium arena" % name)
+	var recent: Array[String] = []
+	var played: Array[int] = []
+	var seen := {}
+	for k in 12:
+		var picked := QuickMatch.make(recent, played)
+		seen[picked.map] = true
+		checks.check(picked.map not in recent and picked.mode == MatchSettings.Mode.CTF, "pick %d avoids the last 3 maps and stays CTF" % k)
+		recent.append(picked.map)
+		if recent.size() > Settings.RECENT_MAPS:
+			recent.pop_front()
+	checks.check(seen.size() > 3, "over a run of picks, several maps come up (%d)" % seen.size())
+	played.append(MatchSettings.Mode.HAUL)
+	var haul_seen := false
+	var hold_seen := false
+	for k in 40:
+		var picked := QuickMatch.make([("pick%d" % k)] as Array[String], played)
+		haul_seen = haul_seen or picked.haul
+		hold_seen = hold_seen or picked.hold
+	checks.check(haul_seen and not hold_seen, "Haul joins the pick once played, Hold doesn't yet")
+	played.append(MatchSettings.Mode.HOLD)
+	hold_seen = false
+	for k in 40:
+		hold_seen = hold_seen or QuickMatch.make([("pick%d" % k)] as Array[String], played).hold
+	checks.check(hold_seen, "Hold joins once played")
+	Settings.note_match("test", MatchSettings.Mode.HAUL)
+	Settings.note_match("ochre_fold", MatchSettings.Mode.CTF)
+	Settings.note_match("copper_steps", MatchSettings.Mode.CTF)
+	Settings.note_match("glass_ravine", MatchSettings.Mode.CTF)
+	checks.check(Settings.recent_maps == (["ochre_fold", "copper_steps", "glass_ravine"] as Array[String]) and Settings.modes_played == ([MatchSettings.Mode.HAUL, MatchSettings.Mode.CTF] as Array[int]),
+		"a started match keeps its map in the last 3 and its mode as played")
+	Settings.recent_maps.clear()
+	Settings.modes_played.clear()
+	Settings.load_file()
+	checks.check(Settings.recent_maps.size() == 3 and Settings.modes_played.size() == 2, "the recent maps and modes survive a save and load")
+	var quick := QuickMatch.make()
+	checks.check(quick.map not in Settings.recent_maps, "Quick match skips them")
+	var home_started := menu.stops()[0]
+	checks.check(home_started.words == "Quick match", "Quick match is the first stop on the trail")
+	var after := MatchSetup.load_saved()
+	checks.check(after.map == "test" and after.team == 1 and after.enemy_bots == 3 and after.time_limit == 300.0, "the saved Match setup is untouched")
 	menu.free()
 
 

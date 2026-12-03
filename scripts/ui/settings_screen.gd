@@ -59,6 +59,11 @@ func _reset() -> void:
 	MenuKit.focus_first(_rows)
 
 
+func _reset_hints() -> void:
+	Settings.reset_hints()
+	Settings.save_file()
+
+
 func _saved() -> void:
 	Settings.apply()
 	Settings.save_file()
@@ -129,6 +134,11 @@ func _build() -> void:
 	_choice("Field of view", "fov", Settings.FOVS, fovs)
 	_toggle("Speed effects", "speed_effects")
 	_choice("Render scale", "render_scale", Settings.RENDER_SCALES, MenuKit.percents(Settings.RENDER_SCALES))
+	_section("Hints")
+	_toggle("Show hints", "show_hints")
+	var reset := MenuKit.button("Reset hints", _reset_hints)
+	reset.name = "ResetHints"
+	_rows.add_child(reset)
 	_section("Sound")
 	var volumes := MenuKit.volume_steps()
 	_choice("Sound volume", "sound_volume", volumes, MenuKit.percents(volumes))

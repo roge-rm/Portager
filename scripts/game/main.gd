@@ -74,6 +74,8 @@ func _ready() -> void:
 	if connection == null:
 		game.start_countdown()
 	game.match_over.connect(_on_match_over)
+	if connection == null:
+		Settings.note_match(map_name, setup.mode)
 	input = LocalInput.new()
 	add_child(input)
 	if connection == null:

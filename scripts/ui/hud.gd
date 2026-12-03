@@ -25,6 +25,9 @@ signal spawn_requested
 
 const FEED_LINES := 5
 const FEED_TIME := 6.0
+## Design pixels wide a feed line can be, and a hint's.
+const FEED_WIDE := 250.0
+const HINT_WIDE := 330.0
 ## How long a line from your team's bots shows.
 const CHAT_TIME := 7.0
 const HIT_TIME := 0.25
@@ -114,6 +117,9 @@ var _avoid: Array[Rect2] = []
 var _marker_banners: Array[Rect2] = []
 ## Your callout banners, and HUD seconds for their timing.
 var callouts := CalloutQueue.new()
+## First-time hints for the feed. Off for a HUD that has none.
+var hints := Hints.new()
+var hints_enabled := true
 var _clock := 0.0
 ## The end card's frame, and a layer over it for the callout banner.
 var _end_card: Control
@@ -444,8 +450,8 @@ func add_chat(speaker: Soldier, text: String) -> void:
 	_add_line([[_name(speaker), InkUi.Face.SERIF_BOLD], [" " + text, InkUi.Face.ITALIC]], speaker.team if speaker != null else 0, CHAT_TIME)
 
 
-func _add_line(parts: Array, team: int, seconds: float) -> void:
-	_lines.append({"parts": parts, "team": team, "left": seconds})
+func _add_line(parts: Array, team: int, seconds: float, wide := FEED_WIDE) -> void:
+	_lines.append({"parts": parts, "team": team, "left": seconds, "wide": wide})
 	while _lines.size() > FEED_LINES:
 		_lines.pop_front()
 
@@ -477,6 +483,10 @@ func _process(delta: float) -> void:
 	if game != null:
 		_hear_match_clock()
 	_clock += delta
+	if hints_enabled:
+		var hint := hints.update(delta, game, soldier, device)
+		if not hint.is_empty():
+			_add_line([["Tip ", InkUi.Face.SERIF_BOLD], [hint, InkUi.Face.ITALIC]], soldier.team, Hints.SHOW_TIME, HINT_WIDE)
 	if callouts.update(_clock):
 		Sound.event("drill_complete")
 	if _end.visible:
@@ -1157,7 +1167,7 @@ func _draw_feed(u: float, avoid: Array[Rect2]) -> void:
 		var wide := 0.0
 		for part: Array in line.parts:
 			wide += InkUi.width(part[0], part[1], font_px)
-		var rect := Rect2(left, y, minf(wide + 20.0 * u, max_wide), tall)
+		var rect := Rect2(left, y, minf(wide + 20.0 * u, float(line.wide) * u), tall)
 		draw_rect(rect, Color(InkUi.CREAM, alpha))
 		draw_rect(Rect2(rect.position, Vector2(4.0 * u, tall)), Color(Palette.team(line.team), alpha))
 		var x := left + 12.0 * u

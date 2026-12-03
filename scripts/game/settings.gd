@@ -103,8 +103,17 @@ static var music_volume := 0.4
 ## which you start a match in.
 static var loadouts: Array[Dictionary] = default_loadouts()
 static var loadout_slot := 0
+## First-time hints: shown or not, and which have been (Hints.KEYS).
+static var show_hints := true
+static var hints_shown: Array[String] = []
+## The last maps played, oldest first, and the MatchSettings.Mode values
+## played at least once. Quick match reads them.
+static var recent_maps: Array[String] = []
+static var modes_played: Array[int] = []
 
 const LOADOUT_SLOTS := 3
+## Quick match skips the maps you played last, this many.
+const RECENT_MAPS := 3
 
 
 ## True on a slow device, which starts with lower graphics: Android with 4
@@ -183,6 +192,39 @@ static func reset() -> void:
 	music_volume = 0.4
 	loadouts = default_loadouts()
 	loadout_slot = 0
+	show_hints = true
+
+
+## Makes every hint show again.
+static func reset_hints() -> void:
+	hints_shown.clear()
+
+
+## Keeps a hint as shown and saves it.
+static func mark_hint(key: String) -> void:
+	if key not in hints_shown:
+		hints_shown.append(key)
+		save_quietly()
+
+
+## Notes a match you start: its map goes on the recent list and its mode
+## into those played.
+static func note_match(map_name: String, mode: int) -> void:
+	recent_maps.erase(map_name)
+	recent_maps.append(map_name)
+	while recent_maps.size() > RECENT_MAPS:
+		recent_maps.pop_front()
+	if mode not in modes_played:
+		modes_played.append(mode)
+	save_quietly()
+
+
+## Saves, except in a headless run on the real settings file, so tests and
+## bot runs leave your settings alone.
+static func save_quietly() -> void:
+	if DisplayServer.get_name() == "headless" and path == SAVE_PATH:
+		return
+	save_file()
 
 
 ## A setting by name, for the settings screen.
@@ -200,6 +242,8 @@ static func value(setting: String) -> Variant:
 			return fov
 		"speed_effects":
 			return speed_effects
+		"show_hints":
+			return show_hints
 		"view_distance":
 			return view_distance
 		"render_scale":
@@ -259,6 +303,8 @@ static func set_value(setting: String, to: Variant) -> void:
 			fov = to
 		"speed_effects":
 			speed_effects = to
+		"show_hints":
+			show_hints = to
 		"view_distance":
 			view_distance = to
 		"render_scale":
@@ -342,7 +388,29 @@ static func load_file() -> void:
 			if saved is Dictionary:
 				loadouts[k] = Loadout.from_dict(saved).fixed().to_dict()
 		loadout_slot = clampi(file.get_value("loadouts", "last", loadout_slot), 0, LOADOUT_SLOTS - 1)
+		show_hints = file.get_value("hints", "show", show_hints) != false
+		hints_shown = _strings(file.get_value("hints", "shown", hints_shown))
+		recent_maps.clear()
+		for map_name in _strings(file.get_value("quick", "recent_maps", recent_maps)):
+			if GameMap.NAMES.has(map_name) and map_name not in recent_maps:
+				recent_maps.append(map_name)
+		while recent_maps.size() > RECENT_MAPS:
+			recent_maps.pop_front()
+		modes_played.clear()
+		for mode: Variant in file.get_value("quick", "modes_played", modes_played):
+			if mode is int and mode >= 0 and mode < MatchSettings.MODE_KEYS.size() and mode not in modes_played:
+				modes_played.append(mode)
 	apply()
+
+
+## The strings in a saved array, ignoring anything else.
+static func _strings(saved: Variant) -> Array[String]:
+	var found: Array[String] = []
+	if saved is Array or saved is PackedStringArray:
+		for item: Variant in saved:
+			if item is String:
+				found.append(item)
+	return found
 
 
 static func save_file() -> void:
@@ -378,6 +446,10 @@ static func save_file() -> void:
 	for k in LOADOUT_SLOTS:
 		file.set_value("loadouts", "slot_%d" % (k + 1), loadouts[k])
 	file.set_value("loadouts", "last", loadout_slot)
+	file.set_value("hints", "show", show_hints)
+	file.set_value("hints", "shown", hints_shown)
+	file.set_value("quick", "recent_maps", recent_maps)
+	file.set_value("quick", "modes_played", modes_played)
 	file.save(path)
 
 

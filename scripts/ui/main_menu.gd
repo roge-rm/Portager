@@ -2,7 +2,8 @@ class_name MainMenu
 extends Node
 
 ## The first screen, a paperback cover with a trail map: the menu items are
-## stops along a portage route between two flag stands. Play goes to match
+## stops along a portage route between two flag stands. Quick match starts a
+## match at once (QuickMatch), Play goes to match
 ## setup, Training to drills, ski practice and the bot ladder, Records to
 ## your totals and bests, then Online,
 ## Settings, How to play and Quit (not on Android or the web). The sounds are
@@ -110,6 +111,7 @@ func _ready() -> void:
 ## here when they're ready; the cover spaces out however many there are.
 func stops() -> Array[Dictionary]:
 	var list: Array[Dictionary] = [
+		{"words": "Quick match", "pressed": start_quick},
 		{"words": "Play", "pressed": show_setup},
 		{"words": "Training", "pressed": show_training},
 		{"words": "Records", "pressed": show_records},
@@ -203,6 +205,11 @@ func start_drill(index: int) -> void:
 	_starting = true
 	TrainingDrill.selected = index as TrainingDrill.Kind
 	get_tree().change_scene_to_file(DRILL_SCENE)
+
+
+## Starts a QuickMatch without touching the saved Match setup.
+func start_quick() -> void:
+	start_match(QuickMatch.make())
 
 
 func start_practice() -> void:
