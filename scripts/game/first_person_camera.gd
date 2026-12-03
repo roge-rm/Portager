@@ -30,6 +30,13 @@ const TURN_TIME := 0.3
 const HOLD_TIME := 2.0
 ## Where the camera sits for the body view, relative to the body.
 const BODY_VIEW := Vector3(0.0, 2.6, 3.2)
+## While on the killer: metres up and sideways from the body, how far down the
+## screen the killer sits, and the zoom limits.
+const SIDE_UP := 2.5
+const SIDE_OVER := 1.5
+const KILLER_SCREEN_Y := 0.63
+const SOLDIER_HEIGHT := 1.8
+const ZOOM_MIN := 25.0
 
 
 func _init() -> void:
@@ -125,21 +132,33 @@ func _dead_view(delta: float) -> void:
 		_killer_id = 0
 	var weight := ease(_turn, -2.0)
 	var at := behind
+	var to := Vector3.ZERO
+	var zoom := Settings.fov
 	if weight > 0.0:
 		var game := soldier.game
 		var flat := Vector3(_killer_at.x - body.x, 0.0, _killer_at.z - body.z)
-		# In sight, the body sits between the camera and the killer. Out of
-		# sight, the camera keeps its place and only turns.
-		if flat.length() > 0.5 and game.world_ray(behind, _killer_at, Match.WORLD_LAYER).is_empty():
-			var framed := body + Vector3.UP * 2.4 - flat.normalized() * 3.2
-			var wall := game.world_ray(body + Vector3.UP, framed, Match.WORLD_LAYER)
-			if not wall.is_empty():
-				framed = (wall.position as Vector3).move_toward(body + Vector3.UP, 0.3)
-			at = behind.lerp(framed, weight)
+		var heading := flat.normalized() if flat.length() > 0.5 else -Basis(Vector3.UP, soldier.yaw).z
+		# Up and to one side of the body, so it stays out of the way of the
+		# line to the killer. A wall pulls the camera in.
+		var side := body + Vector3.UP * SIDE_UP + heading.cross(Vector3.UP) * SIDE_OVER
+		var wall := game.world_ray(body + Vector3.UP, side, Match.WORLD_LAYER)
+		if not wall.is_empty():
+			side = (wall.position as Vector3).move_toward(body + Vector3.UP, 0.3)
+		at = behind.lerp(side, weight)
+		# A soldier fills about a sixth of the screen height, between
+		# ZOOM_MIN and the field of view setting.
+		var distance := maxf(at.distance_to(_killer_at), 1.0)
+		var tight := rad_to_deg(2.0 * atan(SOLDIER_HEIGHT * 3.0 / distance))
+		zoom = clampf(tight, minf(ZOOM_MIN, Settings.fov), Settings.fov)
+		fov = lerpf(Settings.fov, zoom, weight)
+		# Aim above the killer so they sit KILLER_SCREEN_Y of the way down.
+		var lift := at.distance_to(_killer_at) * (KILLER_SCREEN_Y - 0.5) * 2.0 * tan(deg_to_rad(fov) * 0.5)
+		to = _killer_at + Vector3.UP * lift
+	else:
+		fov = Settings.fov
 	global_position = at
 	var from := Basis.looking_at(body_aim - at, Vector3.UP)
-	var to := Basis.looking_at(_killer_at - at, Vector3.UP) if weight > 0.0 else from
-	global_basis = from.slerp(to, weight)
+	global_basis = from.slerp(Basis.looking_at(to - at, Vector3.UP), weight) if weight > 0.0 else from
 
 
 func _process(delta: float) -> void:

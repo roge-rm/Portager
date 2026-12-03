@@ -68,7 +68,7 @@ Result: built as planned. `Field of view` (60 to 110, default 90, 75 on mobile) 
 - Online, the killer's position comes from the replica.
 - Checks: `combat_feedback_test`, `main_scene_test`, `online_match_test`.
 
-Result: built as planned, no protocol change. The camera keeps its own copy of the killer from `killed` and reads positions from the match, so online it follows the replica's poses. Mines and vehicle kills credit a soldier, so they use the soldier, or the hull if they're aboard. Screenshot in `/srv/downloads/temp/debug/portager/p6/`.
+Result: built as planned, no protocol change. The camera keeps its own copy of the killer from `killed` and reads positions from the match, so online it follows the replica's poses. Mines and vehicle kills credit a soldier, so they use the soldier, or the hull if they're aboard. Screenshots in `/srv/downloads/temp/debug/portager/p6/`.
 
 ### P7 Callouts and awards
 - Callouts: a short banner and sound for you, plus a feed line for your team, on a midair disc kill, a kill from over 150 m, a return within 40 m of the enemy stand, a capture or haul above your top speed so far this match, a flag stop by a pass catch, and a double kill within 3 seconds. One banner at a time, with a 2-second gap between them.

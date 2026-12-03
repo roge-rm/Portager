@@ -171,14 +171,16 @@ func _check_death_view() -> void:
 	game.damage(victim, 1000.0, killer.entity_id, Weapon.DISC, killer.global_position)
 	_run_view(camera, 0.5)
 	var seen := killer.global_position + Vector3.UP
-	checks.check(_facing(camera, seen) > 0.99 and camera.killer_line() == "%s · %s · %d health" % [killer.display_name, Weapon.all[Weapon.DISC].name.to_lower(), ceili(killer.health)],
+	checks.check(_facing(camera, seen) > 0.98 and camera.killer_line() == "%s · %s · %d health" % [killer.display_name, Weapon.all[Weapon.DISC].name.to_lower(), ceili(killer.health)],
 		"after a kill by a soldier the camera faces the killer within 0.5 s and the HUD line names them")
 	killer.global_position += Vector3(30, 0, 0)
 	_run_view(camera, 0.3)
-	checks.check(_facing(camera, killer.global_position + Vector3.UP) > 0.99, "the camera tracks the killer as they move")
+	checks.check(_facing(camera, killer.global_position + Vector3.UP) > 0.98, "the camera tracks the killer as they move")
 	checks.check(camera.global_position.distance_to(victim.global_position) < 6.0, "the camera stays near the body")
+	checks.check(camera.fov < Settings.fov - 5.0 and camera.fov >= 25.0, "the view zooms in on a far killer")
 	_run_view(camera, 2.0)
 	var body_aim := victim.global_position + Vector3.UP * 0.4
+	checks.check(is_equal_approx(camera.fov, Settings.fov), "the zoom is back to normal after the hold")
 	checks.check(_facing(camera, body_aim) > 0.99 and camera.killer_line() == "", "after 2.5 s the camera is back on the body and the line is gone")
 
 	game.respawn(victim)
@@ -197,7 +199,7 @@ func _check_death_view() -> void:
 	camera._process(0.1)
 	game.damage(victim, 1000.0, turret.entity_id, Weapon.TURRET, turret.global_position)
 	_run_view(camera, 0.5)
-	checks.check(_facing(camera, turret.global_position + Vector3.UP * 0.8) > 0.99 and camera.killer_line().begins_with("Turret"), "a turret that kills gets the same view, with no health")
+	checks.check(_facing(camera, turret.global_position + Vector3.UP * 0.8) > 0.98 and camera.killer_line().begins_with("Turret"), "a turret that kills gets the same view, with no health")
 
 	# A wall between the body and the killer.
 	var wall := StaticBody3D.new()
@@ -213,8 +215,7 @@ func _check_death_view() -> void:
 	game.respawn(victim)
 	victim.global_position = Vector3(-200, 0.2, 200)
 	camera._process(0.1)
-	var rest := victim.global_position + Basis(Vector3.UP, victim.yaw) * FirstPersonCamera.BODY_VIEW
 	game.damage(victim, 1000.0, killer.entity_id, Weapon.DISC, killer.global_position)
 	_run_view(camera, 0.6)
-	checks.check(_facing(camera, killer.global_position + Vector3.UP) > 0.99 and camera.global_position.distance_to(rest) < 0.01,
-		"a killer behind a wall turns the camera without moving it")
+	checks.check(_facing(camera, killer.global_position + Vector3.UP) > 0.98 and camera.global_position.distance_to(victim.global_position) < 4.0,
+		"a killer behind a wall turns the camera without moving it to them")
