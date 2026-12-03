@@ -102,6 +102,9 @@ signal power_back(team: int)
 ## A soldier gave its team's bots an order (Orders.Kind) in its command this
 ## tick, sent before it moves.
 signal ordered(soldier_id: int, order: int, arg: int)
+## A soldier made a play worth a callout (MatchResults.Callout). amount is
+## the range in metres for a long shot and the speed in m/s for a speed cap.
+signal callout(soldier_id: int, kind: int, amount: float)
 
 var rng := RandomNumberGenerator.new()
 var seed_value := 0
@@ -223,6 +226,7 @@ func step(delta: float) -> void:
 		_step_objectives(delta)
 	_step_fields()
 	_step_sensors()
+	_step_top_speed(ids)
 
 
 ## step() with each part timed for Prof. Does the same in the same order.
@@ -275,6 +279,7 @@ func _profiled_step(delta: float) -> void:
 	Prof.add("flags", Time.get_ticks_usec() - t)
 	_step_fields()
 	_step_sensors()
+	_step_top_speed(ids)
 	Prof.add("tick", Time.get_ticks_usec() - t0)
 
 
@@ -354,7 +359,7 @@ func tactical_flag_visible(viewer: Soldier, flag: Flag) -> bool:
 
 
 func change_occupant(who: Soldier) -> void:
-	results.change_occupant(who)
+	results.change_occupant(who, tick)
 	team_calls.change_occupant(who)
 	waypoints.erase(who.entity_id)
 	for id: int in waypoints.keys():
@@ -367,6 +372,23 @@ func _move_soldier(who: Soldier, command: PlayerCommand, delta: float) -> void:
 		who.simulate(command, delta)
 	else:
 		fleet.command(who, command, delta)
+
+
+## Each living soldier's top speed on foot, after the tick so a capture can
+## compare against the speeds before it.
+func _step_top_speed(ids: Array) -> void:
+	if over:
+		return
+	for id: int in ids:
+		var who := entities[id] as Soldier
+		if who == null or who.dead or who.vehicle_id != 0:
+			continue
+		results.raise_best(self, id, MatchResults.Best.TOP_SPEED, who.velocity.length())
+
+
+func _callout(id: int, kind: MatchResults.Callout, amount := 0.0) -> void:
+	if not over and soldier(id) != null:
+		callout.emit(id, kind, amount)
 
 
 ## Skiers on the open ground wear the cells under them, each on its own tick
@@ -1257,6 +1279,10 @@ func _step_clock(delta: float) -> void:
 
 
 func _take_flag(flag: Flag, who: Soldier) -> void:
+	if flag.mode == Flag.Mode.HOME:
+		results.runs[flag.team] = tick
+	elif flag.in_flight() and team_of(flag.passer_id) != who.team:
+		_callout(who.entity_id, MatchResults.Callout.INTERCEPT)
 	flag.tow_id = 0
 	flag.tow_velocity = Vector3.ZERO
 	flag.mode = Flag.Mode.CARRIED
@@ -1287,6 +1313,7 @@ func pass_flag(who: Soldier) -> void:
 	var velocity := Flag.pass_velocity(who.yaw, who.pitch, who.velocity)
 	# End over end, the same every time.
 	flag.throw(where, velocity, basis * Vector3(-4.0, 0.0, 0.0), settings.flag_return_time, who.entity_id)
+	results.throws[flag.team] = where.origin
 	flag_passed.emit(flag.team, who.entity_id, 0)
 
 
@@ -1318,6 +1345,8 @@ func _catch_flag(flag: Flag, who: Soldier) -> void:
 	flag.flight_age = 0.0
 	flag.freeze = true
 	flag.hold_on(who)
+	if results.throws.has(flag.team):
+		results.raise_best(self, by, MatchResults.Best.LONGEST_PASS, who.global_position.distance_to(results.throws[flag.team]))
 	_credit_pass(flag, by, who.entity_id)
 
 
@@ -1390,6 +1419,8 @@ func _try_hook(flag: Flag) -> void:
 		if flag.passer_id != 0 and hull.crew.has(flag.passer_id):
 			continue
 		if hull.distance_to_body(at) <= Flag.HOOK_RANGE:
+			if flag.mode == Flag.Mode.HOME:
+				results.runs[flag.team] = tick
 			flag.hook(id)
 			flag_taken.emit(flag.team, hull.crew[0])
 			return
@@ -1507,6 +1538,12 @@ func _hit_tow(a: Vector3, b: Vector3, reach: float, shooter_team: int, amount: f
 
 
 func _return_flag(flag: Flag, by: int) -> void:
+	if by != 0:
+		var enemy_stand: Vector3 = stands.get(1 - flag.team, Vector3.INF) if flag.team != Flag.NEUTRAL else Vector3.INF
+		if flag.in_flight():
+			_callout(by, MatchResults.Callout.INTERCEPT)
+		elif enemy_stand.is_finite() and flag.global_position.distance_to(enemy_stand) <= MatchResults.SAVE_RANGE:
+			_callout(by, MatchResults.Callout.SAVE)
 	flag.send_home()
 	results.add(self, by, MatchResults.Stat.RETURNS)
 	flag_returned.emit(flag.team, by)
@@ -1514,6 +1551,13 @@ func _return_flag(flag: Flag, by: int) -> void:
 
 func _capture(flag: Flag, carrier: Soldier) -> void:
 	var assist := flag.assist_by if flag.assist_to == carrier.entity_id and tick <= flag.assist_until else 0
+	var id := carrier.entity_id
+	var speed := carrier.velocity.length() if carrier.vehicle_id == 0 else 0.0
+	if speed >= MatchResults.SPEED_CAP_MIN and speed >= results.best(id, MatchResults.Best.TOP_SPEED):
+		_callout(id, MatchResults.Callout.SPEED_CAP, speed)
+	if results.runs.has(flag.team):
+		results.raise_best(self, id, MatchResults.Best.FASTEST_CAPTURE, (tick - results.runs[flag.team]) / MatchResults.TICK_RATE)
+		results.runs.erase(flag.team)
 	if flag.is_pod():
 		flag.take_away(settings.pod_respawn_time)
 	else:
@@ -1743,6 +1787,10 @@ func _impact(shot: Projectile, at: Vector3, normal: Vector3, victim: Soldier, ma
 		damage(direct, shot.damage, shot.shooter, weapon.slot, from)
 		if airborne:
 			air_hit.emit(shot.shooter, direct.entity_id)
+			if weapon.splash_radius > 0.0:
+				results.add_best(self, shot.shooter, MatchResults.Best.MIDAIRS)
+				if direct.dead and weapon.slot == Weapon.DISC:
+					_callout(shot.shooter, MatchResults.Callout.MIDAIR)
 	var direct_asset := machine if machine != null and shot.damage > 0.0 else null
 	if direct_asset != null:
 		damage_asset(direct_asset, shot.damage, shot.shooter, shot.team, at)
@@ -1908,8 +1956,15 @@ func damage(victim: Soldier, amount: float, attacker_id: int, weapon_slot: int, 
 		var held := carried_flag(victim.entity_id)
 		if held != null:
 			_drop_flag(held, victim)
-		results.kill(self, victim.entity_id, attacker_id)
+		var double := results.kill(self, victim.entity_id, attacker_id)
 		killed.emit(victim.entity_id, attacker_id, weapon_slot)
+		if attacker != null and attacker.team != victim.team:
+			var reach := attacker.global_position.distance_to(victim.global_position)
+			if reach > MatchResults.LONG_SHOT_RANGE and weapon_slot >= 0 and weapon_slot != Weapon.MINE:
+				results.add_best(self, attacker_id, MatchResults.Best.LONG_KILLS)
+				_callout(attacker_id, MatchResults.Callout.LONG_SHOT, reach)
+			if double:
+				_callout(attacker_id, MatchResults.Callout.DOUBLE)
 		if held != null and team_of(attacker_id) == (1 - victim.team if held.is_pod() else held.team):
 			results.add(self, attacker_id, MatchResults.Stat.STOPS)
 			carrier_stopped.emit(victim.entity_id, attacker_id)
@@ -2099,7 +2154,7 @@ func get_state(include_sources := true, world_delta := false) -> Dictionary:
 	var state := {
 		"scores": scores.duplicate(),
 		"hold_points": hold_points.map(func(point: HoldPoint) -> Dictionary: return point.get_state()),
-		"results": results.get_state(include_sources),
+		"results": results.get_state(include_sources, tick - MatchResults.BEST_WINDOW if world_delta else -1),
 		"waypoints": waypoints.duplicate(true),
 		"team_calls": team_calls.get_state() if include_sources else {},
 		"sensed": sensed.duplicate(),

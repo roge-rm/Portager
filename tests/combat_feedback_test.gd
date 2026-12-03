@@ -119,7 +119,7 @@ func _check_marker_clearance() -> void:
 func _check_impact_feed() -> void:
 	game.respawn(b)
 	game.damage(b, 1000.0, a.entity_id, Weapon.VEHICLE_IMPACT, a.global_position)
-	checks.check(hud.feed_text().back() == "You vehicle impact " + b.display_name, "vehicle impact credits the driver in the feed")
+	checks.check(hud.feed_text().has("You vehicle impact " + b.display_name), "vehicle impact credits the driver in the feed")
 	game.respawn(b)
 	game.damage(b, 1000.0, 0, Weapon.FALL_IMPACT, b.global_position)
 	checks.check(hud.feed_text().back() == b.display_name + " fell", "a fatal fall appears in the feed")

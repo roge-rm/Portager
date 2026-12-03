@@ -370,6 +370,7 @@ func _watch_events() -> void:
 	game.flag_returned.connect(func(a: int, b: int) -> void: _event(["flag_returned", a, b]))
 	game.flag_passed.connect(func(a: int, b: int, c: int) -> void: _event(["flag_passed", a, b, c]))
 	game.carrier_stopped.connect(func(a: int, b: int) -> void: _event(["carrier_stopped", a, b]))
+	game.callout.connect(func(a: int, b: int, c: float) -> void: _event(["callout", a, b, c]))
 	game.power_lost.connect(func(a: int) -> void: _event(["power_lost", a]))
 	game.power_back.connect(func(a: int) -> void: _event(["power_back", a]))
 	game.resupplied.connect(func(id: int) -> void: _event(["resupplied", id]))

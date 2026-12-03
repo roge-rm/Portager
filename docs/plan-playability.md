@@ -77,6 +77,8 @@ Result: built as planned, no protocol change. The camera keeps its own copy of t
 - Bots earn callouts and awards too, so the board isn't only about you.
 - Checks: `combat_feedback_test`, `flag_test`, `throw_test`, `online_match_test`, `menu_test`.
 
+Result: built as planned, protocol 15. The match sends a `callout` signal that online clients get as a server event, and the new stats go in the snapshot only for soldiers whose stats changed in the last second. A midair is a splash weapon's direct hit on an airborne enemy, and a pass stop is touching an enemy pass in flight, or taking the pod from an enemy pass. A speed cap needs at least 20 m/s and your top speed so far. Awards rank by the winner's result against a mark per award (1 capture, 40 m/s, 2, 3, 3, 3). New `callouts_test`. Screenshots in `/srv/downloads/temp/debug/portager/p7/`.
+
 ## Coming back
 
 ### P8 Records

@@ -110,6 +110,10 @@ var _storm_tick := -1
 ## The touch controls' rects for this frame, from _touch_rects().
 var _avoid: Array[Rect2] = []
 var _marker_banners: Array[Rect2] = []
+## Your callout banners, and HUD seconds for their timing.
+var callouts := CalloutQueue.new()
+var _clock := 0.0
+const CALLOUT_FEED := ["midair disc kill", "long shot, %d m", "save at their stand", "speed cap, %d m/s", "intercepted a pass", "double kill"]
 
 
 func _init(ladder_run := false) -> void:
@@ -221,6 +225,7 @@ func watch(value: Match) -> void:
 	game.power_back.connect(_on_power_back)
 	game.asset_damaged.connect(_on_asset_damaged)
 	game.deploy_result.connect(_on_deploy_result)
+	game.callout.connect(_on_callout)
 	game.resupplied.connect(func(id: int) -> void:
 		if soldier != null and soldier.entity_id == id:
 			_say("Ammo refilled"))
@@ -289,6 +294,19 @@ func _on_carrier_stopped(carrier_id: int, killer_id: int) -> void:
 	var carrier := game.soldier(carrier_id)
 	if soldier != null and carrier != null and carrier.team != soldier.team:
 		_say("You stopped the carrier" if killer_id == soldier.entity_id else "Enemy carrier stopped")
+
+
+## Your team's callouts go in the feed, and yours also get a banner.
+func _on_callout(soldier_id: int, kind: int, amount: float) -> void:
+	var who := game.soldier(soldier_id)
+	if soldier == null or who == null or who.team != soldier.team or kind < 0 or kind >= CALLOUT_FEED.size():
+		return
+	var words: String = CALLOUT_FEED[kind]
+	if words.contains("%d"):
+		words = words % roundi(amount)
+	_add_line([[_name(who), InkUi.Face.SERIF_BOLD], [" " + words, InkUi.Face.ITALIC]], who.team, FEED_TIME)
+	if who == soldier:
+		callouts.push(MatchResults.CALLOUT_WORDS[kind], _clock)
 
 
 func _on_power_lost(team: int) -> void:
@@ -425,6 +443,9 @@ func _process(delta: float) -> void:
 		_hear_team_calls()
 	if game != null:
 		_hear_match_clock()
+	_clock += delta
+	if callouts.update(_clock):
+		Sound.event("drill_complete")
 	# Counted down and dropped in place, with no new arrays each frame.
 	for k in range(_lines.size() - 1, -1, -1):
 		_lines[k].left -= delta
@@ -636,6 +657,10 @@ func _draw() -> void:
 	if soldier.dead:
 		respawn_area = _banner_rect(Vector2(centre.x, size.y * 0.38), respawn, 26)
 		_marker_banners.append(respawn_area)
+	var callout_area := Rect2()
+	if not callouts.words.is_empty():
+		callout_area = _banner_rect(Vector2(centre.x, maxf(size.y * 0.2, _top_edge + 22.0 * u)), callouts.words, 22)
+		_marker_banners.append(callout_area)
 	if game != null:
 		_draw_sensor_marks(u)
 		_draw_generator_marker(u)
@@ -651,6 +676,8 @@ func _draw() -> void:
 		_banner(notice_area, words, 20, alpha)
 	if soldier.dead:
 		_banner(respawn_area, respawn, 26, 1.0)
+	if not callouts.words.is_empty():
+		_banner(callout_area, callouts.words, 22, callouts.alpha(_clock))
 	if game != null and game.counting_down():
 		_draw_countdown(u, centre)
 

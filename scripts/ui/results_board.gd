@@ -21,6 +21,8 @@ var _pad_direction := 0
 var _pad_repeat_left := 0.0
 var _shown_rows: Array = []
 var team_rows: Array[VBoxContainer] = []
+## The awards above the table, one framed cell each.
+var awards_strip: HBoxContainer
 
 
 func _ready() -> void:
@@ -40,6 +42,10 @@ func _ready() -> void:
 			teams.add_child(list)
 			team_rows.append(list)
 	else:
+		awards_strip = HBoxContainer.new()
+		awards_strip.name = "Awards"
+		awards_strip.add_theme_constant_override("separation", MenuKit.pxi(6))
+		column.add_child(awards_strip)
 		rows = MenuKit.rows(column)
 		scroll = rows.get_parent().get_parent()
 		scroll.focus_mode = FOCUS_ALL
@@ -60,6 +66,7 @@ func open() -> void:
 	if live:
 		columns.insert(1, MatchResults.Stat.DEATHS)
 	refresh()
+	_show_awards()
 	show()
 	if live:
 		back.grab_focus()
@@ -115,7 +122,43 @@ func refresh() -> void:
 		scroll.set_deferred("scroll_vertical", offset)
 
 
-func _clear_rows(list: VBoxContainer) -> void:
+## Up to four awards from the soldiers in the match: the award, who and the
+## result, in ink on cream with an ink frame.
+func _show_awards() -> void:
+	if awards_strip == null:
+		return
+	_clear_rows(awards_strip)
+	var picks := game.results.awards(game.entities.keys().filter(func(id: int) -> bool: return game.soldier(id) != null))
+	awards_strip.visible = not picks.is_empty()
+	for pick in picks:
+		var who := game.soldier(pick.id)
+		var frame := PanelContainer.new()
+		frame.size_flags_horizontal = SIZE_EXPAND_FILL
+		frame.size_flags_stretch_ratio = 1.0
+		frame.custom_minimum_size.x = 0.0
+		var edge := StyleBoxFlat.new()
+		edge.bg_color = InkUi.CREAM
+		edge.border_color = InkUi.INK
+		edge.set_border_width_all(MenuKit.pxi(2))
+		edge.set_content_margin_all(MenuKit.px(4))
+		frame.add_theme_stylebox_override("panel", edge)
+		awards_strip.add_child(frame)
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 0)
+		frame.add_child(cell)
+		var lines := [[MatchResults.AWARDS[pick.award], 12, InkUi.Face.BLACK],
+			["You" if who == viewer else who.display_name, 13, InkUi.Face.SERIF_BOLD],
+			[MatchResults.award_text(pick.award, pick.value), 13, InkUi.Face.SERIF]]
+		for line in lines:
+			var label := MenuKit.ink_label(line[0], line[1], line[2])
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			label.clip_text = true
+			label.custom_minimum_size.x = 0.0
+			cell.add_child(label)
+
+
+func _clear_rows(list: Container) -> void:
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
