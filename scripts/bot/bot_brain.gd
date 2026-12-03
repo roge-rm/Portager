@@ -122,6 +122,10 @@ const CARRIER_REPLAN := 1.5
 const CARRIER_EXIT_RANGE := 16.0
 const CARRIER_EXIT_REACHED := 7.0
 const CARRIER_EXIT_TICKS := 5 * 60
+## Metres from their stand a breakout keeps to the ground for, and within
+## which a carrier jets for home under fire.
+const CARRIER_DECK := 6.0
+const LEAVE_RANGE := 150.0
 const FLAG_ENTRY_TICKS := 12 * 60
 ## Seconds a carrier's route pays for each point this close to a known enemy,
 ## in metres.
@@ -1547,13 +1551,14 @@ func _hold_range() -> float:
 func wants_run_boost(leg_distance: float, heading_error: float) -> bool:
 	if goal == Goal.CAPTURE:
 		var at := soldier.at()
+		# Getting out of their base, it jets on under fire too.
+		var leaving := not game.haul() and at.distance_squared_to(game.stands[1 - soldier.team]) < LEAVE_RANGE * LEAVE_RANGE
 		return (
 			heading_error < deg_to_rad(35.0) and leg_distance >= 25.0
 			and at.distance_squared_to(goal_target) > 65.0 * 65.0
-			and at.distance_squared_to(game.stands[1 - soldier.team]) > 100.0 * 100.0
 			# The pod is slow, so its carrier jets on under fire too.
-			and (game.haul() or (combat.target_id == 0 and not combat.hurt_recently(game.tick)))
-			and pace_limit() == INF
+			and (leaving or game.haul() or (combat.target_id == 0 and not combat.hurt_recently(game.tick)))
+			and (leaving or pace_limit() == INF)
 		)
 	if _behind_carrier():
 		return true
@@ -1565,8 +1570,8 @@ func wants_run_boost(leg_distance: float, heading_error: float) -> bool:
 		if boss == null or not boss.push_screening or role_target != boss.push_runner or boss.order_locks.has(soldier.entity_id):
 			return false
 	elif goal == Goal.BREAKOUT:
-		# Stay on the ground through the flag deck before jetting out.
-		return soldier.at().distance_squared_to(game.stands[1 - soldier.team]) > CARRIER_EXIT_RANGE * CARRIER_EXIT_RANGE
+		# Stay on the ground off the flag deck before jetting out.
+		return soldier.at().distance_squared_to(game.stands[1 - soldier.team]) > CARRIER_DECK * CARRIER_DECK
 	elif goal != Goal.TAKE_FLAG:
 		return false
 	var theirs: Flag = game.flags.get(1 - soldier.team)
