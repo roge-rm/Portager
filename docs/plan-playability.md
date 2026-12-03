@@ -34,6 +34,8 @@ Target: a haul every 4 to 6 minutes in even bot matches, on every map.
 - The ladder's Haul round can now be lost. Check its bots on Normal are a fair fight.
 - Checks: `haul_test`, `commander_test`, `bot_ladder_test`, plus the P1 summary run.
 
+Result: the target isn't met. The full Haul pass gave 44 hauls in 80 matches against 54 in the baseline, within match-to-match spread. Carriers live a median 10 s and gain a median 16 m toward a drop about 300 m away, and 63% die with no teammate within 30 m, mostly to chasers. The carrier stopped jetting 65 m out and walked the rest; now within 80 m it jets on to 10 m, doesn't pass and doesn't route round the drop's guards (7e7e7c0). That left the share of carriers within 80 m who deliver the same, 0.15 before and 0.16 after. Leaving a loose pod to a healthier teammate further away raised grab health but not hauls, and was dropped. Bots now say "I've got the pod". Glass Ravine had no matches without grabs; its pod is on the south ledge 40 m up, first reached at about 70 s against 20 to 30 s elsewhere, a map fix for later. The ladder round (5v5 Ochre Fold, 5 minutes) had a haul in 11 of 16 matches, 7 to 4 between the sides, so it can be lost. At 5v5 hauls come about every 4 minutes, so the crowd round the pod at 8v8 is most of the problem. For Dan: a larger `MapSpec.DROP_SHARE` (0.6 puts the drop about 80 m nearer the middle) would likely raise hauls several times over. Runs are in `/srv/downloads/temp/debug/portager/bots/playability/p3/`.
+
 ## Match flow
 
 ### P4 Countdown, overtime and match length (Opus)
