@@ -30,7 +30,8 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.path))
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
-	await ticks(300)
+	# Five seconds of play after the start countdown.
+	await ticks(300 + Match.COUNTDOWN_TICKS)
 	var player: Soldier = main.player
 	var camera: FirstPersonCamera = main.camera
 	var enemy: Soldier = main.enemy
