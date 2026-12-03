@@ -34,6 +34,15 @@ const HOP_ENERGY := 15.0
 ## m/s, and with more energy than this.
 const JET_IN_SPEED := 30.0
 const JET_IN_ENERGY := 40.0
+## How far ahead a jet climb looks for ground higher than the route's points,
+## like a crest between the floor and a ledge, and how far it clears it by, in
+## metres.
+const CREST_LOOK := 10.0
+const CREST_CLEARANCE := 1.0
+## Slower than this on the ground, in m/s, with no progress for this long, in
+## seconds, the bot looks for a crest it can't run up.
+const STALLED_SPEED := 3.0
+const STALLED_TIME := 1.0
 ## Room to pass the trigger with the soldier's body and a little steering error.
 const MINE_CLEARANCE := Match.MINE_TRIGGER + 1.5
 
@@ -161,6 +170,13 @@ func steer(brain: BotBrain, _delta: float) -> PlayerCommand:
 	var jet := false
 	var jump := false
 	var rise := maxf(aim.y, target.y) - pos.y
+	if climbing or (s.grounded and speed < STALLED_SPEED and brain.no_progress > STALLED_TIME):
+		# Ground ahead can be higher than both ends of the link, like a crest
+		# between a floor and a ledge: keeps a climb going until it's over,
+		# and starts one when it can't run up.
+		var crest := _crest_ahead(brain, pos, dir, to_target)
+		if crest > maxf(aim.y, target.y):
+			rise = maxf(rise, crest + CREST_CLEARANCE - pos.y)
 	var carries := speed * speed / (2.0 * t.gravity)
 	var wall_ahead := link != null and link.must_jet and to_target < 15.0 and target.y > pos.y - 0.5
 	if Prof.on:
@@ -292,6 +308,21 @@ static func rest_wish(s: Soldier) -> Vector3:
 
 
 ## True if the soldier ran into a wall last tick while heading into it.
+## The highest terrain along dir within CREST_LOOK and the target, or -INF
+## on a map without terrain.
+func _crest_ahead(brain: BotBrain, pos: Vector3, dir: Vector3, to_target: float) -> float:
+	var terrain := brain.game.terrain
+	if terrain == null:
+		return -INF
+	var high := -INF
+	var d := 2.0
+	while d <= minf(CREST_LOOK, to_target):
+		var at := pos + dir * d
+		high = maxf(high, terrain.height_at(at.x, at.z))
+		d += 2.0
+	return high
+
+
 func _blocked(s: Soldier, dir: Vector3) -> bool:
 	# Walls are what's steeper than the floor angle (50°), which takes in
 	# everything this counts.

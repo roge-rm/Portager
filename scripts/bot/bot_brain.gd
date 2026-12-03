@@ -674,8 +674,10 @@ func _think_ctf() -> void:
 	var close := Vector2(to.x, to.z).length() < DIRECT_RANGE and absf(to.y) < DIRECT_HEIGHT
 	var route_done := not path.is_empty() and path_index >= path.size() - 1 and _near(director.graph.points[path[path_index]])
 	# A goal on a route graph point is reached by the route, which goes round
-	# rocks; a straight line might not.
-	var on_graph := goal != Goal.AMMO and goal_point >= 0 and director.graph.points[goal_point].distance_to(goal_target) < 3.0
+	# rocks; a straight line might not. A repair spot has to be closer than
+	# FIX_RANGE, or the bot stops at the point short of it.
+	var on_graph_range := FIX_RANGE if goal == Goal.FIX else 3.0
+	var on_graph := goal != Goal.AMMO and goal_point >= 0 and director.graph.points[goal_point].distance_to(goal_target) < on_graph_range
 	# A raid keeps to the route, which goes round the asset and through ways in.
 	var want_direct := (close or route_done) and not on_graph and game.tick >= no_direct_until and goal != Goal.RAID
 	if want_direct and not direct:

@@ -561,7 +561,7 @@ func simulate(command: PlayerCommand, delta: float, movement_only := false) -> v
 	else:
 		move_and_slide()
 	grounded = is_on_floor()
-	floor_normal = get_floor_normal() if grounded else Vector3.UP
+	floor_normal = floor_up(get_floor_normal()) if grounded else Vector3.UP
 	if grounded and dead:
 		# Hitting a slope doesn't turn the fall into a skid.
 		velocity = Vector3(velocity.x, 0.0, velocity.z).limit_length(minf(horizontal.length(), BODY_SKID_SPEED))
@@ -799,6 +799,12 @@ func worn_line() -> float:
 	return minf(1.0, game.world_state.wear_at(Vector2(at.x, at.z)) / tuning.wear_full)
 
 
+## A floor normal, or straight up when it isn't one. Physics can report a
+## zero normal while on the floor, and sliding along it would fail.
+static func floor_up(normal: Vector3) -> Vector3:
+	return normal if normal.is_normalized() else Vector3.UP
+
+
 ## A velocity from before the move, slid along the floor and off any walls
 ## the move hit.
 func _along_ground(v: Vector3) -> Vector3:
@@ -943,7 +949,7 @@ func set_state(state: Dictionary) -> void:
 	jump_held = state.jump_held
 	ski_held = state.ski_held
 	skiing = state.skiing
-	floor_normal = state.floor_normal
+	floor_normal = floor_up(state.floor_normal)
 	health = state.health
 	dead = state.dead
 	respawn_in = state.respawn_in

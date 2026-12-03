@@ -179,7 +179,25 @@ func _run() -> void:
 	await _check_cargo()
 	await _check_draft()
 	await _check_worn_line()
+	await _check_zero_floor_normal()
 	checks.finish(self)
+
+
+## Physics can report a zero floor normal on the floor. It reads as straight
+## up, and skiing on from one keeps going.
+func _check_zero_floor_normal() -> void:
+	checks.check(Soldier.floor_up(Vector3.ZERO) == Vector3.UP, "a zero floor normal reads as straight up")
+	var slope_normal := Vector3(sin(deg_to_rad(ANGLE)), cos(deg_to_rad(ANGLE)), 0.0)
+	checks.check(Soldier.floor_up(slope_normal) == slope_normal, "a real floor normal is kept")
+	input.command.buttons = PlayerCommand.SKI
+	input.command.move = Vector2.ZERO
+	var down := Vector3(cos(deg_to_rad(ANGLE)), -sin(deg_to_rad(ANGLE)), 0.0)
+	var state := _state_with(on_slope(30.0) + Vector3.UP * 0.05, down * 20.0)
+	state.grounded = true
+	state.floor_normal = Vector3.ZERO
+	soldier.set_state(state)
+	await ticks(1)
+	checks.check(soldier.velocity.length() > 15.0, "skiing on from a zero floor normal keeps going (%.1f m/s)" % soldier.velocity.length())
 
 
 ## Downhill speed, uphill speed and the jet's net lift for an armour, empty
