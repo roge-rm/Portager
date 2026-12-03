@@ -42,8 +42,8 @@ In `.env` the names have no prefix. When running the server or dashboard directl
 | `MODE` | `ctf` | `ctf`, `hold` or `haul`. |
 | `ROTATION` | blank | The arena order. Blank runs through every regular arena, `off` stays on `MAP`. |
 | `TEAM_SIZE` | 8 | Players and bots per team, from 1 to 16. |
-| `MINUTES` | 20 | Round length, from 1 to 60. |
-| `CAPTURES` | 5 | Captures or hauls to win, from 1 to 20. |
+| `MINUTES` | 12 | Round length, from 1 to 60. |
+| `CAPTURES` | 3 | Captures or hauls to win, from 1 to 20. |
 | `MIDFIELD_RESUPPLY` | 0 | Set to 1 for the ammo pad on Nightline Foundry and Gannet Reach. |
 | `CLASSIC_FLAG` | 0 | Set to 1 so a carried flag or pod adds no weight. |
 | `OVERTIME` | 1 | Set to 0 so a level CTF or Haul match ends in a draw at time. |

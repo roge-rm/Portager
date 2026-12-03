@@ -29,8 +29,8 @@ var rounds_wait := 0.0
 var server_name := "Portager"
 var map_name := GameMap.DEFAULT
 var teams := 8
-var minutes := 20
-var captures := 5
+var minutes := 12
+var captures := 3
 ## "ctf", "hold" or "haul", from MatchSettings.MODE_KEYS.
 var mode := "ctf"
 var hold := false
@@ -69,8 +69,8 @@ func _ready() -> void:
 	classic_flag = OS.get_environment("PORTAGER_CLASSIC_FLAG") == "1"
 	overtime = OS.get_environment("PORTAGER_OVERTIME") != "0"
 	teams = _setting("TEAM_SIZE", 8, 1, MatchProtocol.MAX_TEAM_SIZE)
-	minutes = _setting("MINUTES", 20, 1, 60)
-	captures = _setting("CAPTURES", 5, 1, 20)
+	minutes = _setting("MINUTES", 12, 1, 60)
+	captures = _setting("CAPTURES", 3, 1, 20)
 	game_port = _setting("GAME_PORT", MatchProtocol.GAME_PORT, 1, 65535)
 	discovery_port = _setting("DISCOVERY_PORT", MatchProtocol.DISCOVERY_PORT, 1, 65535)
 	web_port = _setting("WS_PORT", MatchProtocol.WEB_PORT, 1, 65535)
