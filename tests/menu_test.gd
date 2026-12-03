@@ -498,8 +498,32 @@ func _match() -> void:
 	checks.check(main.hud.next_map_shown() and next_button.focus_mode == Control.FOCUS_ALL
 		and absf(next_button.global_position.y - again.global_position.y) < 1.0 and next_button.global_position.x > again.global_position.x,
 		"the end card offers Next map beside Restart")
+	_next_map(main)
 	main.free()
 	MatchSetup.current = MatchSetup.new()
+
+
+## Next map moves a Match setup on and saves it, and keeps a Quick match a
+## Quick match without saving.
+func _next_map(main: Node) -> void:
+	var saved := MatchSetup.new()
+	saved.map = "test"
+	saved.team = 1
+	saved.time_limit = 300.0
+	saved.save()
+	var next: MatchSetup = main.next_setup()
+	var after := MatchSetup.load_saved()
+	checks.check(not next.quick and next.map == GameMap.NAMES[(GameMap.NAMES.find("test") + 1) % GameMap.NAMES.size()]
+		and after.map == next.map and after.team == 1, "Next map after a match saves the next map in the setup")
+	saved.save()
+	Settings.recent_maps.assign(["test"])
+	main.setup.quick = true
+	next = main.next_setup()
+	main.setup.quick = false
+	after = MatchSetup.load_saved()
+	checks.check(next.quick and next.map in QuickMatch.MAPS and next.own_bots == QuickMatch.OWN_BOTS,
+		"Next map after a Quick match is another Quick match")
+	checks.check(after.map == "test" and after.team == 1 and after.time_limit == 300.0, "and leaves the saved Match setup untouched")
 
 
 ## A touch down or up on the touch controls at a point in their own space.

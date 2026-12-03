@@ -455,20 +455,29 @@ func restart() -> void:
 	get_tree().reload_current_scene()
 
 
-## Starts again with the same setup on the next map in GameMap.NAMES, and
-## saves that map as the setup's choice.
+## Starts again with next_setup().
 func next_map() -> void:
 	if replica != null or ladder_round != BotLadder.Round.NONE:
 		return
-	var next := setup.duplicate()
-	next.map = GameMap.NAMES[(GameMap.NAMES.find(map_name) + 1) % GameMap.NAMES.size()]
-	if next.map not in GameMap.RESUPPLY_ARENAS:
-		next.resupply = false
+	MatchSetup.current = next_setup()
+	restart()
+
+
+## The same setup on the next map in GameMap.NAMES, saved as the setup's
+## choice. After a Quick match it's another Quick match and saves nothing.
+func next_setup() -> MatchSetup:
+	var next: MatchSetup
+	if setup.quick:
+		next = QuickMatch.make()
+	else:
+		next = setup.duplicate()
+		next.map = GameMap.NAMES[(GameMap.NAMES.find(map_name) + 1) % GameMap.NAMES.size()]
+		if next.map not in GameMap.RESUPPLY_ARENAS:
+			next.resupply = false
+		next.save()
 	if GameMap.chosen != "":
 		GameMap.chosen = next.map
-	next.save()
-	MatchSetup.current = next
-	restart()
+	return next
 
 
 func quit_to_menu() -> void:

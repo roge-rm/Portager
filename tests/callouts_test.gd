@@ -3,7 +3,8 @@ extends SceneTree
 ## Checks callouts and awards: each callout fires on its own play (a midair
 ## disc kill, a kill past 150 m, a return near the enemy stand, a speed cap,
 ## an intercepted pass and a double kill) and not on a near miss, the new
-## match stats round-trip through state and a snapshot delta, the banner
+## match stats round-trip through state and a snapshot delta, a client that
+## missed the delta or an occupant change catches up from the refresh, the banner
 ## queue keeps 2 seconds between banners and drops ones over 4 seconds old,
 ## the HUD gives your team's callouts a feed line and only yours a banner,
 ## and awards go to the most, the lowest id on a tie, skip zeros and stop at
@@ -215,21 +216,49 @@ func _round_trip(game: Match, a: Soldier, d: Soldier) -> void:
 	copy.set_state(full)
 	checks.check(copy.bests == game.results.bests and copy.last_kill == game.results.last_kill and copy.throws == game.results.throws
 		and copy.runs == game.results.runs and copy.best_ticks == game.results.best_ticks, "the new stats round-trip through state")
-	# A client holding an old copy takes only what changed lately.
+	# A client holding an old copy takes what changed lately, plus a few
+	# others' bests in turn.
 	var client := MatchResults.new()
 	client.set_state(game.results.get_state(false))
 	game.tick += 1000
 	game.results.raise_best(game, a.entity_id, MatchResults.Best.TOP_SPEED, 55.0)
 	var snapshot: Dictionary = game.get_state(false, true).results
-	checks.check(snapshot.bests.keys() == [a.entity_id] and snapshot.get("bests_delta", false), "a snapshot sends only the bests that changed")
+	checks.check(snapshot.bests.has(a.entity_id) and snapshot.bests.size() <= 1 + MatchResults.REFRESH_BESTS and snapshot.get("bests_delta", false),
+		"a snapshot sends the bests that changed and a few more")
 	client.set_state(snapshot)
 	checks.check(client.bests == game.results.bests, "and the client ends up with them all")
 	checks.check(not game.get_state(false, false).results.has("bests_delta"), "a full state sends them all")
-	# A new occupant starts empty on the client too.
+	# A client that misses every snapshot in the window still catches up.
+	var late := MatchResults.new()
+	late.set_state(game.results.get_state(false))
+	game.tick += 10
+	game.results.raise_best(game, d.entity_id, MatchResults.Best.TOP_SPEED, 47.0)
+	game.results.add_best(game, a.entity_id, MatchResults.Best.MIDAIRS)
+	game.tick += MatchResults.BEST_WINDOW * 3
+	_catch_up(game, late)
+	checks.check(late.bests == game.results.bests, "a client that missed the window gets the bests from the refresh")
+	# A new occupant starts empty on the client too, even one that missed it.
 	game.tick += 1000
 	game.change_occupant(d)
 	client.set_state(game.get_state(false, true).results)
-	checks.check(client.bests[d.entity_id] == MatchResults.empty_best() and game.results.former[-1].bests[MatchResults.Best.TOP_SPEED] == 41.0, "a new occupant's bests start empty, the old ones go with them")
+	checks.check(client.bests[d.entity_id] == MatchResults.empty_best() and game.results.former[-1].bests[MatchResults.Best.TOP_SPEED] == 47.0, "a new occupant's bests start empty, the old ones go with them")
+	checks.check(late.bests[d.entity_id][MatchResults.Best.TOP_SPEED] == 47.0, "a client that misses the change still has the old ones")
+	game.tick += MatchResults.BEST_WINDOW * 3
+	_catch_up(game, late)
+	checks.check(late.bests[d.entity_id] == MatchResults.empty_best() and late.bests == game.results.bests, "until the refresh clears them")
+	# Once the match is over each snapshot has every best.
+	game.over = true
+	var final: Dictionary = game.get_state(false, true).results
+	game.over = false
+	checks.check(not final.has("bests_delta") and final.bests == game.results.bests, "a snapshot after the match ends has all the bests")
+
+
+## Sends snapshots outside the window until every soldier with bests has had
+## a refresh.
+func _catch_up(game: Match, client: MatchResults) -> void:
+	for n in ceili(game.results.bests.size() / float(MatchResults.REFRESH_BESTS)):
+		game.tick += 4
+		client.set_state(game.get_state(false, true).results)
 
 
 func _queue() -> void:

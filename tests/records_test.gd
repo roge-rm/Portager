@@ -26,6 +26,7 @@ func _run() -> void:
 	Settings.path = TEST_SETTINGS
 	_clear()
 	_profile()
+	_played()
 	await _match()
 	_corrupt()
 	await _drill()
@@ -106,6 +107,20 @@ func _match() -> void:
 		and not main.hud._end_records.visible, "a later match with less keeps the record and has no record line")
 	main.queue_free()
 	await process_frame
+
+
+## Time played counts from the end of the countdown, or from a later join.
+func _played() -> void:
+	var game := Match.new(1)
+	game.start_countdown()
+	var recorder := MatchRecorder.new(game, null)
+	game.tick = game.countdown_end + 600
+	checks.check(is_equal_approx(recorder.played_seconds(), 10.0), "time played leaves out the countdown (%.2f s)" % recorder.played_seconds())
+	game.tick = 5000
+	var late := MatchRecorder.new(game, null)
+	game.tick = 6200
+	checks.check(is_equal_approx(late.played_seconds(), 20.0), "and a late join counts from the join (%.2f s)" % late.played_seconds())
+	game.free()
 
 
 func _corrupt() -> void:

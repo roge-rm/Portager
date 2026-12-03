@@ -30,6 +30,9 @@ const SPEED_CAP_MIN := 20.0
 const TICK_RATE := 60.0
 ## A snapshot sends the bests that changed in this many ticks.
 const BEST_WINDOW := 60
+## Each snapshot also resends this many soldiers' bests, taking turns by id,
+## so a client that missed the window catches up.
+const REFRESH_BESTS := 2
 const AWARDS := ["Top runner", "Fastest skier", "Sharpshooter", "Anchor", "Mechanic", "Playmaker"]
 ## A good result for each award, so they rank against each other.
 const AWARD_MARKS := [1.0, 40.0, 2.0, 3.0, 3.0, 3.0]
@@ -47,6 +50,8 @@ var last_kill := {}
 var runs := {}
 ## Flag team to where its last pass was thrown from.
 var throws := {}
+## The id the last snapshot's refresh stopped at. Network only, not sim state.
+var _refresh_after := 0
 
 
 func damage(game: Match, victim: Soldier, attacker: int, amount: float) -> void:
@@ -200,8 +205,9 @@ func change_occupant(who: Soldier, at_tick := 0) -> void:
 		attackers.erase(id)
 
 
-## since sends only the bests changed after that tick, for a snapshot, or
-## all of them when it's negative.
+## since sends only the bests changed after that tick and the next
+## REFRESH_BESTS soldiers' bests, for a snapshot, or all of them when it's
+## negative.
 func get_state(include_hits: bool, since := -1) -> Dictionary:
 	var state := {"counts": counts.duplicate(true), "former": former.duplicate(true),
 		"hits": hits.duplicate(true) if include_hits else {}}
@@ -212,6 +218,8 @@ func get_state(include_hits: bool, since := -1) -> Dictionary:
 		for id: int in bests:
 			if best_ticks.get(id, -1) > since:
 				changed[id] = bests[id].duplicate()
+		for id in _refresh_ids():
+			changed[id] = bests[id].duplicate()
 		state["bests"] = changed
 		state["bests_delta"] = true
 	if include_hits:
@@ -220,6 +228,22 @@ func get_state(include_hits: bool, since := -1) -> Dictionary:
 		state["runs"] = runs.duplicate()
 		state["throws"] = throws.duplicate()
 	return state
+
+
+## The next REFRESH_BESTS soldiers with bests after the last refresh, in id
+## order, going round to the lowest after the highest.
+func _refresh_ids() -> Array[int]:
+	var ids: Array[int] = []
+	ids.assign(bests.keys())
+	ids.sort()
+	var picked: Array[int] = []
+	var count := mini(REFRESH_BESTS, ids.size())
+	var start := ids.bsearch(_refresh_after + 1)
+	for n in count:
+		picked.append(ids[(start + n) % ids.size()])
+	if not picked.is_empty():
+		_refresh_after = picked[-1]
+	return picked
 
 
 func set_state(state: Dictionary) -> void:

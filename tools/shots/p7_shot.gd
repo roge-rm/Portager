@@ -22,7 +22,9 @@ func _ready() -> void:
 		for i in 3:
 			await get_tree().process_frame
 	Settings.path = "user://shot-settings.cfg"
+	Profile.path = "user://shot-profile.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Profile.path))
 	DirAccess.make_dir_recursive_absolute(FOLDER)
 	MatchSetup.current = MatchSetup.new()
 	var main: Node = load("res://scenes/main.tscn").instantiate()
@@ -65,6 +67,7 @@ func _ready() -> void:
 	main.results_board.open()
 	await _save("awards" + suffix)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Profile.path))
 	get_tree().quit()
 
 

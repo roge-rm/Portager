@@ -46,6 +46,8 @@ var overtime := true
 ## random numbers. RANDOM_SEED picks a new one for each match, as the menu
 ## does; tests and tools that load the main scene directly keep 1.
 var seed := 1
+## Started from the Quick match stop. Not saved.
+var quick := false
 
 
 ## The last choices saved, or the defaults.
@@ -116,6 +118,6 @@ func skill_levels() -> Array[int]:
 
 func duplicate() -> MatchSetup:
 	var made := MatchSetup.new()
-	for key: String in ["map", "team", "own_bots", "enemy_bots", "own_skill", "enemy_skill", "time_limit", "capture_limit", "hold", "haul", "resupply", "classic_flag", "overtime", "seed"]:
+	for key: String in ["map", "team", "own_bots", "enemy_bots", "own_skill", "enemy_skill", "time_limit", "capture_limit", "hold", "haul", "resupply", "classic_flag", "overtime", "seed", "quick"]:
 		made.set(key, get(key))
 	return made

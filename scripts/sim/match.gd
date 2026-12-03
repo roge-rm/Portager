@@ -2151,10 +2151,13 @@ func get_state(include_sources := true, world_delta := false) -> Dictionary:
 	var field_states := {}
 	for id: int in fields:
 		field_states[id] = fields[id].get_state()
+	# Once the match is over every snapshot has all the bests, for the awards
+	# and records a client reads then.
+	var best_since := tick - MatchResults.BEST_WINDOW if world_delta and not over else -1
 	var state := {
 		"scores": scores.duplicate(),
 		"hold_points": hold_points.map(func(point: HoldPoint) -> Dictionary: return point.get_state()),
-		"results": results.get_state(include_sources, tick - MatchResults.BEST_WINDOW if world_delta else -1),
+		"results": results.get_state(include_sources, best_since),
 		"waypoints": waypoints.duplicate(true),
 		"team_calls": team_calls.get_state() if include_sources else {},
 		"sensed": sensed.duplicate(),

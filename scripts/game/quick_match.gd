@@ -54,4 +54,5 @@ static func make(recent: Array[String] = Settings.recent_maps, played: Array[int
 	made.capture_limit = 3
 	made.overtime = true
 	made.seed = MatchSetup.RANDOM_SEED
+	made.quick = true
 	return made

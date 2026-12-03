@@ -12,11 +12,14 @@ var _game: Match
 var _player: Soldier
 var _longest_kill := 0.0
 var _done := false
+## The tick you joined at, for the time played.
+var _joined := 0
 
 
 func _init(game: Match, player: Soldier) -> void:
 	_game = game
 	_player = player
+	_joined = game.tick
 	game.killed.connect(_on_killed)
 
 
@@ -29,6 +32,12 @@ func _on_killed(victim_id: int, killer_id: int, weapon: int) -> void:
 	if weapon < 0 or weapon == Weapon.MINE:
 		return
 	_longest_kill = maxf(_longest_kill, killer.global_position.distance_to(victim.global_position))
+
+
+## Seconds you played in this match, from your join or the end of the
+## countdown, whichever is later.
+func played_seconds() -> float:
+	return maxi(_game.tick - maxi(_joined, _game.countdown_end), 0) / MatchResults.TICK_RATE
 
 
 ## Adds the finished match to the profile, once. Returns the records set.
@@ -47,7 +56,7 @@ func finish(winner: int, map_title: String) -> Array[String]:
 		"kills": row[MatchResults.Stat.KILLS],
 		"passes": row[MatchResults.Stat.PASSES],
 		"midairs": results.best(id, MatchResults.Best.MIDAIRS),
-		"seconds": _game.tick / MatchResults.TICK_RATE,
+		"seconds": played_seconds(),
 		"top_speed": results.best(id, MatchResults.Best.TOP_SPEED),
 		"fastest_capture": results.best(id, MatchResults.Best.FASTEST_CAPTURE),
 		"longest_pass": results.best(id, MatchResults.Best.LONGEST_PASS),
