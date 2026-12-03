@@ -73,6 +73,8 @@ var _generator_hit_left := 0.0
 var _end: Control
 var _end_band: MenuKit.Band
 var _end_score: Label
+## The end card's line for records this match set.
+var _end_records: Label
 var _ladder_status: Label
 var _restart_button: Button
 var _next_map_button: Button
@@ -168,6 +170,11 @@ func _make_end_card(ladder_run: bool) -> void:
 	_end_band = box.get_parent().get_parent().get_child(0) as MenuKit.Band
 	_end_score = MenuKit.heading("", 30)
 	box.add_child(_end_score)
+	_end_records = MenuKit.ink_label("", 14, InkUi.Face.SERIF_BOLD, InkUi.RUST)
+	_end_records.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_records.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_end_records.hide()
+	box.add_child(_end_records)
 	if ladder_run:
 		_ladder_status = MenuKit.ink_label("", 15)
 		_ladder_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -193,6 +200,18 @@ func _make_end_card(ladder_run: bool) -> void:
 	var menu_title := "Bot ladder" if ladder_run else "Main menu"
 	_end_menu_button = MenuKit.button(menu_title, menu_requested.emit, MenuKit.BUTTON_SIZE, true)
 	box.add_child(_end_menu_button)
+
+
+## A line under the end card's score for each record set, two at most and
+## then how many more. profile has the values.
+func show_records(keys: Array[String], profile: Profile) -> void:
+	var lines: Array[String] = []
+	for key in keys.slice(0, 2):
+		lines.append("New record: %s %s" % [Profile.RECORD_TITLES[Profile.RECORDS.find(key)].to_lower(), Profile.describe(key, profile.records[key].value)])
+	if keys.size() > 2:
+		lines.append("and %d more" % (keys.size() - 2))
+	_end_records.text = "\n".join(lines)
+	_end_records.visible = not lines.is_empty()
 
 
 func online_round() -> void:

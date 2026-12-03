@@ -441,7 +441,7 @@ func _record_match(winner: int) -> void:
 		return
 	results_board.records = fresh
 	results_board.profile = recorder.profile
-	hud.show_callout("NEW RECORD")
+	hud.show_records(fresh, recorder.profile)
 
 
 ## Starts the match again from the beginning.

@@ -87,8 +87,8 @@ func _match() -> void:
 		and profile.totals.kills == 5.0 and profile.totals.midairs == 2.0, "a finished match updates the saved profile")
 	checks.check(profile.records.top_speed.value == 61.0 and profile.records.most_captures.value == 2.0
 		and not profile.records.top_speed.map.is_empty() and profile.records.top_speed.date.length() == 10, "and sets records with a map and a date")
-	checks.check("top_speed" in main.recorder.new_records and main.hud.callouts.waiting.size() == 1
-		and main.hud.callouts.waiting[0].words == "NEW RECORD", "a new record queues the NEW RECORD callout")
+	checks.check("top_speed" in main.recorder.new_records and main.hud.callouts.waiting.is_empty()
+		and main.hud._end_records.visible and main.hud._end_records.text.contains("New record: top speed 61 m/s"), "a new record is a line in the end card, not a banner")
 	main.results_board.open()
 	checks.check(main.results_board.record_line.visible and main.results_board.record_line.text.contains("Top speed 61 m/s"), "the results board tags the record")
 	game.match_over.emit(player.team)
@@ -103,7 +103,7 @@ func _match() -> void:
 	main.game._end(1 - main.player.team)
 	profile = Profile.load_file()
 	checks.check(profile.totals.matches == 2.0 and profile.totals.wins == 1.0 and profile.records.top_speed.value == 61.0
-		and main.hud.callouts.waiting.is_empty(), "a later match with less keeps the record and has no callout")
+		and not main.hud._end_records.visible, "a later match with less keeps the record and has no record line")
 	main.queue_free()
 	await process_frame
 
