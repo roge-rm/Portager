@@ -1432,8 +1432,8 @@ func _on_flag_taken(flag_team: int, soldier_id: int) -> void:
 		var speaker := director.brain_of(soldier_id)
 		if speaker == null:
 			speaker = _nearest_bot(taker.at())
-		if speaker != null and flag_team != Flag.NEUTRAL:
-			say(speaker.soldier.entity_id, BotLines.Line.WE_HAVE_FLAG)
+		if speaker != null:
+			say(speaker.soldier.entity_id, BotLines.Line.POD_TAKEN if flag_team == Flag.NEUTRAL else BotLines.Line.WE_HAVE_FLAG)
 		# Their flag is taken: an order to take it is done.
 		var ids := order_locks.keys()
 		ids.sort()

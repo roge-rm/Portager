@@ -131,6 +131,11 @@ const FLAG_ENTRY_TICKS := 12 * 60
 ## in metres.
 const ENEMY_COST := 8.0
 const ENEMY_REACH := 45.0
+## A Haul carrier this close to the drop, in metres, goes straight in: it
+## jets on to DROP_JET_END metres out, doesn't pass and doesn't route round
+## the enemies guarding it.
+const FINISH_RANGE := 80.0
+const DROP_JET_END := 10.0
 ## Offence jets in towards their flag at home between these distances from
 ## it, flat, to take it at speed, in metres.
 const JET_IN_FAR := 150.0
@@ -1269,6 +1274,9 @@ func _pass_flag(command: PlayerCommand) -> void:
 		return
 	if pass_to != 0 and game.tick > pass_until:
 		pass_to = 0
+	if finishing():
+		pass_to = 0
+		return
 	var target := pass_to
 	if target == 0 and _thinks_now() and game.tick >= next_pass and _wants_to_pass():
 		target = open_mate()
@@ -1291,6 +1299,14 @@ func _pass_flag(command: PlayerCommand) -> void:
 	command.buttons = (command.buttons | PlayerCommand.PASS) & ~PlayerCommand.FIRE
 	pass_to = 0
 	next_pass = game.tick + PASS_GAP
+
+
+## True for a Haul carrier near enough the drop to go straight in.
+func finishing() -> bool:
+	if not game.haul() or goal != Goal.CAPTURE:
+		return false
+	var drop := game.score_point(soldier.team)
+	return drop.is_finite() and soldier.at().distance_squared_to(drop) < FINISH_RANGE * FINISH_RANGE
 
 
 ## Hurt, under fire or with a climb ahead on its route.
@@ -1553,9 +1569,10 @@ func wants_run_boost(leg_distance: float, heading_error: float) -> bool:
 		var at := soldier.at()
 		# Getting out of their base, it jets on under fire too.
 		var leaving := not game.haul() and at.distance_squared_to(game.stands[1 - soldier.team]) < LEAVE_RANGE * LEAVE_RANGE
+		var end := DROP_JET_END if game.haul() else 65.0
 		return (
-			heading_error < deg_to_rad(35.0) and leg_distance >= 25.0
-			and at.distance_squared_to(goal_target) > 65.0 * 65.0
+			heading_error < deg_to_rad(35.0) and (leg_distance >= 25.0 or finishing())
+			and at.distance_squared_to(goal_target) > end * end
 			# The pod is slow, so its carrier jets on under fire too.
 			and (leaving or game.haul() or (combat.target_id == 0 and not combat.hurt_recently(game.tick)))
 			and (leaving or pace_limit() == INF)
@@ -1748,7 +1765,7 @@ func _replan() -> void:
 				avoid_links[link] = float(avoid_links.get(link, 0.0)) + HAUL_SPAWN_COST * near[link]
 		# And keeps to the lanes that worked for the team's carriers.
 		var boss := director.commander(soldier.team)
-		if boss != null:
+		if boss != null and not finishing():
 			var costs := boss.carry_costs()
 			for link: RouteGraph.Link in costs:
 				avoid_links[link] = float(avoid_links.get(link, 0.0)) + costs[link]

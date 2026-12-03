@@ -317,8 +317,9 @@ func _on_asset_event(asset_id: int, soldier_id: int, event: String) -> void:
 
 
 ## Living soldiers within 60 m of s, as [its team, the other team], s left out.
-## Each second, every carrier's health, speed, distance to where it scores
-## and teammates and enemies within 30 and 60 m and the nearest of each.
+## Each second, every carrier's health, speed, distance to where it scores,
+## teammates and enemies within 30 and 60 m and the nearest of each, energy
+## and what a bot's steering is doing.
 func _observe_carriers() -> void:
 	for flag: Flag in game.flags.values():
 		if flag.mode != Flag.Mode.CARRIED:
@@ -327,6 +328,7 @@ func _observe_carriers() -> void:
 		if s == null:
 			continue
 		var at := s.global_position
+		var brain := director.brain_of(s.entity_id)
 		var counts := [0, 0, 0, 0]
 		var nearest := [INF, INF]
 		for id: int in game.entities:
@@ -348,6 +350,8 @@ func _observe_carriers() -> void:
 			"to_score": snappedf(at.distance_to(game.score_point(s.team)), 1.0),
 			"mates": [counts[0], counts[1], snappedf(minf(nearest[0], 999.0), 1.0)],
 			"enemies": [counts[2], counts[3], snappedf(minf(nearest[1], 999.0), 1.0)],
+			"energy": snappedf(s.energy, 1.0),
+			"doing": brain.steering.doing if brain != null else "",
 		})
 
 

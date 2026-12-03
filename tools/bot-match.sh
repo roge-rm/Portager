@@ -11,8 +11,8 @@
 # --summary plays 8v8 matches on every map but the test one, in CTF and in
 # Haul, over seeds 1 to 8, up to 8 at a time, and writes each report and log
 # to DIR (build/bot-reports/summary) and a table of them to DIR/summary.md.
-# SEEDS, MINUTES and JOBS change the seeds ("1 2 3 4 5 6 7 8"), the match
-# length (10) and how many run at once (8).
+# SEEDS, MINUTES, MODES and JOBS change the seeds ("1 2 3 4 5 6 7 8"), the
+# match length (10), the modes ("ctf haul") and how many run at once (8).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,7 +26,7 @@ if [ "${1:-}" = "--summary" ]; then
 	mkdir -p "$dir"
 	maps=$(sed -n '/^const NAMES/,/^]/p' scripts/world/game_map.gd | grep -o '"[a-z_]*"' | tr -d '"' | grep -vx test)
 	for map in $maps; do
-		for mode in ctf haul; do
+		for mode in ${MODES:-ctf haul}; do
 			for seed in ${SEEDS:-1 2 3 4 5 6 7 8}; do
 				echo "$map $mode $seed"
 			done

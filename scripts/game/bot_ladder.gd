@@ -41,8 +41,8 @@ static func record_clear(round_index: int) -> bool:
 
 
 ## The Haul round is Ochre Fold, 5v5 with Normal bots. The first haul wins,
-## or whoever has more hauls at five minutes. Bots rarely deliver the pod, so
-## the usual result is a win for you or a 0 to 0 draw, which doesn't clear it.
+## or whoever has more hauls at five minutes. Bots on both sides haul in about
+## two matches of three, so it can be lost, and a 0 to 0 draw doesn't clear it.
 static func match_setup(round_index: int) -> MatchSetup:
 	var setup := MatchSetup.new()
 	setup.hold = round_index == Round.HOLD
