@@ -17,6 +17,9 @@ const CONTACT_GAP := 45
 const FLAT_VOICES := 4
 ## How far world sounds carry, in metres.
 const REACH := 260.0
+## Speeds in m/s where the wind starts and where it's at full strength.
+const WIND_FROM := 8.0
+const WIND_FULL := 65.0
 const STEP_TIME := 0.33
 ## Each weapon's firing sound and its hit or blast sound, by slot. The
 ## chaingun's hits make no sound.
@@ -48,6 +51,7 @@ var _flat: Array[AudioStreamPlayer] = []
 var _next_flat := 0
 var _jet: AudioStreamPlayer
 var _ski: AudioStreamPlayer
+var _wind: AudioStreamPlayer
 var _repair: AudioStreamPlayer
 var _jets: Array[AudioStreamPlayer3D] = []
 var _engines: Array[AudioStreamPlayer3D] = []
@@ -90,6 +94,7 @@ func _init() -> void:
 		_flat.append(flat)
 	_jet = _loop_player("jet")
 	_ski = _loop_player("ski")
+	_wind = _loop_player("wind")
 	_repair = _loop_player("repair")
 	for k in JET_VOICES:
 		var jet := AudioStreamPlayer3D.new()
@@ -410,6 +415,9 @@ func _own_sounds(delta: float) -> void:
 			_ski_surface = surface
 	# The hiss rises with speed.
 	_set_loop(_ski, skiing, linear_to_db(clampf(speed / 40.0, 0.15, 1.0)) - 10.0, 0.8 + clampf(speed / 60.0, 0.0, 0.6))
+	# Wind: silent at a walk, clear at 60 m/s and still under the guns.
+	var rush := smoothstep(WIND_FROM, WIND_FULL, soldier.horizontal_speed())
+	_set_loop(_wind, alive and hull_id == 0 and rush > 0.0, lerpf(-40.0, -8.0, rush), 0.7 + 0.6 * rush)
 	if not alive or hull_id != 0:
 		_was_grounded = true
 		_fall_velocity = Vector3.ZERO

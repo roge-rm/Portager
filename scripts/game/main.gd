@@ -119,6 +119,11 @@ func _ready() -> void:
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	var streaks := SpeedStreaks.new()
+	streaks.soldier = player
+	streaks.covered = func() -> bool:
+		return game.over or (pause_menu != null and pause_menu.visible) or (loadout_screen != null and loadout_screen.visible) or (scoreboard != null and scoreboard.visible) or (team_map != null and team_map.visible)
+	layer.add_child(streaks)
 	hud = Hud.new(ladder_round != BotLadder.Round.NONE)
 	hud.soldier = player
 	hud.input = input

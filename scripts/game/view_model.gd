@@ -11,8 +11,13 @@ const REST := Vector3(0.25, -0.22, -0.42)
 const TURN := 0.3
 const TIP := 0.1
 const SCALE := 0.56
+## The field of view REST and SCALE were made for.
+const REST_FOV := 75.0
 
 var soldier: Soldier
+## The camera's field of view without speed widening. The gun keeps its size
+## and place on screen at any setting by moving and scaling with it.
+var base_fov := REST_FOV
 ## Gun models for the soldier's carried weapons, by weapon slot, made again
 ## when they change.
 var _guns: Dictionary[int, Node3D] = {}
@@ -87,7 +92,9 @@ func _process(delta: float) -> void:
 	var pace := soldier.horizontal_speed() / soldier.tuning.run_speed if soldier.grounded and not soldier.skiing else 0.0
 	_bob += delta * TAU * 1.6 * minf(pace, 1.0)
 	var sway := Vector3(sin(_bob) * 0.012, -absf(cos(_bob)) * 0.01, 0.0) * minf(pace, 1.0)
-	position = REST + sway + Vector3(0.0, -0.25 * _lower, 0.06 * _kick)
+	var zoom := tan(deg_to_rad(base_fov * 0.5)) / tan(deg_to_rad(REST_FOV * 0.5))
+	scale = Vector3.ONE * zoom
+	position = (REST + sway) * Vector3(zoom, zoom, 1.0) + Vector3(0.0, -0.25 * _lower, 0.06 * _kick)
 	rotation = Vector3(TIP + 0.12 * _kick, TURN, 0.0)
 	for slot: int in _guns:
 		_guns[slot].visible = slot == soldier.weapon_slot()

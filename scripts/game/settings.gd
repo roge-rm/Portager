@@ -19,6 +19,11 @@ const DEFAULT_TOUCH_OPACITY := 0.5
 ## Gyro aim speeds, times the phone's own turn, with 0 for off.
 const GYRO_SPEEDS: Array[float] = [0.0, 0.5, 1.0, 1.5, 2.0]
 
+## Field of view on foot, in degrees, and where it starts.
+const FOVS: Array[float] = [60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0, 95.0, 100.0, 105.0, 110.0]
+const TOUCH_FOV := 75.0
+const DESKTOP_FOV := 90.0
+
 enum PadLayout { XBOX, NINTENDO }
 
 const FACE_ACTIONS: Array[StringName] = [
@@ -49,6 +54,10 @@ static var hatching := not weak_device()
 static var ski_lines_high := not weak_device()
 ## Light streaks blowing past on windy maps.
 static var wind_streaks := not weak_device()
+## Field of view on foot, in degrees.
+static var fov := default_fov()
+## Widens the view and draws streaks at high speed.
+static var speed_effects := true
 ## How far you can see, in metres: the camera's far plane, where the fog is
 ## nearly solid, and how far chunked ground is drawn.
 static var view_distance := WEAK_VIEW_DISTANCE if weak_device() else 1200.0
@@ -107,6 +116,11 @@ static func weak_device() -> bool:
 	return OS.get_processor_count() <= 4 or (memory > 0 and memory < 3 * 1024 * 1024 * 1024)
 
 
+## 75 on a phone or tablet, 90 on a desktop.
+static func default_fov() -> float:
+	return TOUCH_FOV if OS.has_feature("mobile") else DESKTOP_FOV
+
+
 ## The saved loadouts to start with: medium with the disc, chaingun and
 ## grenade launcher and a shield, light with the disc and blaster and an
 ## energy pack, and heavy with the disc, chaingun, mortar and grenade
@@ -144,6 +158,8 @@ static func reset() -> void:
 	hatching = not weak
 	ski_lines_high = not weak
 	wind_streaks = not weak
+	fov = default_fov()
+	speed_effects = true
 	view_distance = WEAK_VIEW_DISTANCE if weak else 1200.0
 	render_scale = WEAK_RENDER_SCALE if weak else 1.0
 	look_touch = 1.0
@@ -180,6 +196,10 @@ static func value(setting: String) -> Variant:
 			return ski_lines_high
 		"wind_streaks":
 			return wind_streaks
+		"fov":
+			return fov
+		"speed_effects":
+			return speed_effects
 		"view_distance":
 			return view_distance
 		"render_scale":
@@ -235,6 +255,10 @@ static func set_value(setting: String, to: Variant) -> void:
 			ski_lines_high = to
 		"wind_streaks":
 			wind_streaks = to
+		"fov":
+			fov = to
+		"speed_effects":
+			speed_effects = to
 		"view_distance":
 			view_distance = to
 		"render_scale":
@@ -290,6 +314,8 @@ static func load_file() -> void:
 		hatching = file.get_value("graphics", "hatching", hatching)
 		ski_lines_high = file.get_value("graphics", "ski_lines_high", ski_lines_high)
 		wind_streaks = file.get_value("graphics", "wind_streaks", wind_streaks)
+		fov = clampf(file.get_value("graphics", "fov", fov), FOVS[0], FOVS[-1])
+		speed_effects = file.get_value("graphics", "speed_effects", speed_effects)
 		view_distance = clampf(file.get_value("graphics", "view_distance", view_distance), 300.0, 3000.0)
 		render_scale = clampf(file.get_value("graphics", "render_scale", render_scale), 0.25, 1.0)
 		look_touch = clampf(file.get_value("controls", "look_touch", look_touch), 0.1, 5.0)
@@ -326,6 +352,8 @@ static func save_file() -> void:
 	file.set_value("graphics", "hatching", hatching)
 	file.set_value("graphics", "ski_lines_high", ski_lines_high)
 	file.set_value("graphics", "wind_streaks", wind_streaks)
+	file.set_value("graphics", "fov", fov)
+	file.set_value("graphics", "speed_effects", speed_effects)
 	file.set_value("graphics", "view_distance", view_distance)
 	file.set_value("graphics", "render_scale", render_scale)
 	file.set_value("controls", "look_touch", look_touch)

@@ -5,16 +5,21 @@ extends Camera3D
 ## soldier is dead it pulls back and looks down at the body. Aboard a
 ## vehicle, the view follows the rendered hull.
 
+## Chase cameras on vehicles keep this view whatever the setting.
+const VEHICLE_FOV := 75.0
+
 var soldier: Soldier:
 	set(value):
 		soldier = value
 		view_model.soldier = value
 var view_model := ViewModel.new()
+## Degrees added to the field of view by speed, eased.
+var _widen := 0.0
 
 
 func _init() -> void:
 	name = "FirstPersonCamera"
-	fov = 75.0
+	fov = Settings.fov
 	near = 0.05
 	far = 700.0
 	cull_mask = 0xFFFFF & ~Soldier.OWN_BODY_LAYER
@@ -35,7 +40,13 @@ func _process(delta: float) -> void:
 	v_offset = move_toward(v_offset, 0.0, delta * 0.65)
 	if soldier == null:
 		return
+	var wide := 0.0
+	if SpeedFx.applies(soldier):
+		wide = SpeedFx.widening(soldier.horizontal_speed(), Settings.speed_effects)
+	_widen = SpeedFx.ease_to(_widen, wide, delta)
+	view_model.base_fov = Settings.fov
 	if soldier.dead:
+		fov = Settings.fov
 		cull_mask = 0xFFFFF
 		var back := Basis(Vector3.UP, soldier.yaw) * Vector3(0.0, 3.0, 4.0)
 		var at := soldier.global_position + back
@@ -50,7 +61,9 @@ func _process(delta: float) -> void:
 			eye.origin = hull.seat_eye(soldier.vehicle_seat)
 		if hull == null or hull.uses_personal_weapon(soldier.vehicle_seat):
 			global_transform = eye
+			fov = Settings.fov + _widen
 		else:
+			fov = VEHICLE_FOV
 			var zoom := Vehicle.SIZE[hull.kind].z * 1.16
 			var start := hull.global_position + Vector3.UP * Vehicle.SIZE[hull.kind].y * 0.72
 			var flat := Basis(Vector3.UP, soldier.yaw)

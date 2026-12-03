@@ -58,6 +58,8 @@ Result (07c24bf): built as planned, protocol 14. The dedicated server's own defa
 - Speed widening: above 30 m/s the view widens by up to 10 degrees at 70 m/s, eased in and out. A `Speed effects` setting turns it off along with the streaks.
 - Speed streaks: faint lines at the screen edges above 45 m/s, cheap enough for Mali GPUs. None in menus or replays.
 - Wind rush: a wind sound whose volume and pitch follow your speed, in `game_audio.gd`.
+
+Result: built as planned. `Field of view` (60 to 110, default 90, 75 on mobile) and `Speed effects` are in Settings. The gun moves and scales with the field of view, vehicle chase cameras stay at 75. Widening is `SpeedFx.widening()`, streaks are one screen shader (`shaders/speed_streaks.gdshader`), and the wind loop is synthesised and fades in from 8 to 65 m/s at most -8 dB. New `speed_fx_test`. Ochre Fold at 60 m/s, effects on against off: render cpu 2.17 against 2.03 ms, gpu 1.63 against 1.66 ms on this desktop. `main_scene_test` fails "every bot but defence has set off" on the commit before P5 too. Screenshots in `/srv/downloads/temp/debug/portager/p5/`.
 - Checks: `main_scene_test`, `menu_test`, `sound_test`, plus a frame-time check on a large map at speed. Screenshots at rest and at 60 m/s.
 
 ### P6 Death view

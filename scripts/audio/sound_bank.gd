@@ -10,7 +10,7 @@ extends RefCounted
 const RATE := 22050
 const VOICE_RATE := 16000
 ## Every effect name get() knows.
-const NAMES: Array[String] = ["disc_fire", "disc_blast", "chaingun", "grenade_fire", "grenade_blast", "mortar_fire", "mortar_blast", "plasma_fire", "plasma_hit", "sniper_fire", "blaster_fire", "blaster_hit", "throw", "hand_grenade_blast", "mine_place", "mine_arm", "mine_blast", "pack_on", "pack_off", "repair", "shield_hit", "hit", "kill", "jet", "ski", "step", "land", "flag_grab", "flag_alarm", "flag_dropped", "flag_returned", "flag_captured", "flag_lost", "click", "back", "generator_hum", "power_down", "power_up", "turret_fire", "asset_destroyed",
+const NAMES: Array[String] = ["disc_fire", "disc_blast", "chaingun", "grenade_fire", "grenade_blast", "mortar_fire", "mortar_blast", "plasma_fire", "plasma_hit", "sniper_fire", "blaster_fire", "blaster_hit", "throw", "hand_grenade_blast", "mine_place", "mine_arm", "mine_blast", "pack_on", "pack_off", "repair", "shield_hit", "hit", "kill", "jet", "wind", "ski", "step", "land", "flag_grab", "flag_alarm", "flag_dropped", "flag_returned", "flag_captured", "flag_lost", "click", "back", "generator_hum", "power_down", "power_up", "turret_fire", "asset_destroyed",
 	"engine_sled", "engine_needlewing", "engine_kite", "engine_ferry", "engine_crawler",
 	"ski_rock", "ski_metal", "ski_salt", "step_rock", "step_metal", "step_salt",
 	"land_rock", "land_metal", "land_salt", "impact_rock", "impact_metal", "impact_dust",
@@ -54,6 +54,7 @@ static func build() -> void:
 	_streams["chaingun"] = _wav(_chaingun(rng))
 	_streams["hit"] = _wav(_ticks([740.0], 0.05))
 	_streams["kill"] = _wav(_ticks([570.0, 960.0], 0.05))
+	_streams["wind"] = _wav(_loop(_wind()), true)
 	_streams["jet"] = _wav(_loop(_jet(rng), true), true)
 	_streams["ski"] = _wav(_loop(_ski(rng)), true)
 	_streams["step"] = _wav(_thud(rng, 0.07, 900.0, 0.35))
@@ -337,6 +338,22 @@ static func _jet(rng: RandomNumberGenerator) -> PackedFloat32Array:
 		lower += 0.03 * (noise - lower)
 		out[i] = low * 0.7 + lower * 3.0
 	return _normalise(out, 0.7)
+
+
+## Soft air rushing past, low and airy with a slow swell, for moving fast.
+static func _wind() -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1701
+	var out := _buffer(1.6)
+	var low := 0.0
+	var mid := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		low += 0.05 * (noise - low)
+		mid += 0.25 * (noise - mid)
+		out[i] = (low * 2.2 + (mid - low) * 0.6) * (0.8 + 0.2 * sin(t * TAU * 0.9))
+	return _normalise(out, 0.6)
 
 
 ## A thin hiss that swells a little, for skis on the ground.
