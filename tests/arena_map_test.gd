@@ -52,6 +52,9 @@ func _run() -> void:
 			var reactor_post: Vector3 = defender._role_goal()[1]
 			checks.check(flag_post.distance_to(reactor_post) > 20.0 and reactor_post.distance_to(game.generator(defender.soldier.team).position) <= 5.0,
 				"%s gives the second defender a separate reactor post" % map.title)
+		# Flags can't be taken during the start countdown.
+		while game.counting_down():
+			await physics_frame
 		var player: Soldier = match_scene.player
 		player.global_position = game.stands[1 - player.team]
 		player.velocity = Vector3.ZERO
