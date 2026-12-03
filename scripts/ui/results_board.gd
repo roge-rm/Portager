@@ -23,6 +23,11 @@ var _shown_rows: Array = []
 var team_rows: Array[VBoxContainer] = []
 ## The awards above the table, one framed cell each.
 var awards_strip: HBoxContainer
+## Records this match set, as Profile.RECORDS keys, and the profile with their
+## values. Shown in a line under the awards.
+var records: Array[String] = []
+var profile: Profile
+var record_line: Label
 
 
 func _ready() -> void:
@@ -46,6 +51,10 @@ func _ready() -> void:
 		awards_strip.name = "Awards"
 		awards_strip.add_theme_constant_override("separation", MenuKit.pxi(6))
 		column.add_child(awards_strip)
+		record_line = MenuKit.ink_label("", 14, InkUi.Face.SERIF_BOLD, InkUi.RUST)
+		record_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		record_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(record_line)
 		rows = MenuKit.rows(column)
 		scroll = rows.get_parent().get_parent()
 		scroll.focus_mode = FOCUS_ALL
@@ -127,6 +136,7 @@ func refresh() -> void:
 func _show_awards() -> void:
 	if awards_strip == null:
 		return
+	_show_records()
 	_clear_rows(awards_strip)
 	var picks := game.results.awards(game.entities.keys().filter(func(id: int) -> bool: return game.soldier(id) != null))
 	awards_strip.visible = not picks.is_empty()
@@ -156,6 +166,16 @@ func _show_awards() -> void:
 			label.clip_text = true
 			label.custom_minimum_size.x = 0.0
 			cell.add_child(label)
+
+
+## A "Record" tag with each record this match set and its value.
+func _show_records() -> void:
+	var parts: Array[String] = []
+	if profile != null:
+		for key in records:
+			parts.append("%s %s" % [Profile.RECORD_TITLES[Profile.RECORDS.find(key)], Profile.describe(key, profile.records[key].value)])
+	record_line.text = "Record: " + " · ".join(parts) if not parts.is_empty() else ""
+	record_line.visible = not parts.is_empty()
 
 
 func _clear_rows(list: Container) -> void:

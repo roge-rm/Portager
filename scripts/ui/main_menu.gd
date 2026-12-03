@@ -3,7 +3,8 @@ extends Node
 
 ## The first screen, a paperback cover with a trail map: the menu items are
 ## stops along a portage route between two flag stands. Play goes to match
-## setup, Training to drills, ski practice and the bot ladder, then Online,
+## setup, Training to drills, ski practice and the bot ladder, Records to
+## your totals and bests, then Online,
 ## Settings, How to play and Quit (not on Android or the web). The sounds are
 ## made a couple of frames after it shows.
 
@@ -18,6 +19,7 @@ var settings_screen: SettingsScreen
 var how_to: HowToPlay
 var online: OnlineScreen
 var training: TrainingScreen
+var records: RecordsScreen
 var ladder: LadderScreen
 var drills: DrillsScreen
 ## Last input used, as a LocalInput.Device.
@@ -75,6 +77,9 @@ func _ready() -> void:
 	training.practice_pressed.connect(start_practice)
 	training.ladder_pressed.connect(show_ladder)
 	ui.add_child(training)
+	records = RecordsScreen.new()
+	records.closed.connect(func() -> void: show_home())
+	ui.add_child(records)
 	ladder = LadderScreen.new()
 	ladder.closed.connect(func() -> void: show_training(training.ladder_button))
 	ladder.round_pressed.connect(start_ladder_round)
@@ -107,6 +112,7 @@ func stops() -> Array[Dictionary]:
 	var list: Array[Dictionary] = [
 		{"words": "Play", "pressed": show_setup},
 		{"words": "Training", "pressed": show_training},
+		{"words": "Records", "pressed": show_records},
 		{"words": "Online", "pressed": show_online},
 		{"words": "Settings", "pressed": show_settings},
 		{"words": "How to play", "pressed": show_how_to},
@@ -136,7 +142,7 @@ func _hide_all() -> void:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused in home.buttons:
 			_home_focus = focused
-	for screen: Control in [home, setup_screen, settings_screen, how_to, online, training, ladder, drills]:
+	for screen: Control in [home, setup_screen, settings_screen, how_to, online, training, records, ladder, drills]:
 		screen.visible = false
 
 
@@ -159,6 +165,11 @@ func show_setup() -> void:
 func show_training(focus: MenuKit.CoverButton = null) -> void:
 	_hide_all()
 	training.open(focus)
+
+
+func show_records() -> void:
+	_hide_all()
+	records.open()
 
 
 func show_ladder() -> void:

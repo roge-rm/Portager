@@ -38,6 +38,7 @@ var scoreboard: ResultsBoard
 var _scoreboard_refresh := 0.0
 var ladder_round: int = BotLadder.Round.NONE
 var duo_panel: DuoPanel
+var recorder: MatchRecorder
 
 
 func _ready() -> void:
@@ -174,6 +175,7 @@ func _ready() -> void:
 	team_map.waypoint_requested.connect(_send_waypoint)
 	layer.add_child(team_map)
 	hud.tactical_requested.connect(_open_team_map)
+	recorder = MatchRecorder.new(game, player)
 	results_board = ResultsBoard.new()
 	results_board.game = game
 	results_board.viewer = player
@@ -424,8 +426,22 @@ func _on_match_over(winner: int) -> void:
 	if scoreboard != null and scoreboard.visible:
 		_close_scoreboard()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_record_match(winner)
 	if ladder_round != BotLadder.Round.NONE and winner == player.team and BotLadder.record_clear(ladder_round):
 		hud.show_ladder_clear(["", "Capture and hold unlocked", "Haul unlocked", "Ladder complete"][ladder_round])
+
+
+## Adds the match to your profile. A headless run only does it when a test
+## has pointed Profile.path somewhere else.
+func _record_match(winner: int) -> void:
+	if recorder == null or (DisplayServer.get_name() == "headless" and Profile.path == Profile.SAVE_PATH):
+		return
+	var fresh := recorder.finish(winner, map.title)
+	if fresh.is_empty():
+		return
+	results_board.records = fresh
+	results_board.profile = recorder.profile
+	hud.show_callout("NEW RECORD")
 
 
 ## Starts the match again from the beginning.

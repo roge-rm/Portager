@@ -113,6 +113,9 @@ var _marker_banners: Array[Rect2] = []
 ## Your callout banners, and HUD seconds for their timing.
 var callouts := CalloutQueue.new()
 var _clock := 0.0
+## The end card's frame, and a layer over it for the callout banner.
+var _end_card: Control
+var _over_banner: Control
 const CALLOUT_FEED := ["midair disc kill", "long shot, %d m", "save at their stand", "speed cap, %d m/s", "intercepted a pass", "double kill"]
 
 
@@ -156,6 +159,12 @@ func _make_end_card(ladder_run: bool) -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_end.add_child(dim)
 	var box := MenuKit.card(_end, "Match over", 320.0)
+	_end_card = box.get_parent().get_parent() as Control
+	_over_banner = Control.new()
+	_over_banner.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_over_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_over_banner.draw.connect(_draw_over_banner)
+	_end.add_child(_over_banner)
 	_end_band = box.get_parent().get_parent().get_child(0) as MenuKit.Band
 	_end_score = MenuKit.heading("", 30)
 	box.add_child(_end_score)
@@ -294,6 +303,11 @@ func _on_carrier_stopped(carrier_id: int, killer_id: int) -> void:
 	var carrier := game.soldier(carrier_id)
 	if soldier != null and carrier != null and carrier.team != soldier.team:
 		_say("You stopped the carrier" if killer_id == soldier.entity_id else "Enemy carrier stopped")
+
+
+## A banner of your own, queued with the callouts.
+func show_callout(words: String) -> void:
+	callouts.push(words, _clock)
 
 
 ## Your team's callouts go in the feed, and yours also get a banner.
@@ -446,6 +460,8 @@ func _process(delta: float) -> void:
 	_clock += delta
 	if callouts.update(_clock):
 		Sound.event("drill_complete")
+	if _end.visible:
+		_over_banner.queue_redraw()
 	# Counted down and dropped in place, with no new arrays each frame.
 	for k in range(_lines.size() - 1, -1, -1):
 		_lines[k].left -= delta
@@ -658,7 +674,7 @@ func _draw() -> void:
 		respawn_area = _banner_rect(Vector2(centre.x, size.y * 0.38), respawn, 26)
 		_marker_banners.append(respawn_area)
 	var callout_area := Rect2()
-	if not callouts.words.is_empty():
+	if not callouts.words.is_empty() and (game == null or not game.over):
 		callout_area = _banner_rect(Vector2(centre.x, maxf(size.y * 0.2, _top_edge + 22.0 * u)), callouts.words, 22)
 		_marker_banners.append(callout_area)
 	if game != null:
@@ -676,7 +692,7 @@ func _draw() -> void:
 		_banner(notice_area, words, 20, alpha)
 	if soldier.dead:
 		_banner(respawn_area, respawn, 26, 1.0)
-	if not callouts.words.is_empty():
+	if not callouts.words.is_empty() and (game == null or not game.over):
 		_banner(callout_area, callouts.words, 22, callouts.alpha(_clock))
 	if game != null and game.counting_down():
 		_draw_countdown(u, centre)
@@ -714,6 +730,19 @@ func _draw_countdown(u: float, centre: Vector2) -> void:
 	var rect := Rect2(Vector2(centre.x - side * 0.5, size.y * 0.3 - side * 0.5), Vector2(side, side))
 	InkUi.box(self, rect, InkUi.CREAM, maxf(3.0, 3.0 * u))
 	InkUi.centred(self, rect.get_center(), number, InkUi.Face.BLACK, _px(60), InkUi.INK)
+
+
+## After the match the end card covers the banner's place, so it shows just
+## under the card.
+func _draw_over_banner() -> void:
+	if callouts.words.is_empty():
+		return
+	var card := _end_card.get_global_rect()
+	var at := Vector2(size.x * 0.5, minf(card.end.y + 32.0 * _u(), size.y - 24.0 * _u()))
+	var rect := _banner_rect(at, callouts.words, 22)
+	var alpha := callouts.alpha(_clock)
+	InkUi.box(_over_banner, rect, Color(InkUi.CREAM, alpha), maxf(2.0, 2.0 * _u()))
+	InkUi.centred(_over_banner, rect.get_center(), callouts.words.to_upper(), InkUi.Face.BLACK, _px(22), Color(InkUi.INK, alpha))
 
 
 func _banner_rect(at: Vector2, words: String, font_size: int) -> Rect2:

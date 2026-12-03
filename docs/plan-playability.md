@@ -87,6 +87,8 @@ Result: built as planned, protocol 15. The match sends a `callout` signal that o
 - A `Records` stop on the title trail map. A new record gets a callout at the end of the match and is marked on the results board.
 - Checks: `menu_test`, plus a new `records_test.gd` (a finished match updates the profile, a record only goes up, a corrupt file is reset rather than crashing).
 
+Result: built as planned, no protocol change. The profile is `user://profile.cfg` (`Profile`), filled at match end by `MatchRecorder` in the main scene, so only local and online matches you play count, ladder rounds included. The longest kill is tracked on the UI side from the `killed` signal, any weapon but mines. Hauls count as captures for Most captures. A new record queues a NEW RECORD banner, drawn under the end card since the card covers the banner's usual place, and the results board gets a "Record" line under the awards. A headless run skips recording unless a test has set `Profile.path`. Records is stop 3 and the seven stops fit at 1280x720, 1024x768 and 800x360. New `records_test`. Screenshots in `/srv/downloads/temp/debug/portager/p8/`.
+
 ### P9 Reorder Part 2
 - Update `docs/plan-gameplay.md`: Part 2 goes M18 Daily map, then M16 Ghosts and time trials, then M14 Match recording, M15 Replay viewer and M17 Ghost raids. The daily map and time trial don't need recording, since a ghost is a position track.
 - No code. Do this with P8.
