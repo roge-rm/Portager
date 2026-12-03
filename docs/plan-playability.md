@@ -93,6 +93,8 @@ Result: built as planned, no protocol change. The profile is `user://profile.cfg
 - Update `docs/plan-gameplay.md`: Part 2 goes M18 Daily map, then M16 Ghosts and time trials, then M14 Match recording, M15 Replay viewer and M17 Ghost raids. The daily map and time trial don't need recording, since a ghost is a position track.
 - No code. Do this with P8.
 
+Result: Part 2 in `docs/plan-gameplay.md` now runs M18, M16, M14, M15, M17 with the one-line reason. M18's time trial, ghost file and `time_trial_test` now say "once M16 is in", and M16 also covers the daily map.
+
 ## Getting started
 
 ### P10 First-time hints and Quick match

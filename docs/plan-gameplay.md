@@ -134,6 +134,20 @@ Before Part 2, `docs/plan-playability.md` (P1 to P10) works on bot scoring, matc
 
 ## Part 2: Ghosts and daily maps (0.20)
 
+Part 2 runs M18 Daily map, then M16 Ghosts and time trials, then M14 Match recording, M15 Replay viewer and M17 Ghost raids. The daily map and time trial come first since a ghost is a position track and needs no recording.
+
+### M18 Daily map (Opus)
+- The date seeds a map spec through a spec generator (`scripts/world/map_generator.gd`) that picks a layout, height layers, sites, palette and one world feature, all within the M1 checks. A seed that fails them moves to the next one.
+- A Daily menu entry offers a quick CTF or Haul match with bots on that day's map, and its time trial once M16 is in.
+- It needs no server: every copy builds the same map from the date. Your best daily times are saved locally.
+- Share code: a short text code holding the date and your time, plus, once M16 is in, a ghost file you can export and send. A friend imports it to race you. Nothing goes online.
+- Checks: a new `map_generator_test.gd` (300 seeds all pass `map_spec_test` and bake within budget), plus `time_trial_test` once M16 has added it.
+
+### M16 Ghosts and time trials
+- A flag-run time trial on any map, and on M18's daily map: grab, carry and capture alone, timed.
+- Save your best run as a ghost (a position track, not a full sim) and show it as a see-through runner. Ski practice gets ghosts too.
+- Checks: `ski_practice_test`, plus a new `time_trial_test.gd`.
+
 ### M14 Match recording (Opus)
 - Record a match as its start settings and seed plus the command stream, using the existing command replay. Save it to the user-data folder, keeping the last 20 matches.
 - A version check means a recording from another build is listed but won't play.
@@ -144,21 +158,9 @@ Before Part 2, `docs/plan-playability.md` (P1 to P10) works on bot scoring, matc
 - Touch and gamepad controls for the viewer.
 - Checks: `recording_test`, `menu_test`.
 
-### M16 Ghosts and time trials
-- A flag-run time trial on any map: grab, carry and capture alone, timed.
-- Save your best run as a ghost (a position track, not a full sim) and show it as a see-through runner. Ski practice gets ghosts too.
-- Checks: `ski_practice_test`, plus a new `time_trial_test.gd`.
-
 ### M17 Ghost raids
 - Bots can follow a recorded human route in place of their own planning. "Ghost raid" practice sends your best capture route, or one from a replay, at your defence.
 - Checks: `bot_move_test`, `route_test`.
-
-### M18 Daily map (Opus)
-- The date seeds a map spec through a spec generator (`scripts/world/map_generator.gd`) that picks a layout, height layers, sites, palette and one world feature, all within the M1 checks. A seed that fails them moves to the next one.
-- A Daily menu entry offers that day's time trial and a quick CTF or Haul match with bots on it.
-- It needs no server: every copy builds the same map from the date. Your best daily times are saved locally.
-- Share code: a short text code holding the date and your time, plus a ghost file you can export and send. A friend imports it to race you. Nothing goes online.
-- Checks: a new `map_generator_test.gd` (300 seeds all pass `map_spec_test` and bake within budget), plus `time_trial_test`.
 
 ### 0.20 release step
 As for 0.19, plus a check that recordings play on Android and in the browser.
