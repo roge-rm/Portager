@@ -39,6 +39,7 @@ func _run() -> void:
 	_check_impact_feed()
 	_check_marker_clearance()
 	_check_impact_feedback()
+	_check_death_view()
 	checks.finish(self)
 
 
@@ -150,3 +151,70 @@ func _check_impact_feedback() -> void:
 	camera._process(0.4)
 	hud._process(2.0)
 	checks.check(camera.v_offset == 0.0 and hud._hull_damage_left == 0.0, "the crash jolt and damage readout fade")
+
+
+func _facing(camera: Camera3D, target: Vector3) -> float:
+	return (-camera.global_basis.z).dot((target - camera.global_position).normalized())
+
+
+func _run_view(camera: FirstPersonCamera, seconds: float) -> void:
+	for i in roundi(seconds * 60.0):
+		camera._process(1.0 / 60.0)
+
+
+func _check_death_view() -> void:
+	var victim := game.add_soldier(0, Transform3D(Basis.IDENTITY, Vector3(200, 0.2, 200)))
+	var killer := game.add_soldier(1, Transform3D(Basis.IDENTITY, Vector3(200, 0.2, 160)))
+	var camera := FirstPersonCamera.new()
+	camera.soldier = victim
+	root.add_child(camera)
+	game.damage(victim, 1000.0, killer.entity_id, Weapon.DISC, killer.global_position)
+	_run_view(camera, 0.5)
+	var seen := killer.global_position + Vector3.UP
+	checks.check(_facing(camera, seen) > 0.99 and camera.killer_line() == "%s · %s · %d health" % [killer.display_name, Weapon.all[Weapon.DISC].name.to_lower(), ceili(killer.health)],
+		"after a kill by a soldier the camera faces the killer within 0.5 s and the HUD line names them")
+	killer.global_position += Vector3(30, 0, 0)
+	_run_view(camera, 0.3)
+	checks.check(_facing(camera, killer.global_position + Vector3.UP) > 0.99, "the camera tracks the killer as they move")
+	checks.check(camera.global_position.distance_to(victim.global_position) < 6.0, "the camera stays near the body")
+	_run_view(camera, 2.0)
+	var body_aim := victim.global_position + Vector3.UP * 0.4
+	checks.check(_facing(camera, body_aim) > 0.99 and camera.killer_line() == "", "after 2.5 s the camera is back on the body and the line is gone")
+
+	game.respawn(victim)
+	camera._process(0.1)
+	game.damage(victim, 1000.0, 0, Weapon.FALL_IMPACT, victim.global_position)
+	_run_view(camera, 0.6)
+	checks.check(_facing(camera, victim.global_position + Vector3.UP * 0.4) > 0.99 and camera.killer_line() == "", "a fall keeps the camera on the body")
+	game.respawn(victim)
+	camera._process(0.1)
+	game.damage(victim, 1000.0, victim.entity_id, Weapon.DISC, victim.global_position)
+	_run_view(camera, 0.6)
+	checks.check(_facing(camera, victim.global_position + Vector3.UP * 0.4) > 0.99 and camera.killer_line() == "", "a self-kill keeps the camera on the body")
+
+	var turret := game.add_asset(1, BaseAsset.Kind.TURRET, Vector3(200, 0.2, 150))
+	game.respawn(victim)
+	camera._process(0.1)
+	game.damage(victim, 1000.0, turret.entity_id, Weapon.TURRET, turret.global_position)
+	_run_view(camera, 0.5)
+	checks.check(_facing(camera, turret.global_position + Vector3.UP * 0.8) > 0.99 and camera.killer_line().begins_with("Turret"), "a turret that kills gets the same view, with no health")
+
+	# A wall between the body and the killer.
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(40, 20, 1)
+	shape.shape = box
+	wall.add_child(shape)
+	wall.position = Vector3(-200, 10, 180)
+	root.add_child(wall)
+	victim.global_position = Vector3(-200, 0.2, 200)
+	killer.global_position = Vector3(-230, 0.2, 160)
+	game.respawn(victim)
+	victim.global_position = Vector3(-200, 0.2, 200)
+	camera._process(0.1)
+	var rest := victim.global_position + Basis(Vector3.UP, victim.yaw) * FirstPersonCamera.BODY_VIEW
+	game.damage(victim, 1000.0, killer.entity_id, Weapon.DISC, killer.global_position)
+	_run_view(camera, 0.6)
+	checks.check(_facing(camera, killer.global_position + Vector3.UP) > 0.99 and camera.global_position.distance_to(rest) < 0.01,
+		"a killer behind a wall turns the camera without moving it")

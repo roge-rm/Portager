@@ -127,6 +127,7 @@ func _ready() -> void:
 	hud = Hud.new(ladder_round != BotLadder.Round.NONE)
 	hud.soldier = player
 	hud.input = input
+	hud.camera = camera
 	hud.watch(game)
 	hud.restart_requested.connect(restart)
 	hud.next_map_requested.connect(next_map)

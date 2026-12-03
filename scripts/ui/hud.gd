@@ -95,6 +95,8 @@ var spawn_button: MenuKit.CoverButton
 ## last frame, for the flag arrows.
 var _top_edge := 0.0
 var _bottom_edge := 0.0
+## The camera, for the line about the killer in the death view.
+var camera: FirstPersonCamera
 ## How much each status arc shows, 0 to 1, and how long its bar has been full.
 var _health_show := 0.0
 var _energy_show := 0.0
@@ -622,6 +624,7 @@ func _draw() -> void:
 				prompt = "%s · Board [%s]" % [prompt, key]
 			InkUi.centred(self, centre + Vector2(0, 46.0 * u), prompt, InkUi.Face.BLACK, _px(13), InkUi.CREAM, 3)
 	_draw_feed(u, avoid)
+	_draw_killer_line(u, avoid)
 	var words := notice()
 	var respawn := "Respawning in %d" % ceili(maxf(soldier.respawn_in, 0.0)) if soldier.dead else ""
 	var notice_area := Rect2()
@@ -650,6 +653,31 @@ func _draw() -> void:
 		_banner(respawn_area, respawn, 26, 1.0)
 	if game != null and game.counting_down():
 		_draw_countdown(u, centre)
+
+
+## While the death view is on the killer, a line low on the screen with their
+## name, weapon and health left, kept between the touch controls.
+func _draw_killer_line(u: float, avoid: Array[Rect2]) -> void:
+	if camera == null or not soldier.dead:
+		return
+	var words := camera.killer_line()
+	if words.is_empty():
+		return
+	var px := _px(13.0)
+	var baseline := size.y - 86.0 * u
+	var top := baseline - px
+	var low := 0.0
+	var high := size.x
+	for box in avoid:
+		if box.end.y <= top or box.position.y >= baseline:
+			continue
+		if box.get_center().x < size.x * 0.5:
+			low = maxf(low, box.end.x)
+		else:
+			high = minf(high, box.position.x)
+	var wide := InkUi.width(words, InkUi.Face.BLACK, px)
+	var middle := clampf(size.x * 0.5, low + wide * 0.5, maxf(high - wide * 0.5, low + wide * 0.5))
+	InkUi.words(self, Vector2(middle, baseline), words, InkUi.Face.BLACK, px, InkUi.CREAM, HORIZONTAL_ALIGNMENT_CENTER, maxi(3, roundi(px * 0.22)))
 
 
 ## The countdown number in a cream box above the crosshair.
