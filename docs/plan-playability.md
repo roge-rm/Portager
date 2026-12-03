@@ -49,6 +49,8 @@ Drop share: moving the drops from 0.42 to 0.6 of the way to the middle took haul
 - Bump the protocol version.
 - Checks: `flag_test`, `haul_test`, `online_match_test`, `menu_test`, `sound_test`, plus a new `match_flow_test.gd` (the countdown holds movement and fire for exactly its ticks, overtime ends on the next capture, a draw after 3 minutes, a state round trip during both).
 
+Result (07c24bf): built as planned, protocol 14. The dedicated server's own default stays 20 minutes and 5 captures, set by its environment. A player who rejoins while a new server round loads may miss its countdown. Screenshots in `/srv/downloads/temp/debug/portager/p4/`.
+
 ## Feel
 
 ### P5 Speed and field of view
