@@ -204,9 +204,8 @@ static func stepper(words: String, choices: Array[String], index: int, on_change
 		value.queue_redraw()
 	show.call(state.index)
 	var step := func(by: int) -> void:
-		var next: int = clampi(state.index + by, 0, choices.size() - 1)
-		if by > 0 and state.index == choices.size() - 1:
-			next = 0
+		# Wraps round at both ends.
+		var next: int = posmod(state.index + by, choices.size())
 		if next == state.index:
 			return
 		state.index = next
